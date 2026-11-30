@@ -1,0 +1,10 @@
+{% extends "cafe/base.html" %}
+{% block title %}Expenses · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">COST TRACKING</p><h1>Expenses</h1><p class="muted">Record operating costs and keep profit estimates current.</p></div><a class="btn btn-coffee" href="{% url 'expense-add' %}"><i class="fa-solid fa-plus me-2"></i>Record expense</a></div>
+<div class="panel-card"><div class="table-responsive"><table class="table data-table"><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Recorded by</th><th class="text-end">Amount</th><th></th></tr></thead><tbody>
+{% for expense in expenses %}
+<tr><td>{{ expense.spent_at|date:"d M Y" }}</td><td><span class="category-tag">{{ expense.category }}</span></td><td>{{ expense.description }}</td><td>{{ expense.created_by|default:"—" }}</td><td class="text-end">{{ cafe_brand.currency }} {{ expense.amount|floatformat:2 }}</td><td class="text-end">{% if staff_role == 'admin' or staff_role == 'manager' %}<a class="btn btn-sm btn-light" href="{% url 'expense-edit' expense.pk %}">Edit</a>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="6" class="empty-state">No expenses recorded. Add rent, utilities or supply costs as they occur.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

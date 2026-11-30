@@ -1,0 +1,40 @@
+{% extends "cafe/base.html" %}
+{% load static %}
+{% block title %}Point of sale · {{ cafe_brand.name }}{% endblock %}
+{% block head %}<link href="{% static 'cafe/partial-credit.css' %}?v=3" rel="stylesheet">{% endblock %}
+{% block content %}
+<div class="page-heading compact-heading"><div><p class="eyebrow">QUICK SERVICE</p><h1>Point of sale</h1><p class="muted">Review and save the order now; record payment when the customer pays.</p></div><a href="{% url 'orders' %}" class="btn btn-outline-coffee"><i class="fa-solid fa-clock-rotate-left me-2"></i>Order history</a></div>
+<div class="pos-layout">
+ <section class="pos-catalog">
+  <div class="pos-toolbar"><div class="search-wrap"><i class="fa-solid fa-magnifying-glass"></i><input id="productSearch" class="form-control" placeholder="Search menu..." autocomplete="off"></div><div class="category-pills"><button class="category-pill active" data-category="all">All items</button>{% for category in categories %}<button class="category-pill" data-category="{{ category.pk }}">{{ category.name }}</button>{% endfor %}</div></div>
+  <div class="product-grid" id="productGrid">{% for product in products %}<div class="product-tile" role="button" tabindex="0" data-product="{{ product.pk }}" data-name="{{ product.name|escape }}" data-price="{{ product.price }}" data-category="{{ product.category_id }}"><span class="product-photo">{% if product.image %}<img src="{{ product.image.url }}" alt="" loading="lazy">{% else %}<i class="fa-solid fa-mug-hot"></i>{% endif %}<span class="add-product"><i class="fa-solid fa-plus"></i></span></span><span class="product-category">{{ product.category.name }}</span><strong>{{ product.name }}</strong><span class="product-price">{{ cafe_brand.currency }} {{ product.price|floatformat:2 }}</span>{% if product.addons.all %}<div class="addon-options">{% for addon in product.addons.all %}{% if addon.is_available %}<label><input type="checkbox" class="addon-choice" value="{{ addon.pk }}" data-name="{{ addon.name|escape }}" data-price="{{ addon.price }}"> {{ addon.name }} +{{ cafe_brand.currency }} {{ addon.price|floatformat:2 }}</label>{% endif %}{% endfor %}</div>{% endif %}</div>{% empty %}<div class="empty-state">Add categories and products to start taking orders.</div>{% endfor %}</div>
+ </section>
+ <aside class="cart-panel">
+  <div class="cart-heading"><div><h2>Current order</h2><p><span id="cartCount">0</span> items in basket</p></div><button id="clearCart" class="text-button">Clear all</button></div>
+  <div class="order-type-switch"><button type="button" class="order-type {% if initial_order_type == 'takeaway' %}active{% endif %}" data-type="takeaway"><i class="fa-solid fa-bag-shopping"></i> Takeaway</button><button type="button" class="order-type {% if initial_order_type == 'dine_in' %}active{% endif %}" data-type="dine_in"><i class="fa-solid fa-chair"></i> Dine in</button><button type="button" class="order-type" data-type="delivery"><i class="fa-solid fa-motorcycle"></i> Delivery</button></div>
+  <div class="cart-fields" id="orderFields"><select id="tableSelect" class="form-select {% if not selected_table_id %}d-none{% endif %}"><option value="">Select table</option>{% for table in tables %}<option value="{{ table.pk }}" {% if table.pk == selected_table_id %}selected{% endif %} {% if table.active_order %}disabled{% endif %}>Table {{ table.number }} · {{ table.seats }} seats{% if table.is_reserved %} · reserved{% endif %}{% if table.active_order %} · occupied{% endif %}</option>{% endfor %}</select><select id="customerSelect" class="form-select"><option value="">Walk-in customer</option>{% for customer in customers %}<option value="{{ customer.pk }}" data-credit-enabled="{{ customer.allows_credit|yesno:'true,false' }}" data-credit-available="{{ customer.available_credit|floatformat:2 }}">{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}{% if customer.allows_credit %} · due {{ cafe_brand.currency }} {{ customer.credit_balance|floatformat:2 }}{% endif %}</option>{% endfor %}</select></div>
+  <div class="cart-items" id="cartItems"><div class="cart-empty"><i class="fa-solid fa-basket-shopping"></i><strong>Your basket is empty</strong><span>Choose an item from the menu to begin.</span></div></div>
+  <div class="cart-bottom">
+   <div id="orderBuildDetails">
+    <label class="form-label small-label" for="orderNotes">Order note</label><input id="orderNotes" class="form-control" maxlength="500" placeholder="e.g. Oat milk, less ice">
+    <div class="discount-row"><label for="discountInput">Discount</label><div class="discount-input"><span>{{ cafe_brand.currency }}</span><input id="discountInput" type="number" min="0" step="0.01" value="0"></div></div>
+   </div>
+   <div class="bill-line"><span>Subtotal</span><strong id="subtotalText">{{ cafe_brand.currency }} 0.00</strong></div>
+   <div class="bill-line"><span>Tax (<span id="taxRate">{{ cafe_brand.tax_rate }}</span>%)</span><strong id="taxText">{{ cafe_brand.currency }} 0.00</strong></div>
+   <div class="bill-line total-line"><span>Total due</span><strong id="totalText">{{ cafe_brand.currency }} 0.00</strong></div>
+   <button id="reviewOrderButton" class="btn btn-coffee checkout-btn" type="button" disabled>Review order <i class="fa-solid fa-arrow-right ms-auto"></i></button>
+   <div id="checkoutMessage" class="checkout-message" role="status"></div>
+   <div id="orderReviewPanel" class="order-review-panel" hidden>
+    <div class="panel-header"><div><h2 id="reviewTitle">Review your order</h2><p id="reviewSubtitle">Check the items and details before saving this order.</p></div></div>
+    <div id="reviewItems" class="review-items"></div>
+    <div class="detail-list"><div><span>Service</span><strong id="reviewOrderType"></strong></div><div id="reviewTableRow" hidden><span>Table</span><strong id="reviewTable"></strong></div><div><span>Customer</span><strong id="reviewCustomer"></strong></div><div id="reviewNoteRow" hidden><span>Note</span><strong id="reviewNote"></strong></div></div>
+    <div class="bill-line"><span>Discount</span><strong id="reviewDiscount"></strong></div>
+    <div class="bill-line"><span>Tax</span><strong id="reviewTax"></strong></div>
+    <div class="bill-line total-line"><span>Order total</span><strong id="reviewTotal"></strong></div>
+    <div class="review-actions"><button id="editOrderButton" type="button" class="btn btn-light">Back to edit</button><button id="confirmOrderButton" type="button" class="btn btn-coffee">Confirm &amp; save order</button></div>
+   </div>
+  </div>
+ </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script>window.cafePOS={currency:"{{ cafe_brand.currency|escapejs }}",taxRate:"{{ cafe_brand.tax_rate }}",createOrderUrl:"{% url 'order-create' %}",initialOrderType:"{{ initial_order_type }}"};</script><script src="{% static 'cafe/pos.js' %}?v=8"></script>{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "cafe/base.html" %}
+{% block title %}{{ page_title|default:"Edit record" }} · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">CAFE MANAGEMENT</p><h1>{{ page_title|default:"Edit record" }}</h1><p class="muted">Keep your cafe information accurate and up to date.</p></div></div>
+<div class="form-card"><form method="post" enctype="multipart/form-data">{% csrf_token %}{% for field in form %}<div class="mb-3">{% if field.field.widget.input_type == "checkbox" %}<div class="form-check">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>{% else %}<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}{% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>{% endfor %}{% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}<div class="d-flex gap-2 mt-4"><button class="btn btn-coffee">Save changes</button><a class="btn btn-light" href="javascript:history.back()">Cancel</a></div></form></div>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "cafe/base.html" %}
+{% block title %}Credit accounts · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">CUSTOMER CREDIT</p><h1>Credit accounts</h1><p class="muted">Monitor balances, limits, repayments and credit adjustments. Partial-payment dues are not capped by credit limits.</p></div><a class="btn btn-coffee" href="{% url 'customer-add' %}"><i class="fa-solid fa-plus me-2"></i>Add creditor</a></div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-4"><div class="metric-card"><div class="metric-icon rose-icon"><i class="fa-solid fa-hand-holding-dollar"></i></div><span class="metric-label">Outstanding receivable</span><strong>{{ cafe_brand.currency }} {{ credit_outstanding|floatformat:2 }}</strong><small class="metric-note">Across enabled creditors</small></div></div>
+  <div class="col-md-4"><div class="metric-card"><div class="metric-icon coffee-icon"><i class="fa-solid fa-scale-balanced"></i></div><span class="metric-label">Total credit limits</span><strong>{{ cafe_brand.currency }} {{ credit_limit|floatformat:2 }}</strong><small class="metric-note">Approved credit exposure</small></div></div>
+  <div class="col-md-4"><div class="metric-card"><div class="metric-icon mint-icon"><i class="fa-solid fa-users"></i></div><span class="metric-label">Credit-enabled customers</span><strong>{{ creditors|length }}</strong><small class="metric-note">Accounts available for credit sales</small></div></div>
+</div>
+
+<div class="panel-card mb-3"><div class="panel-header"><div><h2>Creditor balances</h2><p>Receive repayments or adjust an account balance</p></div><a class="text-link" href="{% url 'customers' %}">Manage customers <i class="fa-solid fa-arrow-right"></i></a></div>
+<div class="table-responsive"><table class="table data-table"><thead><tr><th>Customer</th><th>Phone</th><th>Credit limit</th><th>Balance due</th><th>Available</th><th>Actions</th></tr></thead><tbody>
+{% for customer in creditors %}
+<tr><td><strong>{{ customer.name }}</strong></td><td>{{ customer.phone|default:"—" }}</td><td>{{ cafe_brand.currency }} {{ customer.credit_limit|floatformat:2 }}</td><td class="{% if customer.credit_balance > 0 %}text-danger{% else %}text-success{% endif %} fw-bold">{{ cafe_brand.currency }} {{ customer.credit_balance|floatformat:2 }}</td><td>{{ cafe_brand.currency }} {{ customer.available_credit|floatformat:2 }}</td><td>
+  {% if customer.credit_balance > 0 %}<form method="post" action="{% url 'credit-repayment' customer.pk %}" class="credit-repay-form mb-2">{% csrf_token %}<input type="hidden" name="next" value="{% url 'credits' %}"><input class="form-control form-control-sm" type="number" name="amount" min="0.01" max="{{ customer.credit_balance }}" step="0.01" placeholder="Repayment" required><select class="form-select form-select-sm" name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="digital">Digital</option></select><button class="btn btn-sm btn-coffee">Receive</button></form>{% endif %}
+  {% if staff_role == 'admin' or staff_role == 'manager' %}<form method="post" action="{% url 'credit-adjustment' customer.pk %}" class="credit-adjust-form">{% csrf_token %}<input class="form-control form-control-sm" type="number" name="amount" step="0.01" placeholder="+ charge / − credit" required><input class="form-control form-control-sm" type="text" name="note" maxlength="255" placeholder="Reason"><button class="btn btn-sm btn-light">Adjust</button></form>{% endif %}
+</td></tr>
+{% empty %}<tr><td colspan="6" class="empty-state">Enable credit and set limits on customers to manage credit accounts.</td></tr>{% endfor %}
+</tbody></table></div></div>
+
+<div class="panel-card"><div class="panel-header"><div><h2>Credit ledger</h2><p>Latest credit charges, repayments and adjustments</p></div></div><div class="table-responsive"><table class="table data-table"><thead><tr><th>Date</th><th>Customer</th><th>Type</th><th>Reference</th><th class="text-end">Amount</th><th class="text-end">Balance after</th></tr></thead><tbody>
+{% for transaction in credit_transactions %}<tr><td>{{ transaction.created_at|date:"d M Y, g:i A" }}</td><td><strong>{{ transaction.customer.name }}</strong></td><td>{{ transaction.get_kind_display }}{% if transaction.method %} · {{ transaction.method|title }}{% endif %}</td><td>{% if transaction.order %}<a class="order-link" href="{% url 'order-detail' transaction.order.pk %}">{{ transaction.order.number }}</a>{% else %}—{% endif %}</td><td class="text-end {% if transaction.amount > 0 %}text-danger{% else %}text-success{% endif %}">{{ cafe_brand.currency }} {{ transaction.amount|floatformat:2 }}</td><td class="text-end">{{ cafe_brand.currency }} {{ transaction.balance_after|floatformat:2 }}</td></tr>{% empty %}<tr><td colspan="6" class="empty-state">No credit transactions yet.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

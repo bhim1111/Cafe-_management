@@ -1,0 +1,580 @@
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Sum
+from django.utils import timezone
+
+from .models import (
+    CafeSettings,
+    CafeTable,
+    Customer,
+    CreditTransaction,
+    DailyCashClosing,
+    Ingredient,
+    Order,
+    OrderIngredient,
+    OrderItem,
+    OrderItemAddon,
+    Payment,
+    Product,
+    ProductAddon,
+    StockMovement,
+)
+
+CENT = Decimal("0.01")
+MAX_MONEY = Decimal("99999999.99")
+
+
+def money(value):
+    return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def parse_identifier(value, label):
+    if isinstance(value, bool) or not str(value).isdigit():
+        raise ValidationError(f"Choose a valid {label}.")
+    return int(value)
+
+
+def cash_sales_for_date(business_date):
+    total = (
+        Payment.objects.filter(
+            method=Payment.Method.CASH,
+            paid_at__date=business_date,
+        )
+        .exclude(order__status=Order.Status.CANCELLED)
+        .aggregate(total=Sum("paid_amount"))["total"]
+        or Decimal("0")
+    )
+    return money(total)
+
+
+def cash_credit_repayments_for_date(business_date):
+    total = (
+        CreditTransaction.objects.filter(
+            kind=CreditTransaction.Kind.PAYMENT,
+            method=Payment.Method.CASH,
+            created_at__date=business_date,
+        ).aggregate(total=Sum("amount"))["total"]
+        or Decimal("0")
+    )
+    return money(-total)
+
+
+@transaction.atomic
+def record_daily_cash_closing(
+    *,
+    business_date,
+    opening_cash,
+    cash_paid_out,
+    actual_cash,
+    note,
+    staff,
+):
+    try:
+        opening_cash = money(Decimal(str(opening_cash)))
+        cash_paid_out = money(Decimal(str(cash_paid_out)))
+        actual_cash = money(Decimal(str(actual_cash)))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValidationError("Cash closing amounts must be valid numbers.") from exc
+    if not isinstance(note, str):
+        raise ValidationError("Cash closing note must be text.")
+    amounts = (opening_cash, cash_paid_out, actual_cash)
+    if any(not amount.is_finite() or amount < 0 or amount > MAX_MONEY for amount in amounts):
+        raise ValidationError("Cash closing amounts must be between zero and the supported maximum.")
+
+    cash_sales = cash_sales_for_date(business_date)
+    cash_credit_repayments = cash_credit_repayments_for_date(business_date)
+    expected_cash = money(opening_cash + cash_sales + cash_credit_repayments - cash_paid_out)
+    if expected_cash < 0:
+        raise ValidationError("Cash paid out cannot exceed opening cash plus recorded cash sales.")
+    if expected_cash > MAX_MONEY:
+        raise ValidationError("Expected cash exceeds the supported amount.")
+    return DailyCashClosing.objects.update_or_create(
+        business_date=business_date,
+        defaults={
+            "opening_cash": opening_cash,
+            "cash_sales": cash_sales,
+            "cash_credit_repayments": cash_credit_repayments,
+            "cash_paid_out": cash_paid_out,
+            "expected_cash": expected_cash,
+            "actual_cash": actual_cash,
+            "variance": money(actual_cash - expected_cash),
+            "note": note.strip()[:255],
+            "closed_by": staff,
+            "closed_at": timezone.now(),
+        },
+    )[0]
+
+
+@transaction.atomic
+def create_paid_order(
+    *,
+    cart,
+    order_type,
+    payment_method,
+    amount_received,
+    discount,
+    notes,
+    staff,
+    table_id=None,
+    customer_id=None,
+    allow_partial_credit=False,
+    deferred_payment=False,
+):
+    if not isinstance(cart, list) or not cart:
+        raise ValidationError("Add at least one item before checkout.")
+    if order_type not in Order.Type.values:
+        raise ValidationError("Choose a valid order type.")
+    if not isinstance(deferred_payment, bool):
+        raise ValidationError("Deferred payment setting must be true or false.")
+    if deferred_payment and payment_method:
+        raise ValidationError("A deferred order cannot include a payment method.")
+    if not deferred_payment and payment_method not in Payment.Method.values:
+        raise ValidationError("Choose a valid payment method.")
+    if not isinstance(allow_partial_credit, bool):
+        raise ValidationError("Partial credit setting must be true or false.")
+    if deferred_payment and allow_partial_credit:
+        raise ValidationError("Deferred orders cannot include a partial payment.")
+    if allow_partial_credit and payment_method == Payment.Method.CREDIT:
+        raise ValidationError("Choose cash, card, or digital to record a part payment.")
+    if len(cart) > 80:
+        raise ValidationError("An order cannot contain more than 80 distinct items.")
+    if not isinstance(notes, str):
+        raise ValidationError("Order notes must be text.")
+
+    table = None
+    if order_type == Order.Type.DINE_IN:
+        if not table_id:
+            raise ValidationError("Choose a table for dine-in orders.")
+        try:
+            table = CafeTable.objects.select_for_update().get(
+                pk=parse_identifier(table_id, "table"),
+                is_active=True,
+            )
+        except CafeTable.DoesNotExist as exc:
+            raise ValidationError("The selected table is not available.") from exc
+        if table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
+            raise ValidationError("That table already has an active order.")
+    elif table_id:
+        raise ValidationError("Tables can only be assigned to dine-in orders.")
+
+    customer = None
+    if customer_id:
+        from .models import Customer
+
+        try:
+            customer = Customer.objects.get(pk=parse_identifier(customer_id, "customer"))
+        except Customer.DoesNotExist as exc:
+            raise ValidationError("The selected customer does not exist.") from exc
+        if not deferred_payment and (payment_method == Payment.Method.CREDIT or allow_partial_credit):
+            customer = Customer.objects.select_for_update().get(pk=customer.pk)
+
+    product_quantities = {}
+    addon_requests = {}
+    for row in cart:
+        try:
+            product_id = parse_identifier(row["product_id"], "product")
+            raw_quantity = row["quantity"]
+            if isinstance(raw_quantity, bool) or not str(raw_quantity).isdigit():
+                raise ValueError
+            quantity = int(raw_quantity)
+            addon_ids = row.get("addon_ids", [])
+            if not isinstance(addon_ids, list) or len(addon_ids) > 20:
+                raise ValidationError("A cart item contains too many add-ons.")
+            parsed_addon_ids = [
+                parse_identifier(addon_id, "product option")
+                for addon_id in addon_ids
+            ]
+            if len(set(parsed_addon_ids)) != len(parsed_addon_ids):
+                raise ValidationError("Duplicate product options are not allowed.")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValidationError("Cart contains an invalid product or quantity.") from exc
+        if quantity < 1 or quantity > 99:
+            raise ValidationError("Each product quantity must be between 1 and 99.")
+        product_quantities[product_id] = product_quantities.get(product_id, 0) + quantity
+        addon_requests[product_id] = parsed_addon_ids
+    if len(product_quantities) != len(cart):
+        raise ValidationError("Cart contains duplicate product rows. Combine quantities or remove duplicates.")
+
+    products = list(Product.objects.filter(pk__in=product_quantities, is_available=True).select_related("category"))
+    if len(products) != len(product_quantities):
+        raise ValidationError("One or more products are unavailable. Refresh the POS and try again.")
+
+    addon_totals = {}
+    addon_objects = {}
+    for product in products:
+        addon_ids = addon_requests[product.pk]
+        addons = list(
+            ProductAddon.objects.filter(
+                pk__in=addon_ids,
+                product_id=product.pk,
+                is_available=True,
+            )
+        )
+        if len(addons) != len(addon_ids):
+            raise ValidationError("One or more product options are unavailable.")
+        addon_total = sum((addon.price for addon in addons), Decimal("0"))
+        addon_totals[product.pk] = addon_total
+        addon_objects[product.pk] = addons
+    subtotal = money(
+        sum(
+            (
+                (product.price + addon_totals[product.pk])
+                * product_quantities[product.pk]
+                for product in products
+            ),
+            Decimal("0"),
+        )
+    )
+    if subtotal > MAX_MONEY:
+        raise ValidationError("Order subtotal exceeds the supported amount.")
+    try:
+        discount_amount = money(Decimal(str(discount or "0")))
+        received = money(Decimal(str(amount_received or "0")))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValidationError("Discount and payment amounts must be valid numbers.") from exc
+    if not discount_amount.is_finite() or not received.is_finite():
+        raise ValidationError("Discount and payment amounts must be finite numbers.")
+    if discount_amount < 0 or discount_amount > subtotal:
+        raise ValidationError("Discount must be between zero and the order subtotal.")
+    if received < 0:
+        raise ValidationError("Amount received cannot be negative.")
+    if received > MAX_MONEY:
+        raise ValidationError("Amount received exceeds the supported amount.")
+    cafe_settings = CafeSettings.objects.first()
+    tax_rate = cafe_settings.tax_rate if cafe_settings else Decimal("0")
+    payment_enabled = {
+        Payment.Method.CASH: cafe_settings.accept_cash if cafe_settings else True,
+        Payment.Method.CARD: cafe_settings.accept_card if cafe_settings else True,
+        Payment.Method.DIGITAL: cafe_settings.accept_digital if cafe_settings else True,
+        Payment.Method.CREDIT: cafe_settings.accept_credit if cafe_settings else True,
+    }
+    if not deferred_payment and not payment_enabled[payment_method]:
+        raise ValidationError("This payment method is currently disabled in cafe settings.")
+    taxable = subtotal - discount_amount
+    tax = money(taxable * tax_rate / Decimal("100"))
+    total = money(taxable + tax)
+    if total > MAX_MONEY:
+        raise ValidationError("Order total exceeds the supported amount.")
+    credit_due = Decimal("0")
+    paid_amount = total
+    change = Decimal("0")
+    if deferred_payment:
+        received = Decimal("0")
+        paid_amount = Decimal("0")
+    elif payment_method == Payment.Method.CREDIT:
+        if not customer:
+            raise ValidationError("Select a customer before charging the account on credit.")
+        if not customer.allows_credit:
+            raise ValidationError(f"{customer.name} is not enabled for customer credit.")
+        if received != 0:
+            raise ValidationError("Customer credit payments must not record a cash amount.")
+        received = Decimal("0")
+        paid_amount = Decimal("0")
+        credit_due = total
+    elif allow_partial_credit:
+        if not customer:
+            raise ValidationError("Select a customer before putting the remaining amount on credit.")
+        if received <= 0 or received >= total:
+            raise ValidationError("Amount paid now must be greater than zero and less than the total.")
+        paid_amount = received
+        credit_due = money(total - paid_amount)
+    elif payment_method != Payment.Method.CASH and received == 0:
+        received = total
+    elif received < total:
+        raise ValidationError("Amount received must cover the total due.")
+    if customer and credit_due and payment_method == Payment.Method.CREDIT:
+        available_credit = max(
+            Decimal("0"),
+            money(customer.credit_limit - customer.credit_balance),
+        )
+        if credit_due > available_credit:
+            raise ValidationError(f"{customer.name} has {available_credit} of credit available.")
+    if payment_method == Payment.Method.CASH and not allow_partial_credit:
+        change = money(received - total)
+
+    ingredient_totals = {}
+    for product in products:
+        quantity = product_quantities[product.pk]
+        for recipe in product.recipe.select_related("ingredient").all():
+            ingredient_totals[recipe.ingredient_id] = ingredient_totals.get(recipe.ingredient_id, Decimal("0")) + recipe.quantity * quantity
+    ingredients = {
+        ingredient.pk: ingredient
+        for ingredient in Ingredient.objects.filter(pk__in=ingredient_totals).select_for_update()
+    }
+    for ingredient_id, amount in ingredient_totals.items():
+        if ingredients[ingredient_id].stock < amount:
+            raise ValidationError(
+                f"Not enough {ingredients[ingredient_id].name} in stock "
+                f"({ingredients[ingredient_id].stock} {ingredients[ingredient_id].unit} available)."
+            )
+
+    order = Order.objects.create(
+        order_type=order_type,
+        table=table,
+        customer=customer,
+        staff=staff,
+        notes=notes.strip()[:500],
+        subtotal=subtotal,
+        discount=discount_amount,
+        tax=tax,
+        total=total,
+    )
+    if table and table.is_reserved:
+        table.is_reserved = False
+        table.save(update_fields=["is_reserved"])
+    order_items = {}
+    for product in products:
+        order_item = OrderItem.objects.create(
+            order=order,
+            product=product,
+            product_name=product.name,
+            quantity=product_quantities[product.pk],
+            unit_price=money(product.price + addon_totals[product.pk]),
+            line_total=money(
+                (product.price + addon_totals[product.pk])
+                * product_quantities[product.pk]
+            ),
+        )
+        order_items[product.pk] = order_item
+    OrderItemAddon.objects.bulk_create(
+        [
+            OrderItemAddon(
+                order_item=order_items[product.pk],
+                addon_name=addon.name,
+                unit_price=addon.price,
+            )
+            for product in products
+            for addon in addon_objects[product.pk]
+        ]
+    )
+    OrderIngredient.objects.bulk_create(
+        [
+            OrderIngredient(order=order, ingredient=ingredients[ingredient_id], quantity=amount)
+            for ingredient_id, amount in ingredient_totals.items()
+        ]
+    )
+    for ingredient_id, amount in ingredient_totals.items():
+        ingredient = ingredients[ingredient_id]
+        ingredient.stock -= amount
+        ingredient.save(update_fields=["stock"])
+        StockMovement.objects.create(
+            ingredient=ingredient,
+            kind=StockMovement.Kind.SALE,
+            quantity=-amount,
+            note=f"Order {order.number}",
+            order=order,
+            created_by=staff,
+        )
+    Payment.objects.create(
+        order=order,
+        method=payment_method,
+        amount=total,
+        paid_amount=paid_amount,
+        credit_due=credit_due,
+        amount_received=received,
+        change=change,
+        is_settled=not deferred_payment,
+        paid_at=timezone.now(),
+    )
+    if credit_due:
+        customer.allows_credit = True
+        customer.credit_balance = money(customer.credit_balance + credit_due)
+        customer.save(update_fields=["allows_credit", "credit_balance"])
+        CreditTransaction.objects.create(
+            customer=customer,
+            kind=CreditTransaction.Kind.CHARGE,
+            amount=credit_due,
+            balance_after=customer.credit_balance,
+            order=order,
+            note=f"Credit sale {order.number}" if paid_amount == 0 else f"Partial payment {order.number}",
+            created_by=staff,
+        )
+    return order
+
+
+def create_order_for_later_payment(
+    *,
+    cart,
+    order_type,
+    discount,
+    notes,
+    staff,
+    table_id=None,
+    customer_id=None,
+):
+    return create_paid_order(
+        cart=cart,
+        order_type=order_type,
+        payment_method="",
+        amount_received="0",
+        discount=discount,
+        notes=notes,
+        staff=staff,
+        table_id=table_id,
+        customer_id=customer_id,
+        deferred_payment=True,
+    )
+
+
+@transaction.atomic
+def collect_order_payment(
+    *,
+    order_id,
+    payment_method,
+    amount_received,
+    staff,
+    customer_id=None,
+    allow_partial_credit=False,
+):
+    try:
+        order = Order.objects.select_for_update().get(pk=order_id)
+        payment = Payment.objects.select_for_update().get(order=order)
+    except (Order.DoesNotExist, Payment.DoesNotExist) as exc:
+        raise ValidationError("This order is not available for payment.") from exc
+    if order.status == Order.Status.CANCELLED:
+        raise ValidationError("Cancelled orders cannot be paid.")
+    if payment.is_settled:
+        raise ValidationError("This order has already been paid.")
+    if payment_method not in Payment.Method.values:
+        raise ValidationError("Choose a valid payment method.")
+    if not isinstance(allow_partial_credit, bool):
+        raise ValidationError("Partial credit setting must be true or false.")
+    if allow_partial_credit and payment_method == Payment.Method.CREDIT:
+        raise ValidationError("Choose cash, card, or digital to record a part payment.")
+    cafe_settings = CafeSettings.objects.first()
+    payment_enabled = {
+        Payment.Method.CASH: cafe_settings.accept_cash if cafe_settings else True,
+        Payment.Method.CARD: cafe_settings.accept_card if cafe_settings else True,
+        Payment.Method.DIGITAL: cafe_settings.accept_digital if cafe_settings else True,
+        Payment.Method.CREDIT: cafe_settings.accept_credit if cafe_settings else True,
+    }
+    if not payment_enabled[payment_method]:
+        raise ValidationError("This payment method is currently disabled in cafe settings.")
+    customer = None
+    if customer_id:
+        try:
+            customer = Customer.objects.select_for_update().get(
+                pk=parse_identifier(customer_id, "customer")
+            )
+        except Customer.DoesNotExist as exc:
+            raise ValidationError("The selected customer does not exist.") from exc
+    elif order.customer_id:
+        customer = Customer.objects.select_for_update().get(pk=order.customer_id)
+    if (payment_method == Payment.Method.CREDIT or allow_partial_credit) and not customer:
+        raise ValidationError("Select a customer before adding the balance to customer credit.")
+    try:
+        received = money(Decimal(str(amount_received or "0")))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValidationError("Payment amount must be a valid number.") from exc
+    if not received.is_finite() or received < 0 or received > MAX_MONEY:
+        raise ValidationError("Payment amount is outside the supported range.")
+    credit_due = Decimal("0")
+    paid_amount = payment.amount
+    change = Decimal("0")
+    if payment_method == Payment.Method.CREDIT:
+        if not customer.allows_credit:
+            raise ValidationError(f"{customer.name} is not enabled for customer credit.")
+        available_credit = max(Decimal("0"), money(customer.credit_limit - customer.credit_balance))
+        if payment.amount > available_credit:
+            raise ValidationError(f"{customer.name} has {available_credit} of credit available.")
+        received = Decimal("0")
+        paid_amount = Decimal("0")
+        credit_due = payment.amount
+    elif allow_partial_credit:
+        if received <= 0 or received >= payment.amount:
+            raise ValidationError("Amount paid now must be greater than zero and less than the total.")
+        paid_amount = received
+        credit_due = money(payment.amount - paid_amount)
+    elif payment_method == Payment.Method.CASH and received < payment.amount:
+        raise ValidationError("Cash received must cover the amount due.")
+    elif payment_method != Payment.Method.CASH:
+        received = payment.amount
+    if payment_method == Payment.Method.CASH and not allow_partial_credit:
+        change = money(received - payment.amount)
+
+    payment.method = payment_method
+    payment.paid_amount = paid_amount
+    payment.credit_due = credit_due
+    payment.amount_received = received
+    payment.change = change
+    payment.is_settled = True
+    payment.paid_at = timezone.now()
+    payment.save(
+        update_fields=[
+            "method",
+            "paid_amount",
+            "credit_due",
+            "amount_received",
+            "change",
+            "is_settled",
+            "paid_at",
+        ]
+    )
+    if customer and (customer_id or credit_due):
+        if order.customer_id != customer.pk:
+            order.customer = customer
+            order.save(update_fields=["customer"])
+    if credit_due:
+        if allow_partial_credit:
+            customer.allows_credit = True
+        customer.credit_balance = money(customer.credit_balance + credit_due)
+        customer.save(update_fields=["allows_credit", "credit_balance"])
+        CreditTransaction.objects.create(
+            customer=customer,
+            kind=CreditTransaction.Kind.CHARGE,
+            amount=credit_due,
+            balance_after=customer.credit_balance,
+            order=order,
+            note=f"Credit sale {order.number}" if paid_amount == 0 else f"Partial payment {order.number}",
+            created_by=staff,
+        )
+    return order
+
+
+@transaction.atomic
+def change_order_status(order, new_status):
+    transitions = {
+        Order.Status.PENDING: {Order.Status.PREPARING, Order.Status.CANCELLED},
+        Order.Status.PREPARING: {Order.Status.READY, Order.Status.CANCELLED},
+        Order.Status.READY: {Order.Status.COMPLETED, Order.Status.CANCELLED},
+    }
+    order = Order.objects.select_for_update().get(pk=order.pk)
+    if new_status not in transitions.get(order.status, set()):
+        raise ValidationError(f"Cannot change {order.get_status_display()} to that status.")
+    if new_status == Order.Status.CANCELLED:
+        usages = list(order.ingredient_usages.select_related("ingredient"))
+        ingredients = {
+            ingredient.pk: ingredient
+            for ingredient in Ingredient.objects.filter(
+                pk__in=[usage.ingredient_id for usage in usages]
+            ).select_for_update()
+        }
+        for usage in usages:
+            ingredient = ingredients[usage.ingredient_id]
+            amount = usage.quantity
+            ingredient.stock += amount
+            ingredient.save(update_fields=["stock"])
+            StockMovement.objects.create(
+                ingredient=ingredient,
+                kind=StockMovement.Kind.ADJUSTMENT,
+                quantity=amount,
+                note=f"Cancelled order {order.number}",
+                order=order,
+            )
+        if order.payment.credit_due > 0 and order.customer_id:
+            customer = Customer.objects.select_for_update().get(pk=order.customer_id)
+            customer.credit_balance = money(customer.credit_balance - order.payment.credit_due)
+            customer.save(update_fields=["credit_balance"])
+            CreditTransaction.objects.create(
+                customer=customer,
+                kind=CreditTransaction.Kind.CANCELLATION,
+                amount=-order.payment.credit_due,
+                balance_after=customer.credit_balance,
+                order=order,
+                note=f"Reversed cancelled credit balance {order.number}",
+            )
+    order.status = new_status
+    order.save(update_fields=["status"])
+    return order

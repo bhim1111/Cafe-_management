@@ -1,0 +1,27 @@
+{% extends "cafe/base.html" %}
+{% block title %}Orders · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">SERVICE ACTIVITY</p><h1>Orders</h1><p class="muted">Track order status, service type and payment.</p></div><a class="btn btn-coffee" href="{% url 'pos' %}"><i class="fa-solid fa-plus me-2"></i>New order</a></div>
+<div class="panel-card">
+ <div class="filter-tabs"><a href="{% url 'orders' %}" class="{% if not request.GET.status %}selected{% endif %}">All orders</a>{% for value,label in status_choices %}<a href="?status={{ value }}" class="{% if request.GET.status == value %}selected{% endif %}">{{ label }}</a>{% endfor %}</div>
+ <div class="table-responsive"><table class="table data-table"><thead><tr><th>Order</th><th>Customer / Table</th><th>Type</th><th>Created</th><th>Status</th><th>Payment</th><th class="text-end">Total</th><th>Actions</th></tr></thead><tbody>
+ {% for order in orders %}
+ <tr>
+  <td><a class="order-link" href="{% url 'order-detail' order.pk %}">{{ order.number }}</a></td>
+  <td>{% if order.customer %}{{ order.customer.name }}{% elif order.table %}{{ order.table }}{% else %}<span class="muted">Walk-in</span>{% endif %}</td>
+  <td>{{ order.get_order_type_display }}</td>
+  <td>{{ order.created_at|date:"d M, g:i A" }}</td>
+  <td><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></td>
+  <td>{% if order.payment.is_settled %}{{ order.payment.get_method_display }}{% else %}<span class="text-danger fw-semibold">Unpaid</span>{% endif %}</td>
+  <td class="text-end">{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</td>
+  <td class="text-nowrap">
+   <a class="btn btn-sm btn-light" href="{% url 'order-detail' order.pk %}">View</a>
+   {% if not order.payment.is_settled and order.status != 'cancelled' and can_record_payment %}<a class="btn btn-sm btn-outline-coffee" href="{% url 'order-detail' order.pk %}#record-payment">Pay</a>{% endif %}
+   {% if not order.payment.is_settled and order.status == 'pending' and can_record_payment %}<a class="btn btn-sm btn-light" href="{% url 'order-edit' order.pk %}">Edit details</a>{% endif %}
+  </td>
+ </tr>
+ {% empty %}<tr><td colspan="8" class="empty-state">No orders match this filter.</td></tr>{% endfor %}
+ </tbody></table></div>
+ {% if is_paginated %}<div class="pagination-wrap">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">← Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">Next →</a>{% endif %}</div>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "cafe/base.html" %}
+{% load static %}
+{% block title %}Tables · {{ cafe_brand.name }}{% endblock %}
+{% block head %}<link href="{% static 'cafe/tables.css' %}?v=1" rel="stylesheet">{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">FLOOR MANAGEMENT</p><h1>Tables</h1><p class="muted">Manage availability, reservations and dine-in orders.</p></div>{% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' %}<a class="btn btn-coffee" href="{% url 'table-add' %}"><i class="fa-solid fa-plus me-2"></i>Add table</a>{% endif %}</div>
+<div class="row g-3">
+{% for table in tables %}
+ {% with active=table.active_order %}
+ <div class="col-sm-6 col-xl-3"><div class="table-card {% if active %}occupied{% elif table.is_reserved %}reserved{% endif %}">
+  <div class="table-card-head"><span class="table-icon"><i class="fa-solid fa-chair"></i></span><span class="status {% if active %}status-preparing{% elif table.is_reserved %}status-pending{% else %}status-ready{% endif %}">{% if active %}Occupied{% elif table.is_reserved %}Reserved{% else %}Available{% endif %}</span></div>
+  <h2>Table {{ table.number }}</h2><p>{{ table.seats }} seats</p>
+  {% if staff_role == 'admin' or staff_role == 'manager' %}<a class="table-edit-link" href="{% url 'table-edit' table.pk %}">Edit table</a>{% if not active and not table.is_reserved %}<form method="post" action="{% url 'table-archive' table.pk %}" class="d-inline ms-2" onsubmit="return confirm('Archive Table {{ table.number }}?');">{% csrf_token %}<button class="table-edit-link border-0 bg-transparent p-0">Archive</button></form>{% endif %}{% endif %}
+  {% if active %}
+   <div class="table-order"><span>Active order</span><a href="{% url 'order-detail' active.pk %}">{{ active.number }} · {{ cafe_brand.currency }} {{ active.total|floatformat:2 }}</a><small>{{ active.get_status_display }} · {{ active.created_at|date:"g:i A" }}</small></div>
+   {% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' %}<form method="post" action="{% url 'table-transfer' active.pk %}" class="transfer-form">{% csrf_token %}<select class="form-select form-select-sm" name="table_id" required><option value="">Transfer order…</option>{% for candidate in tables %}{% if candidate.pk != table.pk and not candidate.active_order and not candidate.is_reserved %}<option value="{{ candidate.pk }}">Table {{ candidate.number }}</option>{% endif %}{% endfor %}</select><button class="btn btn-sm btn-light mt-2">Transfer</button></form>{% endif %}
+  {% else %}
+   <div class="table-order {% if table.is_reserved %}reserved-copy{% else %}available-copy{% endif %}">{% if table.is_reserved %}Held for a reservation.{% else %}Ready for your next guest.{% endif %}</div>
+   <a class="btn btn-coffee btn-sm w-100 mt-2" href="{% url 'pos' %}?table={{ table.pk }}"><i class="fa-solid fa-receipt me-1"></i>{% if table.is_reserved %}Start reserved order{% else %}Take order{% endif %}</a>
+   {% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' or staff_role == 'cashier' %}<form method="post" action="{% url 'table-reservation' table.pk %}" class="mt-2">{% csrf_token %}{% if table.is_reserved %}<input type="hidden" name="action" value="release"><button class="btn btn-light btn-sm w-100">Release reservation</button>{% else %}<input type="hidden" name="action" value="reserve"><button class="btn btn-light btn-sm w-100">Reserve table</button>{% endif %}</form>{% endif %}
+  {% endif %}
+ </div></div>
+ {% endwith %}
+{% empty %}
+ <div class="col-12"><div class="panel-card empty-state">No tables yet. Add floor tables to take dine-in orders.</div></div>
+{% endfor %}
+</div>
+{% endblock %}

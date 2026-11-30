@@ -4,14 +4,14 @@ A Django-based cafe point of sale and operations dashboard. SQLite is the defaul
 
 ## Features
 
-- Staff login and public signup with Admin, Manager, Cashier and Kitchen roles. New signups are restricted to Cashier access.
+- Staff login with Admin, Manager, Cashier and Kitchen roles. User accounts and permissions are managed by an administrator.
 - Customer credit accounts with limits, outstanding balances, charge history, repayments and receivables reporting.
 - Dedicated credit account management with balance summaries, repayments and signed balance adjustments.
-- Partial checkout payments that collect cash/card/digital now and add the remainder to the selected customer's due without applying the configured credit limit; full credit sales remain limit-checked.
+- Later partial payments can collect cash/card/digital and add the remainder to the selected customer's due without applying the configured credit limit; full credit sales remain limit-checked.
 - Product add-ons with historical receipt names/prices, plus an admin-only staff role and account-status management page.
-- POS cart with product/category search, dine-in/takeaway/delivery, discounts, tax, customer selection, payment tender and cash change.
-- Atomic paid-order creation with historical item prices, one payment per order, and recipe-based inventory deduction.
-- Order history, order status workflow, table occupancy and transfer, live kitchen queue, and 80mm print stylesheet for receipts.
+- POS cart with product/category search, dine-in/takeaway/delivery, discounts, tax, customer selection and an order review before saving; saved orders reach the kitchen immediately and can be paid later from order details.
+- Atomic order creation with historical item prices and recipe-based inventory deduction, plus one-time later payment recording, cash change and customer-credit settlement.
+- Order history with unpaid payment and pending-order edit actions; available/reserved/occupied table management, table-originated dine-in orders and transfer; live kitchen queue and 80mm print stylesheet for receipts.
 - Product and category maintenance, image uploads, ingredients, recipes, adjustments, stock movement history, supplier purchases, expenses and customers.
 - Daily/weekly/monthly revenue and payment reports, best sellers, inventory snapshots, and sales dashboard chart.
 - Dashboard day totals and order list roll over using the cafe's Asia/Kathmandu date; orders and payments are retained in order history.
@@ -31,7 +31,7 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Visit `http://127.0.0.1:8000/`. Sign in with the superuser created above or create a cashier account from **Sign up**. To grant manager, admin or kitchen access, create/adjust the user's `Staff profile` in Django admin; signup never accepts a role from the browser.
+Visit `http://127.0.0.1:8000/` and sign in with the superuser created above. Create staff user accounts in Django admin; administrators can assign or update roles from the Staff page.
 
 ## Configure the cafe
 

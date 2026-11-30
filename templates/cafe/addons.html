@@ -1,0 +1,8 @@
+{% extends "cafe/base.html" %}
+{% block title %}Product options · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">MENU CUSTOMIZATION</p><h1>Product options</h1><p class="muted">Create add-ons such as extra shot, oat milk or whipped cream.</p></div><a class="btn btn-coffee" href="{% url 'addon-add' %}"><i class="fa-solid fa-plus me-2"></i>Add option</a></div>
+<div class="panel-card"><div class="table-responsive"><table class="table data-table"><thead><tr><th>Option</th><th>Product</th><th>Extra price</th><th>Status</th><th></th></tr></thead><tbody>
+{% for addon in addons %}<tr><td><strong>{{ addon.name }}</strong></td><td>{{ addon.product.name }}</td><td>{{ cafe_brand.currency }} {{ addon.price|floatformat:2 }}</td><td>{% if addon.is_available %}<span class="status status-ready">Available</span>{% else %}<span class="status status-cancelled">Unavailable</span>{% endif %}</td><td class="text-end"><a class="btn btn-sm btn-light me-1" href="{% url 'addon-edit' addon.pk %}">Edit</a>{% if addon.is_available %}<form method="post" action="{% url 'addon-archive' addon.pk %}" class="d-inline" onsubmit="return confirm('Archive this product option?');">{% csrf_token %}<button class="btn btn-sm btn-light">Archive</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="5" class="empty-state">No product options yet.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

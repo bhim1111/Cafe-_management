@@ -1,0 +1,1127 @@
+import json
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import Case, Count, F, IntegerField, Prefetch, Q, Sum, When
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views import View
+from django.urls import reverse, reverse_lazy
+from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
+
+from .forms import (
+    CafeSettingsForm,
+    CategoryForm,
+    CustomerForm,
+    DailyCashClosingForm,
+    ExpenseForm,
+    IngredientForm,
+    OrderDetailsEditForm,
+    ProductForm,
+    RecipeForm,
+    ProductAddonForm,
+    StaffRoleForm,
+    SupplierForm,
+    TableForm,
+)
+from .models import (
+    CafeSettings,
+    CafeTable,
+    Category,
+    Customer,
+    CreditTransaction,
+    DailyCashClosing,
+    Expense,
+    Ingredient,
+    Order,
+    Payment,
+    Product,
+    ProductAddon,
+    Purchase,
+    Recipe,
+    StaffProfile,
+    StockMovement,
+    StaffProfile,
+    Supplier,
+)
+from .services import (
+    cash_credit_repayments_for_date,
+    cash_sales_for_date,
+    change_order_status,
+    collect_order_payment,
+    create_order_for_later_payment,
+    create_paid_order,
+    money,
+    record_daily_cash_closing,
+)
+
+
+class CafeRoleRequiredMixin(LoginRequiredMixin):
+    allowed_roles = ()
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not request.user.is_superuser:
+            role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+            if role not in self.allowed_roles:
+                raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+
+class ManagerRequiredMixin(CafeRoleRequiredMixin):
+    allowed_roles = ("admin", "manager")
+
+
+class AdminOnlyMixin(CafeRoleRequiredMixin):
+    allowed_roles = ("admin",)
+
+
+class StaffListView(AdminOnlyMixin, TemplateView):
+    template_name = "cafe/staff.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["staff"] = (
+            StaffProfile.objects.select_related("user").order_by("-user__is_active", "user__username")
+        )
+        return context
+
+
+class StaffRoleUpdateView(AdminOnlyMixin, UpdateView):
+    model = StaffProfile
+    form_class = StaffRoleForm
+    template_name = "cafe/form.html"
+    success_url = "/staff/"
+    extra_context = {"page_title": "Change staff role"}
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_superuser:
+            return super().dispatch(request, *args, **kwargs)
+        role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+        if role != "admin":
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        profile = form.save(commit=False)
+        if profile.user == self.request.user:
+            messages.error(self.request, "You cannot change your own staff role.")
+            return redirect("staff")
+        profile.save()
+        messages.success(self.request, f"{profile.user.get_username()} is now {profile.get_role_display()}.")
+        return redirect("staff")
+
+
+class StaffActiveUpdateView(AdminOnlyMixin, View):
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_superuser:
+            role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+            if role != "admin":
+                raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, pk):
+        profile = get_object_or_404(StaffProfile.objects.select_related("user"), pk=pk)
+        if profile.user == request.user:
+            messages.error(request, "You cannot deactivate your own account.")
+            return redirect("staff")
+        profile.user.is_active = not profile.user.is_active
+        profile.user.save(update_fields=["is_active"])
+        messages.success(
+            request,
+            f"{profile.user.get_username()} is now {'active' if profile.user.is_active else 'inactive'}.",
+        )
+        return redirect("staff")
+
+
+class DashboardView(LoginRequiredMixin, TemplateView):
+    template_name = "cafe/dashboard.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        today = timezone.localdate()
+        start = today - timedelta(days=6)
+        today_orders = Order.objects.filter(created_at__date=today).exclude(status=Order.Status.CANCELLED)
+        sales = today_orders.filter(payment__is_settled=True)
+        context.update(
+            today_sales=sales.aggregate(total=Sum("total"))["total"] or Decimal("0"),
+            today_orders=today_orders.count(),
+            today_expenses=Expense.objects.filter(spent_at=today).aggregate(total=Sum("amount"))["total"] or Decimal("0"),
+            stock_watch=Ingredient.objects.filter(is_active=True)
+            .annotate(
+                stock_priority=Case(
+                    When(stock__lte=F("reorder_level"), then=0),
+                    default=1,
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("stock_priority", "name")[:6],
+            recent_orders=Order.objects.filter(created_at__date=today)
+            .select_related("table", "customer")[:7],
+            popular_products=Product.objects.annotate(
+                sold=Sum(
+                    "order_items__quantity",
+                    filter=~Q(order_items__order__status=Order.Status.CANCELLED),
+                )
+            ).order_by("-sold", "name")[:5],
+            chart_labels=[(start + timedelta(days=index)).strftime("%a") for index in range(7)],
+            chart_sales=[
+                float(
+                    Order.objects.filter(created_at__date=start + timedelta(days=index))
+                    .exclude(status=Order.Status.CANCELLED)
+                    .filter(payment__is_settled=True)
+                    .aggregate(total=Sum("total"))["total"]
+                    or 0
+                )
+                for index in range(7)
+            ],
+        )
+        context["estimated_profit"] = context["today_sales"] - context["today_expenses"]
+        return context
+
+
+class POSView(CafeRoleRequiredMixin, TemplateView):
+    template_name = "cafe/pos.html"
+    allowed_roles = ("admin", "manager", "cashier")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        requested_table = self.request.GET.get("table", "")
+        selected_table = None
+        if requested_table.isdigit():
+            selected_table = CafeTable.objects.filter(pk=int(requested_table), is_active=True).first()
+            if selected_table and selected_table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
+                selected_table = None
+        context.update(
+            categories=Category.objects.filter(is_active=True).prefetch_related("products"),
+            products=(
+                Product.objects.filter(is_available=True, category__is_active=True)
+                .select_related("category")
+                .prefetch_related("addons")
+            ),
+            tables=CafeTable.objects.filter(is_active=True),
+            customers=Customer.objects.all(),
+            cafe_settings=CafeSettings.current(),
+            selected_table_id=selected_table.pk if selected_table else "",
+            initial_order_type=Order.Type.DINE_IN if selected_table else Order.Type.TAKEAWAY,
+        )
+        return context
+
+
+class ProductListView(LoginRequiredMixin, ListView):
+    model = Product
+    template_name = "cafe/products.html"
+    context_object_name = "products"
+    paginate_by = 30
+
+    def get_queryset(self):
+        queryset = Product.objects.select_related("category")
+        query = self.request.GET.get("q", "").strip()
+        return queryset.filter(name__icontains=query) if query else queryset
+
+
+class ProductCreateView(ManagerRequiredMixin, CreateView):
+    model = Product
+    form_class = ProductForm
+    template_name = "cafe/form.html"
+    success_url = "/products/"
+    extra_context = {"page_title": "Add product"}
+
+
+class ProductUpdateView(ManagerRequiredMixin, UpdateView):
+    model = Product
+    form_class = ProductForm
+    template_name = "cafe/form.html"
+    success_url = "/products/"
+    extra_context = {"page_title": "Edit product"}
+
+
+class ProductArchiveView(ManagerRequiredMixin, View):
+    def post(self, request, pk):
+        product = get_object_or_404(Product, pk=pk)
+        product.is_available = False
+        product.save(update_fields=["is_available"])
+        messages.success(request, f"{product.name} is no longer available on the POS.")
+        return redirect("products")
+
+
+class ProductAddonListView(ManagerRequiredMixin, TemplateView):
+    template_name = "cafe/addons.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["addons"] = ProductAddon.objects.select_related("product").order_by("product__name", "name")
+        return context
+
+
+class ProductAddonCreateView(ManagerRequiredMixin, CreateView):
+    model = ProductAddon
+    form_class = ProductAddonForm
+    template_name = "cafe/form.html"
+    success_url = "/addons/"
+    extra_context = {"page_title": "Add product option"}
+
+
+class ProductAddonUpdateView(ManagerRequiredMixin, UpdateView):
+    model = ProductAddon
+    form_class = ProductAddonForm
+    template_name = "cafe/form.html"
+    success_url = "/addons/"
+    extra_context = {"page_title": "Edit product option"}
+
+
+class ProductAddonArchiveView(ManagerRequiredMixin, View):
+    def post(self, request, pk):
+        addon = get_object_or_404(ProductAddon, pk=pk)
+        addon.is_available = False
+        addon.save(update_fields=["is_available"])
+        messages.success(request, f"{addon.name} is no longer available.")
+        return redirect("addons")
+
+
+class CategoryListView(ManagerRequiredMixin, ListView):
+    model = Category
+    template_name = "cafe/categories.html"
+    context_object_name = "categories"
+
+
+class CategoryCreateView(ManagerRequiredMixin, CreateView):
+    model = Category
+    form_class = CategoryForm
+    template_name = "cafe/form.html"
+    success_url = "/categories/"
+    extra_context = {"page_title": "Add category"}
+
+
+class CategoryUpdateView(ManagerRequiredMixin, UpdateView):
+    model = Category
+    form_class = CategoryForm
+    template_name = "cafe/form.html"
+    success_url = "/categories/"
+    extra_context = {"page_title": "Edit category"}
+
+
+class CategoryArchiveView(ManagerRequiredMixin, View):
+    def post(self, request, pk):
+        category = get_object_or_404(Category, pk=pk)
+        category.is_active = False
+        category.save(update_fields=["is_active"])
+        messages.success(request, f"{category.name} has been archived.")
+        return redirect("categories")
+
+
+class OrderListView(LoginRequiredMixin, ListView):
+    model = Order
+    template_name = "cafe/orders.html"
+    context_object_name = "orders"
+    paginate_by = 30
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["status_choices"] = Order.Status.choices
+        role = getattr(getattr(self.request.user, "staffprofile", None), "role", None)
+        context["can_record_payment"] = self.request.user.is_superuser or role in {
+            "admin",
+            "manager",
+            "cashier",
+        }
+        return context
+
+    def get_queryset(self):
+        queryset = Order.objects.select_related("table", "customer", "staff", "payment")
+        status = self.request.GET.get("status")
+        if status in Order.Status.values:
+            queryset = queryset.filter(status=status)
+        return queryset
+
+
+class OrderDetailView(LoginRequiredMixin, DetailView):
+    model = Order
+    template_name = "cafe/order_detail.html"
+    context_object_name = "order"
+
+    def get_queryset(self):
+        return Order.objects.select_related("table", "customer", "staff", "payment").prefetch_related(
+            "items__addons"
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        role = getattr(getattr(self.request.user, "staffprofile", None), "role", None)
+        context["can_record_payment"] = self.request.user.is_superuser or role in {
+            "admin",
+            "manager",
+            "cashier",
+        }
+        context["customers"] = Customer.objects.all()
+        return context
+
+
+class OrderEditView(CafeRoleRequiredMixin, UpdateView):
+    model = Order
+    form_class = OrderDetailsEditForm
+    template_name = "cafe/form.html"
+    allowed_roles = ("admin", "manager", "cashier")
+    extra_context = {"page_title": "Edit order details"}
+
+    def get_queryset(self):
+        return Order.objects.select_related("payment")
+
+    def can_edit_order(self, order):
+        return order.status == Order.Status.PENDING and not order.payment.is_settled
+
+    def get(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if not self.can_edit_order(self.object):
+            messages.error(request, "Only unpaid pending orders can be edited.")
+            return redirect("order-detail", pk=self.object.pk)
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if not self.can_edit_order(self.object):
+            messages.error(request, "Only unpaid pending orders can be edited.")
+            return redirect("order-detail", pk=self.object.pk)
+        return super().post(request, *args, **kwargs)
+
+    @transaction.atomic
+    def form_valid(self, form):
+        order = Order.objects.select_for_update().select_related("payment").get(pk=self.object.pk)
+        if not self.can_edit_order(order):
+            form.add_error(None, "Only unpaid pending orders can be edited.")
+            self.object = order
+            return self.form_invalid(form)
+        order_type = form.cleaned_data["order_type"]
+        table = form.cleaned_data.get("table")
+        if order_type == Order.Type.DINE_IN:
+            if not table:
+                form.add_error("table", "Choose a table for dine-in orders.")
+                self.object = order
+                return self.form_invalid(form)
+            table = get_object_or_404(CafeTable.objects.select_for_update(), pk=table.pk, is_active=True)
+            if table.orders.filter(status__in=Order.OPEN_STATUSES).exclude(pk=order.pk).exists():
+                form.add_error("table", "That table already has an active order.")
+                self.object = order
+                return self.form_invalid(form)
+        else:
+            table = None
+        order.order_type = order_type
+        order.table = table
+        order.customer = form.cleaned_data.get("customer")
+        order.notes = form.cleaned_data.get("notes", "")
+        order.save(update_fields=["order_type", "table", "customer", "notes"])
+        if table and table.is_reserved:
+            table.is_reserved = False
+            table.save(update_fields=["is_reserved"])
+        messages.success(self.request, f"Order {order.number} updated.")
+        return redirect("order-detail", pk=order.pk)
+
+
+class TableListView(LoginRequiredMixin, ListView):
+    model = CafeTable
+    template_name = "cafe/tables.html"
+    context_object_name = "tables"
+
+    def get_queryset(self):
+        active_orders = Order.objects.filter(status__in=Order.OPEN_STATUSES).select_related("table")
+        return CafeTable.objects.filter(is_active=True).prefetch_related(
+            Prefetch("orders", queryset=active_orders, to_attr="active_orders")
+        )
+
+
+class TableCreateView(ManagerRequiredMixin, CreateView):
+    model = CafeTable
+    form_class = TableForm
+    template_name = "cafe/form.html"
+    success_url = "/tables/"
+    extra_context = {"page_title": "Add table"}
+
+
+class TableUpdateView(ManagerRequiredMixin, UpdateView):
+    model = CafeTable
+    form_class = TableForm
+    template_name = "cafe/form.html"
+    success_url = "/tables/"
+    extra_context = {"page_title": "Edit table"}
+
+
+class TableArchiveView(ManagerRequiredMixin, View):
+    def post(self, request, pk):
+        table = get_object_or_404(CafeTable, pk=pk)
+        if table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
+            messages.error(request, "Complete or transfer the table's active order before archiving it.")
+            return redirect("tables")
+        if table.is_reserved:
+            messages.error(request, "Release the reservation before archiving this table.")
+            return redirect("tables")
+        table.is_active = False
+        table.save(update_fields=["is_active"])
+        messages.success(request, f"Table {table.number} has been archived.")
+        return redirect("tables")
+
+
+class TableReservationView(CafeRoleRequiredMixin, View):
+    allowed_roles = ("admin", "manager", "cashier")
+
+    @transaction.atomic
+    def post(self, request, pk):
+        table = get_object_or_404(CafeTable.objects.select_for_update(), pk=pk, is_active=True)
+        action = request.POST.get("action")
+        if action == "reserve":
+            if table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
+                messages.error(request, "An occupied table cannot be reserved.")
+                return redirect("tables")
+            table.is_reserved = True
+        elif action == "release":
+            table.is_reserved = False
+        else:
+            messages.error(request, "Choose a valid table action.")
+            return redirect("tables")
+        table.save(update_fields=["is_reserved"])
+        message = "reserved" if table.is_reserved else "available"
+        messages.success(request, f"Table {table.number} is now {message}.")
+        return redirect("tables")
+
+
+class KitchenView(LoginRequiredMixin, ListView):
+    template_name = "cafe/kitchen.html"
+    context_object_name = "orders"
+
+    def get_queryset(self):
+        return (
+            Order.objects.filter(status__in=Order.OPEN_STATUSES)
+            .select_related("table", "payment")
+            .prefetch_related("items__addons")
+            .order_by("created_at")
+        )
+
+
+class InventoryView(LoginRequiredMixin, TemplateView):
+    template_name = "cafe/inventory.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        stock_filter = self.request.GET.get("stock_status", "all")
+        if stock_filter not in {"all", "low_stock", "out_of_stock", "in_stock"}:
+            stock_filter = "all"
+
+        ingredient_options = Ingredient.objects.all()
+        ingredients = ingredient_options
+        if stock_filter == "low_stock":
+            ingredients = ingredients.filter(
+                is_active=True,
+                stock__lte=F("reorder_level"),
+            )
+        elif stock_filter == "out_of_stock":
+            ingredients = ingredients.filter(is_active=True, stock__lte=0)
+        elif stock_filter == "in_stock":
+            ingredients = ingredients.filter(
+                is_active=True,
+                stock__gt=F("reorder_level"),
+            )
+
+        context.update(
+            ingredients=ingredients,
+            ingredient_options=ingredient_options,
+            stock_filter=stock_filter,
+            movements=StockMovement.objects.select_related("ingredient", "created_by")[:20],
+            recipes=Recipe.objects.select_related("product", "ingredient"),
+            suppliers=Supplier.objects.filter(is_active=True),
+            purchases=Purchase.objects.select_related("supplier", "ingredient")[:10],
+        )
+        return context
+
+
+class IngredientCreateView(ManagerRequiredMixin, CreateView):
+    model = Ingredient
+    form_class = IngredientForm
+    template_name = "cafe/form.html"
+    success_url = "/inventory/"
+    extra_context = {"page_title": "Add ingredient"}
+
+
+class IngredientUpdateView(ManagerRequiredMixin, UpdateView):
+    model = Ingredient
+    form_class = IngredientForm
+    template_name = "cafe/form.html"
+    success_url = "/inventory/"
+    extra_context = {"page_title": "Edit ingredient"}
+
+
+class IngredientArchiveView(ManagerRequiredMixin, View):
+    def post(self, request, pk):
+        ingredient = get_object_or_404(Ingredient, pk=pk)
+        ingredient.is_active = False
+        ingredient.save(update_fields=["is_active"])
+        messages.success(request, f"{ingredient.name} has been archived.")
+        return redirect("inventory")
+
+
+class RecipeCreateView(ManagerRequiredMixin, CreateView):
+    model = Recipe
+    form_class = RecipeForm
+    template_name = "cafe/form.html"
+    success_url = "/inventory/"
+    extra_context = {"page_title": "Add recipe"}
+
+
+class RecipeUpdateView(ManagerRequiredMixin, UpdateView):
+    model = Recipe
+    form_class = RecipeForm
+    template_name = "cafe/form.html"
+    success_url = "/inventory/"
+    extra_context = {"page_title": "Edit recipe"}
+
+
+class RecipeDeleteView(ManagerRequiredMixin, View):
+    def post(self, request, pk):
+        recipe = get_object_or_404(Recipe, pk=pk)
+        recipe.delete()
+        messages.success(request, "Recipe line removed.")
+        return redirect("inventory")
+
+
+class SupplierCreateView(ManagerRequiredMixin, CreateView):
+    model = Supplier
+    form_class = SupplierForm
+    template_name = "cafe/form.html"
+    success_url = "/inventory/"
+    extra_context = {"page_title": "Add supplier"}
+
+
+class SupplierUpdateView(ManagerRequiredMixin, UpdateView):
+    model = Supplier
+    form_class = SupplierForm
+    template_name = "cafe/form.html"
+    success_url = "/inventory/"
+    extra_context = {"page_title": "Edit supplier"}
+
+
+class SupplierArchiveView(ManagerRequiredMixin, View):
+    def post(self, request, pk):
+        supplier = get_object_or_404(Supplier, pk=pk)
+        supplier.is_active = False
+        supplier.save(update_fields=["is_active"])
+        messages.success(request, f"{supplier.name} has been archived.")
+        return redirect("inventory")
+
+
+class ExpenseListView(LoginRequiredMixin, ListView):
+    model = Expense
+    template_name = "cafe/expenses.html"
+    context_object_name = "expenses"
+    paginate_by = 30
+
+
+class ExpenseCreateView(ManagerRequiredMixin, CreateView):
+    model = Expense
+    form_class = ExpenseForm
+    template_name = "cafe/form.html"
+    success_url = "/expenses/"
+    extra_context = {"page_title": "Record expense"}
+
+    def form_valid(self, form):
+        form.instance.created_by = self.request.user
+        return super().form_valid(form)
+
+
+class ExpenseUpdateView(ManagerRequiredMixin, UpdateView):
+    model = Expense
+    form_class = ExpenseForm
+    template_name = "cafe/form.html"
+    success_url = "/expenses/"
+    extra_context = {"page_title": "Edit expense"}
+
+
+class CustomerListView(LoginRequiredMixin, ListView):
+    model = Customer
+    template_name = "cafe/customers.html"
+    context_object_name = "customers"
+
+    def get_queryset(self):
+        return Customer.objects.annotate(
+            order_count=Count("orders"),
+            lifetime_spend=Sum(
+                "orders__total",
+                filter=~Q(orders__status=Order.Status.CANCELLED),
+            ),
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["credit_transactions"] = (
+            CreditTransaction.objects.select_related("customer", "created_by", "order")
+            .order_by("-created_at")[:25]
+        )
+        return context
+
+
+class CustomerCreateView(LoginRequiredMixin, CreateView):
+    model = Customer
+    form_class = CustomerForm
+    template_name = "cafe/form.html"
+    success_url = "/customers/"
+    extra_context = {"page_title": "Add customer"}
+
+
+class CustomerUpdateView(LoginRequiredMixin, UpdateView):
+    model = Customer
+    form_class = CustomerForm
+    template_name = "cafe/form.html"
+    success_url = "/customers/"
+    extra_context = {"page_title": "Edit customer"}
+
+
+class CreditManagementView(LoginRequiredMixin, TemplateView):
+    template_name = "cafe/credits.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            creditors=Customer.objects.filter(allows_credit=True).order_by("-credit_balance", "name"),
+            credit_outstanding=(
+                Customer.objects.filter(allows_credit=True).aggregate(total=Sum("credit_balance"))["total"]
+                or Decimal("0")
+            ),
+            credit_limit=(
+                Customer.objects.filter(allows_credit=True).aggregate(total=Sum("credit_limit"))["total"]
+                or Decimal("0")
+            ),
+            credit_transactions=(
+                CreditTransaction.objects.select_related("customer", "created_by", "order")
+                .order_by("-created_at")[:100]
+            ),
+        )
+        return context
+
+
+class CreditRepaymentView(CafeRoleRequiredMixin, View):
+    allowed_roles = ("admin", "manager", "cashier")
+
+    @transaction.atomic
+    def post(self, request, pk):
+        customer = get_object_or_404(Customer.objects.select_for_update(), pk=pk)
+        try:
+            amount = Decimal(request.POST.get("amount", ""))
+            method = request.POST.get("method", "cash")
+            if (
+                not amount.is_finite()
+                or amount <= 0
+                or amount > Decimal("99999999.99")
+                or method not in {"cash", "card", "digital"}
+            ):
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            messages.error(request, "Enter a valid repayment amount and method.")
+            return redirect("customers")
+        amount = amount.quantize(Decimal("0.01"))
+        if customer.credit_balance <= 0:
+            messages.info(request, f"{customer.name} has no outstanding credit balance.")
+            return redirect("customers")
+        if amount > customer.credit_balance:
+            messages.error(request, f"The repayment cannot exceed the outstanding balance.")
+            return redirect("customers")
+        customer.credit_balance = money(customer.credit_balance - amount)
+        customer.save(update_fields=["credit_balance"])
+        CreditTransaction.objects.create(
+            customer=customer,
+            kind=CreditTransaction.Kind.PAYMENT,
+            amount=-amount,
+            balance_after=customer.credit_balance,
+            method=method,
+            note=f"Customer credit repayment received",
+            created_by=request.user,
+        )
+        messages.success(request, f"{customer.name} repaid {cafe_currency(request)} {amount:.2f}.")
+        next_url = request.POST.get("next", "")
+        if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+            return redirect(next_url)
+        return redirect("credits")
+
+
+class CreditAdjustmentView(ManagerRequiredMixin, View):
+    @transaction.atomic
+    def post(self, request, pk):
+        customer = get_object_or_404(Customer.objects.select_for_update(), pk=pk)
+        try:
+            amount = Decimal(request.POST.get("amount", ""))
+            note = request.POST.get("note", "").strip()[:255]
+            if not amount.is_finite() or amount == 0 or abs(amount) > Decimal("99999999.99"):
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            messages.error(request, "Enter a non-zero valid adjustment amount.")
+            return redirect("credits")
+        amount = amount.quantize(Decimal("0.01"))
+        new_balance = money(customer.credit_balance + amount)
+        if new_balance < 0:
+            messages.error(request, "Credit balance cannot be adjusted below zero.")
+            return redirect("credits")
+        if new_balance > customer.credit_limit:
+            messages.error(request, "Credit adjustment would exceed the customer's credit limit.")
+            return redirect("credits")
+        customer.credit_balance = new_balance
+        customer.save(update_fields=["credit_balance"])
+        CreditTransaction.objects.create(
+            customer=customer,
+            kind=CreditTransaction.Kind.ADJUSTMENT,
+            amount=amount,
+            balance_after=new_balance,
+            note=note or "Manual credit balance adjustment",
+            created_by=request.user,
+        )
+        messages.success(request, f"{customer.name}'s credit balance was adjusted.")
+        return redirect("credits")
+
+
+def cafe_currency(request):
+    return CafeSettings.current().currency
+
+
+class SettingsView(ManagerRequiredMixin, UpdateView):
+    model = CafeSettings
+    form_class = CafeSettingsForm
+    template_name = "cafe/form.html"
+    success_url = "/settings/"
+    extra_context = {"page_title": "Cafe settings"}
+
+    def get_object(self, queryset=None):
+        return CafeSettings.objects.first() or CafeSettings.objects.create()
+
+
+class DailyCashClosingView(CafeRoleRequiredMixin, View):
+    allowed_roles = ("admin", "manager", "cashier")
+    template_name = "cafe/cash_closing.html"
+
+    def get_context_data(self, form=None):
+        today = timezone.localdate()
+        closing = DailyCashClosing.objects.filter(business_date=today).first()
+        if form is None:
+            initial = {}
+            if closing:
+                initial = {
+                    "opening_cash": closing.opening_cash,
+                    "cash_paid_out": closing.cash_paid_out,
+                    "actual_cash": closing.actual_cash,
+                    "note": closing.note,
+                }
+            form = DailyCashClosingForm(initial=initial)
+        cash_sales = cash_sales_for_date(today)
+        cash_credit_repayments = cash_credit_repayments_for_date(today)
+        cash_inflows = cash_sales + cash_credit_repayments
+        actual_value = form["actual_cash"].value()
+        has_actual_cash = actual_value not in (None, "")
+        try:
+            opening_cash = Decimal(form["opening_cash"].value() or "0")
+            cash_paid_out = Decimal(form["cash_paid_out"].value() or "0")
+            actual_cash = Decimal(actual_value or "0")
+        except (InvalidOperation, TypeError, ValueError):
+            opening_cash = cash_paid_out = actual_cash = Decimal("0")
+        expected_cash = opening_cash + cash_inflows - cash_paid_out
+        return {
+            "business_date": today,
+            "cash_sales": cash_sales,
+            "cash_credit_repayments": cash_credit_repayments,
+            "cash_inflows": cash_inflows,
+            "expected_cash": expected_cash,
+            "variance_preview": actual_cash - expected_cash if has_actual_cash else None,
+            "has_actual_cash": has_actual_cash,
+            "form": form,
+            "closing": closing,
+            "closing_is_stale": bool(
+                closing
+                and (
+                    closing.cash_sales != cash_sales
+                    or closing.cash_credit_repayments != cash_credit_repayments
+                )
+            ),
+            "closing_history": DailyCashClosing.objects.select_related("closed_by")[:30],
+        }
+
+    def get(self, request):
+        return render(request, self.template_name, self.get_context_data())
+
+    def post(self, request):
+        form = DailyCashClosingForm(request.POST)
+        if not form.is_valid():
+            return render(request, self.template_name, self.get_context_data(form), status=400)
+        try:
+            closing = record_daily_cash_closing(
+                business_date=timezone.localdate(),
+                opening_cash=form.cleaned_data["opening_cash"],
+                cash_paid_out=form.cleaned_data["cash_paid_out"],
+                actual_cash=form.cleaned_data["actual_cash"],
+                note=form.cleaned_data["note"],
+                staff=request.user,
+            )
+        except ValidationError as exc:
+            form.add_error(None, "; ".join(exc.messages))
+            return render(request, self.template_name, self.get_context_data(form), status=400)
+        messages.success(
+            request,
+            f"Cash closing saved. Expected {CafeSettings.current().currency} "
+            f"{closing.expected_cash:.2f}; variance {CafeSettings.current().currency} "
+            f"{closing.variance:+.2f}.",
+        )
+        return redirect("cash-closing")
+
+
+class ReportsView(LoginRequiredMixin, TemplateView):
+    template_name = "cafe/reports.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        today = timezone.localdate()
+        period = self.request.GET.get("period", "today")
+        if period == "month":
+            start = today.replace(day=1)
+        elif period == "week":
+            start = today - timedelta(days=today.weekday())
+        else:
+            period = "today"
+            start = today
+        orders = Order.objects.filter(created_at__date__gte=start, created_at__date__lte=today).exclude(status=Order.Status.CANCELLED)
+        context.update(
+            period=period,
+            start_date=start,
+            end_date=today,
+            order_count=orders.count(),
+            revenue=orders.filter(payment__is_settled=True).aggregate(total=Sum("total"))["total"] or Decimal("0"),
+            expenses=Expense.objects.filter(spent_at__gte=start, spent_at__lte=today).aggregate(total=Sum("amount"))["total"] or Decimal("0"),
+            best_sellers=(
+                Product.objects.filter(order_items__order__in=orders)
+                .annotate(units=Sum("order_items__quantity"))
+                .order_by("-units", "name")[:10]
+            ),
+            payments=(
+                Payment.objects.filter(order__in=orders, paid_amount__gt=0)
+                .values("method")
+                .annotate(total=Sum("paid_amount"), count=Count("id"))
+            ),
+            inventory=Ingredient.objects.filter(is_active=True),
+            credit_outstanding=Customer.objects.aggregate(total=Sum("credit_balance"))["total"] or Decimal("0"),
+        )
+        context["estimated_profit"] = context["revenue"] - context["expenses"]
+        return context
+
+
+def receipt(request, pk):
+    if not request.user.is_authenticated:
+        from django.contrib.auth.views import redirect_to_login
+
+        return redirect_to_login(request.get_full_path())
+    order = get_object_or_404(
+        Order.objects.select_related("payment", "table", "customer").prefetch_related("items__addons"),
+        pk=pk,
+    )
+    return render(request, "cafe/receipt.html", {"order": order, "cafe_settings": CafeSettings.current()})
+
+
+class CheckoutView(CafeRoleRequiredMixin, View):
+    allowed_roles = ("admin", "manager", "cashier")
+
+    def post(self, request):
+        try:
+            payload = json.loads(request.body)
+            if not isinstance(payload, dict):
+                raise ValidationError("Checkout data must be an object.")
+            order = create_paid_order(
+                cart=payload.get("items"),
+                order_type=payload.get("order_type", ""),
+                payment_method=payload.get("payment_method", ""),
+                amount_received=payload.get("amount_received", "0"),
+                discount=payload.get("discount", "0"),
+                notes=payload.get("notes", ""),
+                staff=request.user,
+                table_id=payload.get("table_id"),
+                customer_id=payload.get("customer_id"),
+                allow_partial_credit=payload.get("allow_partial_credit", False),
+            )
+        except (ValueError, TypeError, ValidationError) as exc:
+            message = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Invalid checkout request."
+            return JsonResponse({"error": message}, status=400)
+        return JsonResponse({"order_id": order.pk, "order_number": order.number, "receipt_url": f"/orders/{order.pk}/receipt/"}, status=201)
+
+
+class CreateOrderView(CafeRoleRequiredMixin, View):
+    allowed_roles = ("admin", "manager", "cashier")
+
+    def post(self, request):
+        try:
+            payload = json.loads(request.body)
+            if not isinstance(payload, dict):
+                raise ValidationError("Order data must be an object.")
+            order = create_order_for_later_payment(
+                cart=payload.get("items"),
+                order_type=payload.get("order_type", ""),
+                discount=payload.get("discount", "0"),
+                notes=payload.get("notes", ""),
+                staff=request.user,
+                table_id=payload.get("table_id"),
+                customer_id=payload.get("customer_id"),
+            )
+        except (ValueError, TypeError, ValidationError) as exc:
+            message = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Invalid order request."
+            return JsonResponse({"error": message}, status=400)
+        return JsonResponse(
+            {
+                "order_id": order.pk,
+                "order_number": order.number,
+                "order_url": reverse("order-detail", args=[order.pk]),
+            },
+            status=201,
+        )
+
+
+class OrderPaymentView(CafeRoleRequiredMixin, View):
+    allowed_roles = ("admin", "manager", "cashier")
+
+    def post(self, request, pk):
+        try:
+            order = collect_order_payment(
+                order_id=pk,
+                payment_method=request.POST.get("payment_method", ""),
+                amount_received=request.POST.get("amount_received", "0"),
+                customer_id=request.POST.get("customer_id") or None,
+                allow_partial_credit=request.POST.get("allow_partial_credit") == "on",
+                staff=request.user,
+            )
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+        else:
+            messages.success(request, f"Payment for order {order.number} recorded.")
+        return redirect("order-detail", pk=pk)
+
+
+class StatusUpdateView(LoginRequiredMixin, View):
+    def post(self, request, pk):
+        role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+        if not (request.user.is_superuser or role in {"admin", "manager", "kitchen"}):
+            raise PermissionDenied
+        order = get_object_or_404(Order, pk=pk)
+        target_status = request.POST.get("status", "")
+        if role == "kitchen" and target_status not in {Order.Status.PREPARING, Order.Status.READY}:
+            raise PermissionDenied
+        try:
+            change_order_status(order, target_status)
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+        else:
+            messages.success(request, f"Order {order.number} updated.")
+        next_url = request.POST.get("next", "")
+        if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+            return redirect(next_url)
+        return redirect("orders")
+
+
+class StockAdjustmentView(ManagerRequiredMixin, View):
+    def post(self, request, pk):
+        try:
+            adjustment = Decimal(request.POST.get("quantity", ""))
+            if (
+                not adjustment.is_finite()
+                or adjustment == 0
+                or abs(adjustment) > Decimal("999999999.999")
+                or adjustment != adjustment.quantize(Decimal("0.001"))
+            ):
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            messages.error(request, "Enter a non-zero valid stock adjustment.")
+            return redirect("inventory")
+        with transaction.atomic():
+            ingredient = get_object_or_404(Ingredient.objects.select_for_update(), pk=pk)
+            if ingredient.stock + adjustment < 0:
+                messages.error(request, "Stock cannot be adjusted below zero.")
+                return redirect("inventory")
+            if ingredient.stock + adjustment > Decimal("999999999.999"):
+                messages.error(request, "The adjusted stock would exceed the supported limit.")
+                return redirect("inventory")
+            ingredient.stock += adjustment
+            ingredient.save(update_fields=["stock"])
+            StockMovement.objects.create(
+                ingredient=ingredient,
+                kind=StockMovement.Kind.ADJUSTMENT,
+                quantity=adjustment,
+                note=request.POST.get("note", "Manual adjustment")[:255],
+                created_by=request.user,
+            )
+        messages.success(request, f"{ingredient.name} stock updated.")
+        return redirect("inventory")
+
+
+class PurchaseCreateView(ManagerRequiredMixin, View):
+    def post(self, request):
+        try:
+            supplier_id = int(request.POST.get("supplier_id", ""))
+            ingredient_id = int(request.POST.get("ingredient_id", ""))
+            quantity = Decimal(request.POST.get("quantity", ""))
+            cost = Decimal(request.POST.get("unit_cost", ""))
+            if (
+                not quantity.is_finite()
+                or not cost.is_finite()
+                or quantity <= 0
+                or quantity > Decimal("999999999.999")
+                or quantity != quantity.quantize(Decimal("0.001"))
+                or cost < 0
+                or cost > Decimal("99999999.99")
+                or cost != cost.quantize(Decimal("0.01"))
+            ):
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            messages.error(request, "Enter valid purchase details.")
+            return redirect("inventory")
+        with transaction.atomic():
+            supplier = get_object_or_404(Supplier, pk=supplier_id, is_active=True)
+            ingredient = get_object_or_404(Ingredient.objects.select_for_update(), pk=ingredient_id, is_active=True)
+            if ingredient.stock + quantity > Decimal("999999999.999"):
+                messages.error(request, "The purchase would exceed the supported stock limit.")
+                return redirect("inventory")
+            purchase = Purchase.objects.create(
+                supplier=supplier,
+                ingredient=ingredient,
+                quantity=quantity,
+                unit_cost=cost,
+                confirmed_at=timezone.now(),
+            )
+            ingredient.stock += quantity
+            ingredient.unit_cost = cost
+            ingredient.save(update_fields=["stock", "unit_cost"])
+            StockMovement.objects.create(
+                ingredient=ingredient,
+                kind=StockMovement.Kind.PURCHASE,
+                quantity=quantity,
+                note=f"Purchase #{purchase.pk} · {supplier.name}",
+                created_by=request.user,
+            )
+        messages.success(request, "Purchase recorded and stock updated.")
+        return redirect("inventory")
+
+
+class TableTransferView(ManagerRequiredMixin, View):
+    @transaction.atomic
+    def post(self, request, pk):
+        order = get_object_or_404(
+            Order.objects.select_for_update().select_related("table"),
+            pk=pk,
+            order_type=Order.Type.DINE_IN,
+            status__in=Order.OPEN_STATUSES,
+        )
+        try:
+            table_id = int(request.POST.get("table_id", ""))
+        except (TypeError, ValueError):
+            messages.error(request, "Choose a valid table.")
+            return redirect("tables")
+        table = get_object_or_404(CafeTable.objects.select_for_update(), pk=table_id, is_active=True)
+        if table.is_reserved:
+            messages.error(request, "The selected table is reserved.")
+        elif table.orders.filter(status__in=Order.OPEN_STATUSES).exclude(pk=order.pk).exists():
+            messages.error(request, "The selected table is already occupied.")
+        else:
+            order.table = table
+            order.save(update_fields=["table"])
+            messages.success(request, f"Order {order.number} moved to {table}.")
+        return redirect("tables")

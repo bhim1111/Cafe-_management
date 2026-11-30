@@ -1,0 +1,6 @@
+{% extends "cafe/base.html" %}
+{% block title %}Categories · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">MENU MANAGEMENT</p><h1>Categories</h1><p class="muted">Organize your products for quick ordering.</p></div><a class="btn btn-coffee" href="{% url 'category-add' %}"><i class="fa-solid fa-plus me-2"></i>Add category</a></div>
+<div class="row g-3">{% for category in categories %}<div class="col-md-6 col-xl-4"><div class="category-card"><span class="category-card-icon"><i class="fa-solid fa-layer-group"></i></span><div><h2>{{ category.name }}</h2><p>{{ category.description|default:"No description" }}</p><small>{{ category.products.count }} menu items · {% if category.is_active %}Active{% else %}Archived{% endif %}</small><div class="mt-2"><a class="btn btn-sm btn-light" href="{% url 'category-edit' category.pk %}">Edit</a>{% if category.is_active %}<form method="post" action="{% url 'category-archive' category.pk %}" class="d-inline" onsubmit="return confirm('Archive this category from the POS?');">{% csrf_token %}<button class="btn btn-sm btn-light">Archive</button></form>{% endif %}</div></div></div></div>{% empty %}<div class="col-12"><div class="panel-card empty-state">No categories created. Add categories such as Coffee, Tea, or Bakery.</div></div>{% endfor %}</div>
+{% endblock %}

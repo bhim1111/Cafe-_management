@@ -1,0 +1,70 @@
+{% extends "cafe/base.html" %}
+{% block title %}Cash closing · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">DAILY RECONCILIATION</p><h1>Cash closing</h1><p class="muted">{{ business_date|date:"l, d F Y" }} · Kathmandu business date</p></div><a href="{% url 'reports' %}" class="btn btn-outline-coffee">View reports</a></div>
+
+{% if closing_is_stale %}<div class="alert alert-warning">Cash sales changed after this closing was saved. Count the drawer again and save an updated closing.</div>{% endif %}
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3"><div class="metric-card"><span class="metric-label">Recorded cash received</span><strong>{{ cafe_brand.currency }} {{ cash_inflows|floatformat:2 }}</strong><small class="metric-note">Sales {{ cafe_brand.currency }} {{ cash_sales|floatformat:2 }} + credit repayments {{ cafe_brand.currency }} {{ cash_credit_repayments|floatformat:2 }}</small></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="metric-card"><span class="metric-label">Opening cash float</span><strong>{{ cafe_brand.currency }} {{ form.opening_cash.value|default:"0.00" }}</strong><small class="metric-note">Cash already in the drawer</small></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="metric-card"><span class="metric-label">Cash paid out</span><strong>{{ cafe_brand.currency }} {{ form.cash_paid_out.value|default:"0.00" }}</strong><small class="metric-note">Expenses, refunds or petty cash</small></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="metric-card"><span class="metric-label">Expected drawer cash</span><strong id="expectedCashPreview">{{ cafe_brand.currency }} {{ expected_cash|floatformat:2 }}</strong><small class="metric-note">Opening + cash received − cash paid out</small></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="panel-card">
+      <div class="panel-header"><div><h2>{% if closing %}Update today’s closing{% else %}Count and close today{% endif %}</h2><p>Compare the drawer count with recorded cash.</p></div>{% if closing %}<span class="status status-completed">Closed</span>{% else %}<span class="status status-pending">Not closed</span>{% endif %}</div>
+      {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+      <form method="post" class="stack-form">
+        {% csrf_token %}
+        {% for field in form %}
+          <div><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}{% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>
+        {% endfor %}
+        <p class="muted mb-0">Cash paid out is entered manually because expenses do not record a payment method. Include drawer-paid expenses or refunds here.</p>
+        <div class="bill-line total-line"><span>Estimated variance</span><strong id="variancePreview">{% if has_actual_cash %}{{ cafe_brand.currency }} {{ variance_preview|floatformat:2 }}{% else %}Enter count to see variance{% endif %}</strong></div>
+        <button class="btn btn-coffee" type="submit">{% if closing %}Save updated closing{% else %}Save daily closing{% endif %}</button>
+      </form>
+      {% if closing %}<p class="metric-note mt-3 mb-0">Last saved {{ closing.closed_at|date:"g:i A" }} by {{ closing.closed_by|default:"Staff" }}. New cash sales after closing require a recount.</p>{% endif %}
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="panel-card">
+      <div class="panel-header"><div><h2>Closing history</h2><p>Saved daily reconciliations are retained here.</p></div></div>
+      <div class="table-responsive"><table class="table data-table"><thead><tr><th>Date</th><th>Closed by</th><th class="text-end">Expected</th><th class="text-end">Counted</th><th class="text-end">Variance</th></tr></thead><tbody>
+      {% for record in closing_history %}<tr><td>{{ record.business_date|date:"d M Y" }}</td><td>{{ record.closed_by|default:"Staff" }}</td><td class="text-end">{{ cafe_brand.currency }} {{ record.expected_cash|floatformat:2 }}</td><td class="text-end">{{ cafe_brand.currency }} {{ record.actual_cash|floatformat:2 }}</td><td class="text-end {% if record.variance < 0 %}text-danger{% else %}text-success{% endif %} fw-bold">{{ cafe_brand.currency }} {{ record.variance|floatformat:2 }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="empty-state">No daily closings recorded yet.</td></tr>{% endfor %}
+      </tbody></table></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const cashInflows = Number("{{ cash_inflows }}");
+  const currency = "{{ cafe_brand.currency|escapejs }}";
+  const opening = document.getElementById("id_opening_cash");
+  const paidOut = document.getElementById("id_cash_paid_out");
+  const actual = document.getElementById("id_actual_cash");
+  const expectedPreview = document.getElementById("expectedCashPreview");
+  const variancePreview = document.getElementById("variancePreview");
+  const formatMoney = (value) => `${currency} ${value.toFixed(2)}`;
+  const updatePreview = () => {
+    const expected = Number(opening.value || 0) + cashInflows - Number(paidOut.value || 0);
+    expectedPreview.textContent = formatMoney(expected);
+    if (actual.value.trim() === "") {
+      variancePreview.textContent = "Enter count to see variance";
+      variancePreview.classList.remove("text-danger", "text-success");
+      return;
+    }
+    const variance = Number(actual.value) - expected;
+    variancePreview.textContent = formatMoney(variance);
+    variancePreview.classList.toggle("text-danger", variance < 0);
+    variancePreview.classList.toggle("text-success", variance > 0);
+  };
+  [opening, paidOut, actual].forEach((input) => input.addEventListener("input", updatePreview));
+  updatePreview();
+})();
+</script>
+{% endblock %}

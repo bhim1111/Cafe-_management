@@ -1,0 +1,8 @@
+{% extends "cafe/base.html" %}
+{% block title %}Staff & roles · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">TEAM ACCESS</p><h1>Staff & roles</h1><p class="muted">Manage workspace roles. Only admins can change a staff role.</p></div></div>
+<div class="panel-card"><div class="table-responsive"><table class="table data-table"><thead><tr><th>Staff member</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
+{% for profile in staff %}<tr><td><strong>{{ profile.user.get_full_name|default:profile.user.username }}</strong></td><td>{{ profile.user.username }}</td><td>{{ profile.user.email|default:"—" }}</td><td><span class="status status-preparing">{{ profile.get_role_display }}</span></td><td>{% if profile.user.is_active %}<span class="status status-ready">Active</span>{% else %}<span class="status status-cancelled">Inactive</span>{% endif %}</td><td class="text-end"><a class="btn btn-sm btn-light me-1" href="{% url 'staff-role' profile.pk %}">Change role</a><form method="post" action="{% url 'staff-active' profile.pk %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-light">{% if profile.user.is_active %}Deactivate{% else %}Activate{% endif %}</button></form></td></tr>{% empty %}<tr><td colspan="6" class="empty-state">No staff profiles exist yet.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

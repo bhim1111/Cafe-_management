@@ -1,0 +1,22 @@
+{% extends "cafe/base.html" %}
+{% block title %}Kitchen display · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">LIVE SERVICE</p><h1>Kitchen display</h1><p class="muted">Incoming tickets sorted by oldest first.</p></div><div class="kitchen-live"><span></span> Live queue</div></div>
+<div class="row g-3">
+ {% for order in orders %}
+ <div class="col-md-6 col-xxl-4"><article class="ticket-card">
+  <header class="ticket-head"><div><span class="ticket-number">{{ order.number }}</span><span class="ticket-time">{{ order.created_at|date:"g:i A" }}</span></div><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></header>
+  <div class="ticket-type"><i class="fa-solid fa-{% if order.order_type == 'dine_in' %}chair{% elif order.order_type == 'delivery' %}motorcycle{% else %}bag-shopping{% endif %}"></i> {{ order.get_order_type_display }}{% if order.table %} · {{ order.table }}{% endif %}</div>
+  {% if not order.payment.is_settled %}<div class="text-danger small fw-semibold mb-2">Payment due after order</div>{% endif %}
+  <div class="ticket-items">{% for item in order.items.all %}<div><b>{{ item.quantity }}×</b><span>{{ item.product_name }}{% for addon in item.addons.all %}<small class="d-block">+ {{ addon.addon_name }}</small>{% endfor %}</span></div>{% endfor %}</div>
+  {% if order.notes %}<div class="ticket-note"><i class="fa-regular fa-note-sticky"></i> {{ order.notes }}</div>{% endif %}
+  <div class="ticket-actions">{% if order.status == 'pending' %}<form method="post" action="{% url 'order-status' order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="preparing"><input type="hidden" name="next" value="{% url 'kitchen' %}"><button class="btn btn-coffee w-100">Start preparing <i class="fa-solid fa-arrow-right ms-2"></i></button></form>{% elif order.status == 'preparing' %}<form method="post" action="{% url 'order-status' order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="ready"><input type="hidden" name="next" value="{% url 'kitchen' %}"><button class="btn btn-ready w-100">Mark ready <i class="fa-solid fa-check ms-2"></i></button></form>{% else %}<span class="ready-banner"><i class="fa-solid fa-bell"></i> Ready for pickup</span>{% endif %}</div>
+ </article></div>
+ {% empty %}
+ <div class="col-12"><div class="panel-card empty-state kitchen-empty"><i class="fa-solid fa-circle-check"></i><h2>Kitchen is all caught up</h2><p>New confirmed orders will appear here as soon as they are saved.</p></div></div>
+ {% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>window.setTimeout(() => window.location.reload(), 15000);</script>
+{% endblock %}

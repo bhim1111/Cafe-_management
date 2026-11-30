@@ -1,0 +1,13 @@
+.table-card.reserved {
+  border-color: #e8c987;
+  background: #fffdf7;
+}
+
+.reserved-copy {
+  padding: 14px 0;
+  color: #ad7929;
+}
+
+.table-card .btn {
+  font-size: 10px;
+}
