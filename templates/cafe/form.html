@@ -2,5 +2,21 @@
 {% block title %}{{ page_title|default:"Edit record" }} · {{ cafe_brand.name }}{% endblock %}
 {% block content %}
 <div class="page-heading"><div><p class="eyebrow">CAFE MANAGEMENT</p><h1>{{ page_title|default:"Edit record" }}</h1><p class="muted">Keep your cafe information accurate and up to date.</p></div></div>
-<div class="form-card"><form method="post" enctype="multipart/form-data">{% csrf_token %}{% for field in form %}<div class="mb-3">{% if field.field.widget.input_type == "checkbox" %}<div class="form-check">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>{% else %}<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}{% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>{% endfor %}{% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}<div class="d-flex gap-2 mt-4"><button class="btn btn-coffee">Save changes</button><a class="btn btn-light" href="javascript:history.back()">Cancel</a></div></form></div>
+<div class="form-card"><form method="post" enctype="multipart/form-data">{% csrf_token %}{% for field in form %}<div class="mb-3">{% if field.name == "logo" or field.name == "image" %}<div class="image-upload-preview">{% if field.name == "logo" and form.instance.logo %}<img src="{{ form.instance.logo.url }}" alt="Current cafe logo">{% elif field.name == "image" and form.instance.image %}<img src="{{ form.instance.image.url }}" alt="Current product image">{% else %}<i class="fa-solid fa-image" aria-hidden="true"></i><span>Image preview will appear here</span>{% endif %}</div>{% endif %}{% if field.field.widget.input_type == "checkbox" %}<div class="form-check">{{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>{% else %}<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}{% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>{% endfor %}{% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}<div class="d-flex gap-2 mt-4"><button class="btn btn-coffee">Save changes</button><a class="btn btn-light" href="javascript:history.back()">Cancel</a></div></form></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  document.querySelectorAll('input[type="file"]').forEach((input) => {
+    const preview = input.closest(".mb-3").querySelector(".image-upload-preview");
+    if (!preview) return;
+    input.addEventListener("change", () => {
+      const file = input.files[0];
+      if (!file) return;
+      const image = document.createElement("img");
+      image.alt = "Selected image preview";
+      image.src = URL.createObjectURL(file);
+      preview.replaceChildren(image);
+    });
+  });
+</script>
 {% endblock %}

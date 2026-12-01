@@ -1,12 +1,15 @@
 import json
 from datetime import timedelta
 from decimal import Decimal
+from io import BytesIO
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
 from .models import (
     CafeSettings,
@@ -563,6 +566,17 @@ class POSWorkflowTests(TestCase):
         self.assertContains(response, "Confirm &amp; save order")
         self.assertContains(response, reverse("order-create"))
 
+    def test_pos_shows_uploaded_product_image(self):
+        self.product.name = "MOMO"
+        self.product.image = "products/momo.avif"
+        self.product.save(update_fields=["name", "image"])
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("pos"))
+
+        self.assertContains(response, 'src="/media/products/momo.avif"')
+        self.assertContains(response, 'alt="MOMO"')
+
     def test_cashier_cannot_manage_products(self):
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(reverse("product-add")).status_code, 403)
@@ -614,6 +628,35 @@ class PageSmokeTests(TestCase):
             with self.subTest(route=route):
                 response = self.client.get(reverse(route))
                 self.assertEqual(response.status_code, 200)
+
+    def test_settings_logo_upload_is_saved_and_previewed(self):
+        image_buffer = BytesIO()
+        Image.new("RGB", (2, 2), color="brown").save(image_buffer, format="PNG")
+
+        response = self.client.post(
+            reverse("settings"),
+            {
+                "name": "Bean House",
+                "logo": SimpleUploadedFile(
+                    "cafe-logo.png",
+                    image_buffer.getvalue(),
+                    content_type="image/png",
+                ),
+                "phone": "",
+                "address": "",
+                "currency": "NPR",
+                "tax_rate": "0.00",
+                "receipt_footer": "Thank you for visiting!",
+                "accept_cash": "on",
+            },
+        )
+
+        self.assertRedirects(response, reverse("settings"))
+        settings = CafeSettings.objects.get()
+        self.addCleanup(settings.logo.delete, save=False)
+        settings_page = self.client.get(reverse("settings"))
+        self.assertContains(settings_page, f'src="{settings.logo.url}"')
+        self.assertContains(settings_page, f'alt="{settings.name} logo"')
 
     def test_low_stock_alert_and_inventory_status_update_from_current_stock(self):
         Ingredient.objects.create(

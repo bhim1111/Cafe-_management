@@ -14,7 +14,7 @@
 {% if user.is_authenticated %}
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
-    <a class="brand" href="{% url 'dashboard' %}"><span class="brand-mark"><i class="fa-solid fa-mug-hot"></i></span><span>{{ cafe_brand.name }}<small>CAFE MANAGEMENT</small></span></a>
+    <a class="brand" href="{% url 'dashboard' %}"><span class="brand-mark">{% if cafe_brand.logo %}<img src="{{ cafe_brand.logo.url }}" alt="{{ cafe_brand.name }} logo">{% else %}<i class="fa-solid fa-mug-hot"></i>{% endif %}</span><span>{{ cafe_brand.name }}<small>CAFE MANAGEMENT</small></span></a>
     <div class="nav-caption">WORKSPACE</div>
     <nav class="side-nav">
       <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><i class="fa-solid fa-chart-pie"></i> Overview</a>
