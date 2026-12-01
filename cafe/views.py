@@ -330,10 +330,33 @@ class OrderListView(LoginRequiredMixin, ListView):
             "manager",
             "cashier",
         }
+        context["customers"] = Customer.objects.all()
+        context["unpaid_count"] = Order.objects.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED).count()
+        context["open_count"] = Order.objects.filter(status__in=Order.OPEN_STATUSES).count()
+        context["today_sales"] = (
+            Order.objects.filter(created_at__date=timezone.localdate(), payment__is_settled=True)
+            .aggregate(total=Sum("total"))["total"]
+            or Decimal("0")
+        )
+
+        selected_id = self.request.GET.get("order")
+        all_orders = Order.objects.select_related("table", "customer", "staff", "payment").prefetch_related("items__addons")
+        selected_order = None
+        if selected_id:
+            selected_order = all_orders.filter(pk=selected_id).first()
+        if selected_order is None:
+            selected_order = all_orders.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED).first()
+        if selected_order is None:
+            selected_order = all_orders.first()
+        context["selected_order"] = selected_order
         return context
 
     def get_queryset(self):
-        queryset = Order.objects.select_related("table", "customer", "staff", "payment")
+        queryset = (
+            Order.objects.select_related("table", "customer", "staff", "payment")
+            .prefetch_related("items__addons")
+            .order_by("-created_at")
+        )
         status = self.request.GET.get("status")
         if status in Order.Status.values:
             queryset = queryset.filter(status=status)
@@ -994,6 +1017,9 @@ class OrderPaymentView(CafeRoleRequiredMixin, View):
             messages.error(request, "; ".join(exc.messages))
         else:
             messages.success(request, f"Payment for order {order.number} recorded.")
+        next_url = request.POST.get("next", "")
+        if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+            return redirect(next_url)
         return redirect("order-detail", pk=pk)
 
 

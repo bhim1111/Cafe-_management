@@ -19,7 +19,7 @@
     <nav class="side-nav">
       <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><i class="fa-solid fa-chart-pie"></i> Overview</a>
       <a href="{% url 'pos' %}" class="{% if request.resolver_match.url_name == 'pos' %}active{% endif %}"><i class="fa-solid fa-cash-register"></i> Point of sale</a>
-      <a href="{% url 'orders' %}"><i class="fa-solid fa-receipt"></i> Orders</a>
+      <a href="{% url 'orders' %}" class="{% if request.resolver_match.url_name == 'orders' or request.resolver_match.url_name == 'order-detail' or request.resolver_match.url_name == 'order-edit' %}active{% endif %}"><i class="fa-solid fa-receipt"></i> Orders &amp; Billing</a>
       <a href="{% url 'tables' %}"><i class="fa-solid fa-chair"></i> Tables</a>
       <a href="{% url 'kitchen' %}"><i class="fa-solid fa-fire-burner"></i> Kitchen display</a>
       <div class="nav-caption">MANAGE</div>
