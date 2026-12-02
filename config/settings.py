@@ -132,3 +132,24 @@ if not DEBUG:
     if hsts_seconds:
         SECURE_HSTS_SECONDS = hsts_seconds
         SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+        
+        
+        # Logging (shows errors in Render logs)
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {
+        "console": {"class": "logging.StreamHandler"},
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "INFO",
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+    },
+}
