@@ -4,6 +4,7 @@ import smtplib
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
+from urllib.error import HTTPError
 from unittest import mock
 from urllib.parse import urlparse
 
@@ -12,6 +13,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core import mail
+from django.core.mail import EmailMessage
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -38,6 +40,7 @@ from .models import (
     SubscriptionPayment,
 )
 from .billing import _signature, _verify_transaction_status
+from .email_backends import ResendEmailBackend
 from .services import (
     change_order_status,
     collect_order_payment,
@@ -1259,3 +1262,47 @@ class SubscriptionFlowTests(TestCase):
         with mock.patch("cafe.billing.urlopen", return_value=BytesIO(response_body)):
             with self.assertRaises(ValueError):
                 _verify_transaction_status(payment)
+
+
+class ResendEmailBackendTests(TestCase):
+    @override_settings(RESEND_API_KEY="re_test_key", EMAIL_TIMEOUT=12)
+    def test_sends_email_using_resend_https_api(self):
+        message = EmailMessage(
+            subject="Verify your account",
+            body="Open the verification link.",
+            from_email="Cafe POS <verify@example.test>",
+            to=["owner@example.test"],
+        )
+        response_body = BytesIO(b'{"id":"email_123"}')
+
+        with mock.patch("cafe.email_backends.urlopen", return_value=response_body) as send_request:
+            sent = ResendEmailBackend().send_messages([message])
+
+        request = send_request.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(sent, 1)
+        self.assertEqual(request.full_url, "https://api.resend.com/emails")
+        self.assertEqual(request.get_header("Authorization"), "Bearer re_test_key")
+        self.assertEqual(payload["from"], "Cafe POS <verify@example.test>")
+        self.assertEqual(payload["to"], ["owner@example.test"])
+        self.assertEqual(payload["text"], "Open the verification link.")
+
+    @override_settings(RESEND_API_KEY="re_test_key", EMAIL_TIMEOUT=12)
+    def test_resend_api_errors_are_reported_to_signup_handler(self):
+        message = EmailMessage(
+            subject="Verify your account",
+            body="Open the verification link.",
+            from_email="Cafe POS <verify@example.test>",
+            to=["owner@example.test"],
+        )
+        error = HTTPError(
+            "https://api.resend.com/emails",
+            401,
+            "Unauthorized",
+            {},
+            BytesIO(b'{"message":"invalid API key"}'),
+        )
+
+        with mock.patch("cafe.email_backends.urlopen", side_effect=error):
+            with self.assertRaisesRegex(OSError, "HTTP 401"):
+                ResendEmailBackend().send_messages([message])

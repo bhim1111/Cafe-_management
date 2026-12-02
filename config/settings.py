@@ -130,17 +130,26 @@ EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "0" if EMAIL_USE_SSL else "1") =
 if EMAIL_USE_SSL and EMAIL_USE_TLS:
     raise ImproperlyConfigured("Set only one of EMAIL_USE_SSL or EMAIL_USE_TLS.")
 EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "15"))
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 EMAIL_BACKEND = os.environ.get(
     "EMAIL_BACKEND",
-    "django.core.mail.backends.smtp.EmailBackend"
-    if EMAIL_HOST
-    else "django.core.mail.backends.console.EmailBackend",
+    "cafe.email_backends.ResendEmailBackend"
+    if RESEND_API_KEY
+    else (
+        "django.core.mail.backends.smtp.EmailBackend"
+        if EMAIL_HOST
+        else "django.core.mail.backends.console.EmailBackend"
+    ),
 )
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER
-if not DEBUG and not EMAIL_HOST:
-    raise ImproperlyConfigured("EMAIL_HOST must be configured when DEBUG is disabled.")
+if not DEBUG and not (RESEND_API_KEY or EMAIL_HOST):
+    raise ImproperlyConfigured("Configure RESEND_API_KEY or EMAIL_HOST when DEBUG is disabled.")
 if not DEBUG and not DEFAULT_FROM_EMAIL:
-    raise ImproperlyConfigured("DEFAULT_FROM_EMAIL or EMAIL_HOST_USER must be configured in production.")
+    raise ImproperlyConfigured(
+        "DEFAULT_FROM_EMAIL or EMAIL_HOST_USER must be configured in production."
+    )
+if EMAIL_BACKEND == "cafe.email_backends.ResendEmailBackend" and not RESEND_API_KEY:
+    raise ImproperlyConfigured("RESEND_API_KEY is required for the Resend email backend.")
 
 # Signup abuse throttling
 REDIS_URL = os.environ.get("REDIS_URL")
