@@ -131,16 +131,15 @@ if EMAIL_USE_SSL and EMAIL_USE_TLS:
     raise ImproperlyConfigured("Set only one of EMAIL_USE_SSL or EMAIL_USE_TLS.")
 EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "15"))
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
-EMAIL_BACKEND = os.environ.get(
-    "EMAIL_BACKEND",
-    "cafe.email_backends.ResendEmailBackend"
-    if RESEND_API_KEY
-    else (
+if RESEND_API_KEY:
+    EMAIL_BACKEND = "cafe.email_backends.ResendEmailBackend"
+else:
+    EMAIL_BACKEND = os.environ.get(
+        "EMAIL_BACKEND",
         "django.core.mail.backends.smtp.EmailBackend"
         if EMAIL_HOST
-        else "django.core.mail.backends.console.EmailBackend"
-    ),
-)
+        else "django.core.mail.backends.console.EmailBackend",
+    )
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER
 if (RESEND_API_KEY or EMAIL_HOST) and not DEFAULT_FROM_EMAIL:
     raise ImproperlyConfigured("Set DEFAULT_FROM_EMAIL to a sender address verified with your provider.")
