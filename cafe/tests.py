@@ -1,5 +1,6 @@
 import base64
 import json
+import smtplib
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
@@ -758,6 +759,31 @@ class PageSmokeTests(TestCase):
         response = self.client.post(reverse("signup"), {})
         self.assertEqual(response.status_code, 429)
 
+    def test_workspace_signup_survives_smtp_failure_and_offers_retry(self):
+        cache.clear()
+        self.client.logout()
+        with mock.patch("cafe.views.send_mail", side_effect=smtplib.SMTPException("mail unavailable")):
+            response = self.client.post(
+                reverse("signup"),
+                {
+                    "restaurant_name": "Mail Failure Cafe",
+                    "username": "mail-failure-owner",
+                    "email": "mail-failure@example.test",
+                    "password1": "A-very-safe-password-938!",
+                    "password2": "A-very-safe-password-938!",
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, reverse("signup-pending"), fetch_redirect_response=False)
+        user = get_user_model().objects.get(username="mail-failure-owner")
+        restaurant = Restaurant.objects.get(slug="mail-failure-cafe")
+        self.assertFalse(user.is_active)
+        self.assertFalse(restaurant.is_active)
+        pending = self.client.get(reverse("signup-pending"))
+        self.assertContains(pending, "verification email could not be sent")
+        self.assertContains(pending, reverse("resend-verification"))
+
     def test_invalid_verification_link_is_rejected(self):
         response = self.client.get(reverse("verify-email", kwargs={"token": "invalid-token"}))
         self.assertEqual(response.status_code, 400)
@@ -1009,6 +1035,13 @@ class PageSmokeTests(TestCase):
         self.assertEqual(response.status_code, 200)
         login_page = self.client.get(reverse("login"))
         self.assertContains(login_page, "Create a workspace")
+
+    def test_pending_signup_explains_console_email_mode(self):
+        self.client.logout()
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend"):
+            response = self.client.get(reverse("signup-pending"))
+        self.assertContains(response, "printed in the server terminal")
+        self.assertNotContains(response, "check your inbox and spam folder")
 
     def test_admin_can_render_completion_pages(self):
         for route in ("staff", "addons", "table-add", "ingredient-add", "supplier-add", "recipe-add", "addon-add"):

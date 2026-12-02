@@ -60,7 +60,7 @@ SUBSCRIPTION_PRICE=1499.00
 SUBSCRIPTION_CURRENCY=NPR
 ```
 
-Set `ESEWA_TEST_MODE=0` only for production credentials. In production, configure SMTP using `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL`; development prints verification emails to the console. Signup throttles are backed by Django's cache. For a multi-worker deployment, configure a shared Redis cache with `REDIS_URL`; the local-memory fallback is per-process.
+Set `ESEWA_TEST_MODE=0` only for production credentials. To deliver verification links, configure an SMTP provider using `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` (port 587) or `EMAIL_USE_SSL` (port 465), and `DEFAULT_FROM_EMAIL` (a sender address verified by your provider). When `EMAIL_HOST` is set, SMTP is used even in development; without it, Django prints the verification link to the server terminal and does not send an email. For production delivery, also configure the sender domain's SPF/DKIM records and check the provider's delivery logs and the recipient's spam folder. Signup throttles are backed by Django's cache. For a multi-worker deployment, configure a shared Redis cache with `REDIS_URL`; the local-memory fallback is per-process.
 
 ## Roles
 

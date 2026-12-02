@@ -1,5 +1,7 @@
 import hashlib
 import json
+import logging
+import smtplib
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -76,6 +78,7 @@ from .tenant_context import restaurant_context
 
 EMAIL_VERIFICATION_SALT = "cafe.restaurant-email-verification"
 EMAIL_VERIFICATION_MAX_AGE = 60 * 60 * 24
+logger = logging.getLogger(__name__)
 
 
 def _rate_limited(request, scope, limit, value=None):
@@ -98,18 +101,23 @@ def _send_verification_email(request, user, restaurant):
         salt=EMAIL_VERIFICATION_SALT,
     )
     link = request.build_absolute_uri(reverse("verify-email", kwargs={"token": token}))
-    send_mail(
-        "Verify your Cafe POS account",
-        (
-            f"Hello {user.get_username()},\n\n"
-            "Verify your email address to activate your restaurant workspace and start your "
-            f"14-day trial:\n{link}\n\n"
-            "This link expires in 24 hours. If you did not create this account, you can ignore this email."
-        ),
-        settings.DEFAULT_FROM_EMAIL,
-        [user.email],
-        fail_silently=False,
-    )
+    try:
+        send_mail(
+            "Verify your Cafe POS account",
+            (
+                f"Hello {user.get_username()},\n\n"
+                "Verify your email address to activate your restaurant workspace and start your "
+                f"14-day trial:\n{link}\n\n"
+                "This link expires in 24 hours. If you did not create this account, you can ignore this email."
+            ),
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            fail_silently=False,
+        )
+    except (OSError, smtplib.SMTPException):
+        logger.exception("Could not send verification email for pending user %s.", user.pk)
+        return False
+    return True
 
 
 class RestaurantSignupView(View):
@@ -149,14 +157,24 @@ class RestaurantSignupView(View):
                     role=StaffProfile.Role.ADMIN,
                 )
 
-        _send_verification_email(request, user, restaurant)
-        messages.success(request, "Check your email for a verification link to activate your workspace.")
+        if _send_verification_email(request, user, restaurant):
+            messages.success(request, "Check your email for a verification link to activate your workspace.")
+        else:
+            messages.error(
+                request,
+                "Your workspace was created, but the verification email could not be sent. "
+                "Check your email settings or try sending the verification link again.",
+            )
         return redirect("signup-pending")
 
 
 class SignupPendingView(View):
     def get(self, request):
-        return render(request, "cafe/signup_pending.html")
+        return render(
+            request,
+            "cafe/signup_pending.html",
+            {"email_backend": settings.EMAIL_BACKEND},
+        )
 
 
 class EmailVerificationView(View):
@@ -226,12 +244,19 @@ class EmailVerificationResendView(View):
             return HttpResponse("Too many requests. Try again in an hour.", status=429)
 
         user = get_user_model().objects.filter(email__iexact=email, is_active=False).first()
+        email_sent = True
         if user:
             profile = StaffProfile.all_objects.select_related("restaurant").filter(user_id=user.pk).first()
             if profile and not profile.restaurant.is_active:
-                _send_verification_email(request, user, profile.restaurant)
+                email_sent = _send_verification_email(request, user, profile.restaurant)
 
-        messages.success(request, "If a pending account matches that email, a verification link has been sent.")
+        if email_sent:
+            messages.success(request, "If a pending account matches that email, a verification link has been sent.")
+        else:
+            messages.error(
+                request,
+                "The verification email could not be sent. Please try again later or contact the site administrator.",
+            )
         return redirect("signup-pending")
 
 
