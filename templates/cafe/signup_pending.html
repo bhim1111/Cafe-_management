@@ -6,7 +6,7 @@
   <p class="eyebrow mt-4">ONE MORE STEP</p>
   <h1>Check your email</h1>
   {% if email_backend == "django.core.mail.backends.console.EmailBackend" %}
-    <p class="muted">Development email mode is enabled. The verification link is printed in the server terminal; it is not delivered to an inbox.</p>
+    <p class="muted">Email delivery is not configured. The verification link is written to the application logs; it is not delivered to an inbox.</p>
   {% else %}
     <p class="muted">If your account is waiting for verification, check your inbox and spam folder for a link that expires in 24 hours. Verify your email to activate your workspace and start the 14-day trial.</p>
   {% endif %}

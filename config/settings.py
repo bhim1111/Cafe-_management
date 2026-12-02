@@ -142,12 +142,8 @@ EMAIL_BACKEND = os.environ.get(
     ),
 )
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL") or EMAIL_HOST_USER
-if not DEBUG and not (RESEND_API_KEY or EMAIL_HOST):
-    raise ImproperlyConfigured("Configure RESEND_API_KEY or EMAIL_HOST when DEBUG is disabled.")
-if not DEBUG and not DEFAULT_FROM_EMAIL:
-    raise ImproperlyConfigured(
-        "DEFAULT_FROM_EMAIL or EMAIL_HOST_USER must be configured in production."
-    )
+if (RESEND_API_KEY or EMAIL_HOST) and not DEFAULT_FROM_EMAIL:
+    raise ImproperlyConfigured("Set DEFAULT_FROM_EMAIL to a sender address verified with your provider.")
 if EMAIL_BACKEND == "cafe.email_backends.ResendEmailBackend" and not RESEND_API_KEY:
     raise ImproperlyConfigured("RESEND_API_KEY is required for the Resend email backend.")
 

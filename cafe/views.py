@@ -157,7 +157,14 @@ class RestaurantSignupView(View):
                     role=StaffProfile.Role.ADMIN,
                 )
 
-        if _send_verification_email(request, user, restaurant):
+        email_sent = _send_verification_email(request, user, restaurant)
+        if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+            messages.warning(
+                request,
+                "Email delivery is not configured. The verification link is in the application logs, "
+                "not your inbox.",
+            )
+        elif email_sent:
             messages.success(request, "Check your email for a verification link to activate your workspace.")
         else:
             messages.error(
@@ -250,7 +257,12 @@ class EmailVerificationResendView(View):
             if profile and not profile.restaurant.is_active:
                 email_sent = _send_verification_email(request, user, profile.restaurant)
 
-        if email_sent:
+        if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+            messages.warning(
+                request,
+                "Email delivery is not configured. Any verification link is written to the application logs.",
+            )
+        elif email_sent:
             messages.success(request, "If a pending account matches that email, a verification link has been sent.")
         else:
             messages.error(

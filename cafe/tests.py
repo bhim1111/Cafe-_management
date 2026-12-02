@@ -762,6 +762,7 @@ class PageSmokeTests(TestCase):
         response = self.client.post(reverse("signup"), {})
         self.assertEqual(response.status_code, 429)
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend")
     def test_workspace_signup_survives_smtp_failure_and_offers_retry(self):
         cache.clear()
         self.client.logout()
@@ -1043,7 +1044,7 @@ class PageSmokeTests(TestCase):
         self.client.logout()
         with override_settings(EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend"):
             response = self.client.get(reverse("signup-pending"))
-        self.assertContains(response, "printed in the server terminal")
+        self.assertContains(response, "written to the application logs")
         self.assertNotContains(response, "check your inbox and spam folder")
 
     def test_admin_can_render_completion_pages(self):
