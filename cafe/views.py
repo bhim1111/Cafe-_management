@@ -1,15 +1,22 @@
+import hashlib
 import json
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
+from django.contrib.auth import get_user_model, login
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core import signing
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Case, Count, F, IntegerField, Prefetch, Q, Sum, When
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.text import slugify
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.urls import reverse, reverse_lazy
@@ -20,12 +27,14 @@ from .forms import (
     CategoryForm,
     CustomerForm,
     DailyCashClosingForm,
+    EmailAddressForm,
     ExpenseForm,
     IngredientForm,
     OrderDetailsEditForm,
     ProductForm,
     RecipeForm,
     ProductAddonForm,
+    RestaurantSignupForm,
     StaffRoleForm,
     SupplierForm,
     TableForm,
@@ -45,6 +54,8 @@ from .models import (
     ProductAddon,
     Purchase,
     Recipe,
+    Restaurant,
+    RestaurantSubscription,
     StaffProfile,
     StockMovement,
     StaffProfile,
@@ -60,6 +71,168 @@ from .services import (
     money,
     record_daily_cash_closing,
 )
+from .tenant_context import restaurant_context
+
+
+EMAIL_VERIFICATION_SALT = "cafe.restaurant-email-verification"
+EMAIL_VERIFICATION_MAX_AGE = 60 * 60 * 24
+
+
+def _rate_limited(request, scope, limit, value=None):
+    raw_key = value if value is not None else request.META.get("REMOTE_ADDR", "unknown")
+    digest = hashlib.sha256(raw_key.strip().lower().encode("utf-8")).hexdigest()
+    key = f"cafe-rate:{scope}:{digest}"
+    if cache.add(key, 1, timeout=60 * 60):
+        return False
+    try:
+        count = cache.incr(key)
+    except ValueError:
+        cache.add(key, 1, timeout=60 * 60)
+        count = 1
+    return count > limit
+
+
+def _send_verification_email(request, user, restaurant):
+    token = signing.dumps(
+        {"user_id": user.pk, "restaurant_id": restaurant.pk, "email": user.email},
+        salt=EMAIL_VERIFICATION_SALT,
+    )
+    link = request.build_absolute_uri(reverse("verify-email", kwargs={"token": token}))
+    send_mail(
+        "Verify your Cafe POS account",
+        (
+            f"Hello {user.get_username()},\n\n"
+            "Verify your email address to activate your restaurant workspace and start your "
+            f"14-day trial:\n{link}\n\n"
+            "This link expires in 24 hours. If you did not create this account, you can ignore this email."
+        ),
+        settings.DEFAULT_FROM_EMAIL,
+        [user.email],
+        fail_silently=False,
+    )
+
+
+class RestaurantSignupView(View):
+    template_name = "cafe/signup.html"
+
+    def get(self, request):
+        if request.user.is_authenticated:
+            return redirect("dashboard")
+        return render(request, self.template_name, {"form": RestaurantSignupForm()})
+
+    def post(self, request):
+        if request.user.is_authenticated:
+            return redirect("dashboard")
+        if _rate_limited(request, "signup-ip", 5):
+            return HttpResponse("Too many signup attempts. Try again in an hour.", status=429)
+        form = RestaurantSignupForm(request.POST)
+        if not form.is_valid():
+            return render(request, self.template_name, {"form": form}, status=400)
+
+        with transaction.atomic():
+            user = form.save(commit=False)
+            user.is_active = False
+            user.save()
+            name = form.cleaned_data["restaurant_name"].strip()
+            base_slug = slugify(name) or "restaurant"
+            slug = base_slug
+            suffix = 2
+            while Restaurant.objects.filter(slug=slug).exists():
+                slug = f"{base_slug}-{suffix}"
+                suffix += 1
+            restaurant = Restaurant.objects.create(name=name, slug=slug, is_active=False)
+            with restaurant_context(restaurant.pk):
+                CafeSettings.objects.create(restaurant=restaurant, name=name)
+                StaffProfile.all_objects.create(
+                    user=user,
+                    restaurant=restaurant,
+                    role=StaffProfile.Role.ADMIN,
+                )
+
+        _send_verification_email(request, user, restaurant)
+        messages.success(request, "Check your email for a verification link to activate your workspace.")
+        return redirect("signup-pending")
+
+
+class SignupPendingView(View):
+    def get(self, request):
+        return render(request, "cafe/signup_pending.html")
+
+
+class EmailVerificationView(View):
+    def get(self, request, token):
+        try:
+            data = signing.loads(
+                token,
+                salt=EMAIL_VERIFICATION_SALT,
+                max_age=EMAIL_VERIFICATION_MAX_AGE,
+            )
+        except signing.SignatureExpired:
+            messages.error(request, "That verification link has expired. Request a new one below.")
+            return redirect("resend-verification")
+        except signing.BadSignature:
+            return HttpResponse("Invalid verification link.", status=400)
+
+        user_model = get_user_model()
+        user = user_model.objects.filter(
+            pk=data.get("user_id"),
+            email__iexact=data.get("email", ""),
+        ).first()
+        if not user:
+            return HttpResponse("Invalid verification link.", status=400)
+        if user.is_active:
+            return render(request, "cafe/email_verified.html", {"already_verified": True})
+
+        profile = StaffProfile.all_objects.select_related("restaurant").filter(user_id=user.pk).first()
+        if not profile or profile.restaurant_id != data.get("restaurant_id"):
+            return HttpResponse("Invalid verification link.", status=400)
+
+        with transaction.atomic():
+            user = user_model.objects.select_for_update().get(pk=user.pk, is_active=False)
+            restaurant = Restaurant.objects.select_for_update().get(pk=profile.restaurant_id)
+            user.is_active = True
+            user.save(update_fields=["is_active"])
+            restaurant.is_active = True
+            restaurant.save(update_fields=["is_active"])
+            with restaurant_context(restaurant.pk):
+                RestaurantSubscription.all_objects.get_or_create(
+                    restaurant_id=restaurant.pk,
+                    defaults={
+                        "trial_ends_at": timezone.now() + timedelta(days=14),
+                        "status": RestaurantSubscription.Status.TRIAL,
+                    },
+                )
+
+        login(request, user)
+        messages.success(request, f"{restaurant.name} is ready. Your 14-day trial has started.")
+        return redirect("dashboard")
+
+
+class EmailVerificationResendView(View):
+    template_name = "cafe/resend_verification.html"
+
+    def get(self, request):
+        return render(request, self.template_name, {"form": EmailAddressForm()})
+
+    def post(self, request):
+        if _rate_limited(request, "verification-ip", 5):
+            return HttpResponse("Too many requests. Try again in an hour.", status=429)
+        form = EmailAddressForm(request.POST)
+        if not form.is_valid():
+            return render(request, self.template_name, {"form": form}, status=400)
+
+        email = form.cleaned_data["email"].strip()
+        if _rate_limited(request, "verification-email", 3, email):
+            return HttpResponse("Too many requests. Try again in an hour.", status=429)
+
+        user = get_user_model().objects.filter(email__iexact=email, is_active=False).first()
+        if user:
+            profile = StaffProfile.all_objects.select_related("restaurant").filter(user_id=user.pk).first()
+            if profile and not profile.restaurant.is_active:
+                _send_verification_email(request, user, profile.restaurant)
+
+        messages.success(request, "If a pending account matches that email, a verification link has been sent.")
+        return redirect("signup-pending")
 
 
 class CafeRoleRequiredMixin(LoginRequiredMixin):

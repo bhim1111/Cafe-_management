@@ -1,0 +1,10 @@
+{% extends "cafe/base.html" %}
+{% block title %}Email verified · Cafe POS{% endblock %}
+{% block unauthenticated %}
+<div class="login-wrap"><div class="login-card">
+  <p class="eyebrow">ACCOUNT VERIFIED</p>
+  <h1>This email is already verified</h1>
+  <p class="muted">Sign in to continue to your restaurant workspace.</p>
+  <a class="btn btn-coffee w-100 py-2" href="{% url 'login' %}">Sign in</a>
+</div></div>
+{% endblock %}

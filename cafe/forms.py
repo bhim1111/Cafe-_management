@@ -1,4 +1,6 @@
 from django import forms
+from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from decimal import Decimal
@@ -199,3 +201,31 @@ class CafeSettingsForm(BootstrapModelForm):
         if not any(cleaned_data.get(field) for field in ("accept_cash", "accept_card", "accept_digital", "accept_credit")):
             raise ValidationError("Enable at least one payment method.")
         return cleaned_data
+
+
+class RestaurantSignupForm(UserCreationForm):
+    restaurant_name = forms.CharField(max_length=120, label="Restaurant name")
+    email = forms.EmailField(required=True)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs["class"] = "form-control"
+
+    class Meta(UserCreationForm.Meta):
+        model = get_user_model()
+        fields = ("username", "email")
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip()
+        if get_user_model().objects.filter(email__iexact=email).exists():
+            raise ValidationError("An account with this email already exists.")
+        return email
+
+
+class EmailAddressForm(forms.Form):
+    email = forms.EmailField(required=True)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["email"].widget.attrs["class"] = "form-control"

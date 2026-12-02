@@ -1,10 +1,13 @@
 # Hearth & Bean Cafe POS
 
-A Django-based cafe point of sale and operations dashboard. SQLite is the default database; uploaded product and cafe images are stored locally under `media/`.
+A Django-based multi-restaurant point of sale and operations dashboard. Restaurants have isolated menus, orders, staff, inventory, customers, and settings. SQLite is the default database; uploaded product and cafe images use the configured media storage.
 
 ## Features
 
 - Staff login with Admin, Manager, Cashier and Kitchen roles. User accounts and permissions are managed by an administrator.
+- Restaurant workspace signup with the creator assigned as that restaurant's administrator; tenant-owned records are scoped to the signed-in staff member's restaurant.
+- Email-verified restaurant onboarding with a 14-day trial, signup throttling and a shared-cache option for multi-worker deployments.
+- One NPR 1,499/month restaurant plan with eSewa checkout, server-side payment verification, idempotent renewals and subscription access controls.
 - Customer credit accounts with limits, outstanding balances, charge history, repayments and receivables reporting.
 - Dedicated credit account management with balance summaries, repayments and signed balance adjustments.
 - Later partial payments can collect cash/card/digital and add the remainder to the selected customer's due without applying the configured credit limit; full credit sales remain limit-checked.
@@ -35,12 +38,29 @@ Visit `http://127.0.0.1:8000/` and sign in with the superuser created above. Cre
 
 ## Configure the cafe
 
-1. Sign in as a superuser and open **Settings** to set cafe name, logo, address, currency, tax rate, receipt footer and available payment methods.
-2. Create menu categories and products. Product images accept validated image uploads.
-3. Add tables, ingredients and suppliers. Add product recipes to enable automatic stock deduction.
-4. Record supplier purchases from Inventory; confirmed purchases add stock immediately.
+1. Create a restaurant workspace from the sign-in page, or sign in to an existing staff account. The workspace creator is its administrator.
+2. Open **Settings** to set cafe name, logo, address, currency, tax rate, receipt footer and available payment methods.
+3. Create menu categories and products. Product images accept validated image uploads.
+4. Add tables, ingredients and suppliers. Add product recipes to enable automatic stock deduction.
+5. Record supplier purchases from Inventory; confirmed purchases add stock immediately.
 
 The starter configuration uses NPR and a zero tax rate until configured. No demo credentials or sample transactions are included.
+
+## Subscriptions and onboarding
+
+New workspaces are inactive until their owner verifies their email. The 14-day trial starts at verification. The current plan is NPR 1,499 per restaurant per month and includes the existing POS features. Paid periods are extended only after eSewa confirms the payment through its server-side transaction-status endpoint. The app allows seven days after a paid period ends to complete a renewal.
+
+eSewa ePay uses a customer-initiated one-time payment; renewals are manual and the app does not automatically charge an eSewa account. Configure the merchant product code and secret key before enabling checkout. Never put live credentials in source control:
+
+```text
+ESEWA_PRODUCT_CODE=<merchant product code>
+ESEWA_SECRET_KEY=<merchant secret key>
+ESEWA_TEST_MODE=1
+SUBSCRIPTION_PRICE=1499.00
+SUBSCRIPTION_CURRENCY=NPR
+```
+
+Set `ESEWA_TEST_MODE=0` only for production credentials. In production, configure SMTP using `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL`; development prints verification emails to the console. Signup throttles are backed by Django's cache. For a multi-worker deployment, configure a shared Redis cache with `REDIS_URL`; the local-memory fallback is per-process.
 
 ## Roles
 
@@ -51,7 +71,7 @@ The starter configuration uses NPR and a zero tax rate until configured. No demo
 
 ## Production notes
 
-Set a unique `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, and comma-separated `DJANGO_ALLOWED_HOSTS` before deployment. HTTPS redirect and secure session/CSRF cookies are enabled when debug is disabled. Set `DJANGO_SECURE_HSTS_SECONDS` only after HTTPS is verified across the full site. Configure static/media hosting and production database/backups for multi-terminal use. SQLite is intended for local startup and a single-site trial, not high-concurrency production.
+Set a unique `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, and comma-separated `DJANGO_ALLOWED_HOSTS` before deployment. HTTPS redirect and secure session/CSRF cookies are enabled when debug is disabled. Set `DJANGO_SECURE_HSTS_SECONDS` only after HTTPS is verified across the full site. Configure static/media hosting and production database/backups for multi-terminal use. SQLite is intended for local startup and a single-site trial, not high-concurrency production. Apply database migrations during deployment.
 
 ## Checks
 

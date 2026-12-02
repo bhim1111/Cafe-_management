@@ -1,12 +1,17 @@
+import base64
 import json
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
+from unittest import mock
+from urllib.parse import urlparse
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.core import mail
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -25,19 +30,28 @@ from .models import (
     Product,
     ProductAddon,
     Recipe,
+    Restaurant,
+    RestaurantSubscription,
     StaffProfile,
     StockMovement,
+    SubscriptionPayment,
 )
+from .billing import _signature, _verify_transaction_status
 from .services import (
     change_order_status,
     collect_order_payment,
     create_order_for_later_payment,
     create_paid_order,
 )
+from .tenant_context import restaurant_context
 
 
 class POSWorkflowTests(TestCase):
     def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
         user_model = get_user_model()
         self.staff = user_model.objects.create_user(username="cashier", password="long-safe-password")
         StaffProfile.objects.create(user=self.staff, role=StaffProfile.Role.CASHIER)
@@ -50,7 +64,7 @@ class POSWorkflowTests(TestCase):
             reorder_level=Decimal("10.000"),
         )
         Recipe.objects.create(product=self.product, ingredient=self.ingredient, quantity=Decimal("18.000"))
-        CafeSettings.objects.create(name="Bean House", tax_rate=Decimal("10.00"))
+        CafeSettings.objects.update(name="Bean House", tax_rate=Decimal("10.00"))
 
     def checkout(self, **overrides):
         data = {
@@ -566,6 +580,12 @@ class POSWorkflowTests(TestCase):
         self.assertContains(response, "Confirm &amp; save order")
         self.assertContains(response, reverse("order-create"))
 
+    @override_settings(
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        }
+    )
     def test_pos_shows_uploaded_product_image(self):
         self.product.name = "MOMO"
         self.product.image = "products/momo.avif"
@@ -576,6 +596,63 @@ class POSWorkflowTests(TestCase):
 
         self.assertContains(response, 'src="/media/products/momo.avif"')
         self.assertContains(response, 'alt="MOMO"')
+
+    def test_pos_and_order_details_are_scoped_to_staff_restaurant(self):
+        other_restaurant = Restaurant.objects.create(name="Other Cafe", slug="other-cafe")
+        with restaurant_context(other_restaurant.pk):
+            RestaurantSubscription.all_objects.create(
+                restaurant=other_restaurant,
+                status=RestaurantSubscription.Status.TRIAL,
+                trial_ends_at=timezone.now() + timedelta(days=14),
+            )
+            CafeSettings.objects.create(restaurant=other_restaurant, name="Other Cafe")
+            other_category = Category.objects.create(name="Tea")
+            other_product = Product.objects.create(
+                category=other_category,
+                name="Masala chai",
+                price=Decimal("3.50"),
+            )
+            other_staff = get_user_model().objects.create_user(
+                username="other-cashier",
+                password="long-safe-password",
+            )
+            StaffProfile.all_objects.create(
+                user=other_staff,
+                role=StaffProfile.Role.CASHIER,
+            )
+            other_order = create_order_for_later_payment(
+                cart=[{"product_id": other_product.pk, "quantity": 1}],
+                order_type=Order.Type.TAKEAWAY,
+                discount="0",
+                notes="",
+                staff=other_staff,
+            )
+
+        self.client.force_login(self.staff)
+        pos = self.client.get(reverse("pos"))
+        self.assertContains(pos, "Flat white")
+        self.assertNotContains(pos, "Masala chai")
+        self.assertEqual(self.client.get(reverse("order-detail", args=[other_order.pk])).status_code, 404)
+        cross_tenant_order = self.client.post(
+            reverse("order-create"),
+            data=json.dumps(
+                {
+                    "items": [{"product_id": other_product.pk, "quantity": 1}],
+                    "order_type": Order.Type.TAKEAWAY,
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(cross_tenant_order.status_code, 400)
+
+        self.client.force_login(other_staff)
+        other_pos = self.client.get(reverse("pos"))
+        self.assertContains(other_pos, "Masala chai")
+        self.assertNotContains(other_pos, "Flat white")
+
+    def test_tenant_queries_fail_closed_without_a_restaurant_context(self):
+        with restaurant_context(None):
+            self.assertEqual(Category.objects.count(), 0)
 
     def test_cashier_cannot_manage_products(self):
         self.client.force_login(self.staff)
@@ -606,6 +683,10 @@ class POSWorkflowTests(TestCase):
 
 class PageSmokeTests(TestCase):
     def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
         self.user = get_user_model().objects.create_superuser(
             username="manager",
             email="manager@example.test",
@@ -629,6 +710,79 @@ class PageSmokeTests(TestCase):
                 response = self.client.get(reverse(route))
                 self.assertEqual(response.status_code, 200)
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_restaurant_signup_verifies_email_before_starting_isolated_workspace(self):
+        cache.clear()
+        self.client.logout()
+        response = self.client.post(
+            reverse("signup"),
+            {
+                "restaurant_name": "New Cafe",
+                "username": "new-owner",
+                "email": "owner@example.test",
+                "password1": "A-very-safe-password-938!",
+                "password2": "A-very-safe-password-938!",
+            },
+        )
+
+        self.assertRedirects(response, reverse("signup-pending"))
+        restaurant = Restaurant.objects.get(slug="new-cafe")
+        profile = StaffProfile.all_objects.get(user__username="new-owner")
+        user = get_user_model().objects.get(username="new-owner")
+        self.assertEqual(profile.restaurant_id, restaurant.pk)
+        self.assertEqual(CafeSettings.all_objects.get(restaurant=restaurant).name, "New Cafe")
+        self.assertFalse(user.is_active)
+        self.assertFalse(restaurant.is_active)
+        self.assertFalse(RestaurantSubscription.all_objects.filter(restaurant=restaurant).exists())
+        verification_link = next(
+            line for line in mail.outbox[0].body.splitlines()
+            if "/verify-email/" in line
+        )
+        verified = self.client.get(urlparse(verification_link).path)
+        self.assertRedirects(verified, reverse("dashboard"))
+        user.refresh_from_db()
+        restaurant.refresh_from_db()
+        subscription = RestaurantSubscription.all_objects.get(restaurant=restaurant)
+        self.assertTrue(user.is_active)
+        self.assertTrue(restaurant.is_active)
+        self.assertEqual(subscription.status, RestaurantSubscription.Status.TRIAL)
+        self.assertGreater(subscription.trial_ends_at, timezone.now() + timedelta(days=13))
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
+
+    def test_signup_ip_rate_limit_returns_http_429(self):
+        cache.clear()
+        self.client.logout()
+        for _ in range(5):
+            response = self.client.post(reverse("signup"), {})
+            self.assertEqual(response.status_code, 400)
+        response = self.client.post(reverse("signup"), {})
+        self.assertEqual(response.status_code, 429)
+
+    def test_invalid_verification_link_is_rejected(self):
+        response = self.client.get(reverse("verify-email", kwargs={"token": "invalid-token"}))
+        self.assertEqual(response.status_code, 400)
+
+    def test_verification_resend_is_rate_limited_per_email(self):
+        cache.clear()
+        self.client.logout()
+        for _ in range(3):
+            response = self.client.post(
+                reverse("resend-verification"),
+                {"email": "not-registered@example.test"},
+            )
+            self.assertRedirects(response, reverse("signup-pending"))
+        response = self.client.post(
+            reverse("resend-verification"),
+            {"email": "not-registered@example.test"},
+        )
+        self.assertEqual(response.status_code, 429)
+
+    @override_settings(
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        }
+    )
     def test_settings_logo_upload_is_saved_and_previewed(self):
         image_buffer = BytesIO()
         Image.new("RGB", (2, 2), color="brown").save(image_buffer, format="PNG")
@@ -653,10 +807,12 @@ class PageSmokeTests(TestCase):
 
         self.assertRedirects(response, reverse("settings"))
         settings = CafeSettings.objects.get()
-        self.addCleanup(settings.logo.delete, save=False)
-        settings_page = self.client.get(reverse("settings"))
-        self.assertContains(settings_page, f'src="{settings.logo.url}"')
-        self.assertContains(settings_page, f'alt="{settings.name} logo"')
+        try:
+            settings_page = self.client.get(reverse("settings"))
+            self.assertContains(settings_page, f'src="{settings.logo.url}"')
+            self.assertContains(settings_page, f'alt="{settings.name} logo"')
+        finally:
+            settings.logo.delete(save=False)
 
     def test_low_stock_alert_and_inventory_status_update_from_current_stock(self):
         Ingredient.objects.create(
@@ -847,11 +1003,12 @@ class PageSmokeTests(TestCase):
         self.assertContains(response, "Masala chai")
         self.assertContains(response, "Print receipt")
 
-    def test_public_signup_is_disabled(self):
-        response = self.client.get("/signup/")
-        self.assertEqual(response.status_code, 404)
+    def test_public_signup_is_available(self):
+        self.client.logout()
+        response = self.client.get(reverse("signup"))
+        self.assertEqual(response.status_code, 200)
         login_page = self.client.get(reverse("login"))
-        self.assertNotContains(login_page, "Create an account")
+        self.assertContains(login_page, "Create a workspace")
 
     def test_admin_can_render_completion_pages(self):
         for route in ("staff", "addons", "table-add", "ingredient-add", "supplier-add", "recipe-add", "addon-add"):
@@ -918,3 +1075,154 @@ class PageSmokeTests(TestCase):
             CreditTransaction.objects.get(customer=customer).kind,
             CreditTransaction.Kind.ADJUSTMENT,
         )
+
+
+class SubscriptionFlowTests(TestCase):
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        self.owner = get_user_model().objects.create_user(
+            username="billing-owner",
+            password="long-safe-password",
+            email="billing-owner@example.test",
+        )
+        StaffProfile.objects.create(user=self.owner, role=StaffProfile.Role.ADMIN)
+        self.subscription = RestaurantSubscription.objects.get(restaurant=self.restaurant)
+        self.client.force_login(self.owner)
+
+    def test_expired_trial_is_limited_to_subscription_page(self):
+        self.subscription.status = RestaurantSubscription.Status.TRIAL
+        self.subscription.trial_ends_at = timezone.now() - timedelta(minutes=1)
+        self.subscription.save(update_fields=["status", "trial_ends_at", "updated_at"])
+
+        dashboard = self.client.get(reverse("dashboard"))
+        self.assertRedirects(dashboard, reverse("subscription"))
+        self.assertEqual(self.client.get(reverse("subscription")).status_code, 200)
+
+    @override_settings(
+        ESEWA_PRODUCT_CODE="EPAYTEST",
+        ESEWA_SECRET_KEY="test-secret",
+        ESEWA_TEST_MODE=True,
+    )
+    def test_checkout_builds_signed_one_time_esewa_form(self):
+        response = self.client.post(reverse("subscription-checkout"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "rc-epay.esewa.com.np")
+        fields = response.context["fields"]
+        expected = _signature(
+            "test-secret",
+            {
+                "total_amount": fields["total_amount"],
+                "transaction_uuid": fields["transaction_uuid"],
+                "product_code": fields["product_code"],
+            },
+        )
+        self.assertEqual(fields["signature"], expected)
+        self.assertEqual(SubscriptionPayment.objects.get().amount, Decimal("1499.00"))
+
+    @override_settings(
+        ESEWA_PRODUCT_CODE="EPAYTEST",
+        ESEWA_SECRET_KEY="test-secret",
+        ESEWA_TEST_MODE=True,
+    )
+    def test_signed_payment_callback_verifies_and_activates_once(self):
+        payment = SubscriptionPayment.objects.create(
+            subscription=self.subscription,
+            transaction_uuid="cafe-transaction-123",
+            amount=Decimal("1499.00"),
+        )
+        payload = {
+            "status": "COMPLETE",
+            "total_amount": "1,499.00",
+            "transaction_uuid": payment.transaction_uuid,
+            "product_code": "EPAYTEST",
+            "signed_field_names": "status,total_amount,transaction_uuid,product_code",
+        }
+        payload["signature"] = _signature(
+            "test-secret",
+            {name: payload[name] for name in payload["signed_field_names"].split(",")},
+        )
+        encoded = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+
+        with mock.patch("cafe.billing._verify_transaction_status") as verify_status:
+            response = self.client.get(reverse("esewa-success"), {"data": encoded})
+            self.assertRedirects(response, reverse("subscription"))
+            verify_status.assert_called_once()
+            self.subscription.refresh_from_db()
+            payment.refresh_from_db()
+            self.assertEqual(payment.status, SubscriptionPayment.Status.COMPLETE)
+            self.assertEqual(self.subscription.status, RestaurantSubscription.Status.ACTIVE)
+            period_end = self.subscription.current_period_ends_at
+            self.assertGreater(period_end, timezone.now() + timedelta(days=43))
+
+            response = self.client.get(reverse("esewa-success"), {"data": encoded})
+            self.assertRedirects(response, reverse("subscription"))
+            verify_status.assert_called_once()
+            self.subscription.refresh_from_db()
+            self.assertEqual(self.subscription.current_period_ends_at, period_end)
+
+    @override_settings(
+        ESEWA_PRODUCT_CODE="EPAYTEST",
+        ESEWA_SECRET_KEY="test-secret",
+        ESEWA_TEST_MODE=True,
+    )
+    def test_forged_callback_cannot_activate_a_subscription(self):
+        payment = SubscriptionPayment.objects.create(
+            subscription=self.subscription,
+            transaction_uuid="cafe-transaction-forged",
+            amount=Decimal("1499.00"),
+        )
+        payload = {
+            "status": "COMPLETE",
+            "total_amount": "1499.00",
+            "transaction_uuid": payment.transaction_uuid,
+            "product_code": "EPAYTEST",
+            "signed_field_names": "status,total_amount,transaction_uuid,product_code",
+            "signature": "forged",
+        }
+        encoded = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+
+        response = self.client.get(reverse("esewa-success"), {"data": encoded})
+
+        self.assertEqual(response.status_code, 400)
+        payment.refresh_from_db()
+        self.subscription.refresh_from_db()
+        self.assertEqual(payment.status, SubscriptionPayment.Status.PENDING)
+        self.assertEqual(self.subscription.status, RestaurantSubscription.Status.TRIAL)
+
+    @override_settings(
+        ESEWA_PRODUCT_CODE="EPAYTEST",
+        ESEWA_SECRET_KEY="test-secret",
+        ESEWA_TEST_MODE=True,
+    )
+    def test_server_status_check_requires_matching_completed_transaction(self):
+        payment = SubscriptionPayment.objects.create(
+            subscription=self.subscription,
+            transaction_uuid="cafe-transaction-status",
+            amount=Decimal("1499.00"),
+        )
+        response_body = json.dumps(
+            {
+                "status": "COMPLETE",
+                "total_amount": "1499.00",
+                "transaction_uuid": payment.transaction_uuid,
+                "product_code": "EPAYTEST",
+            }
+        ).encode("utf-8")
+        with mock.patch("cafe.billing.urlopen", return_value=BytesIO(response_body)) as urlopen_mock:
+            _verify_transaction_status(payment)
+        self.assertIn("rc.esewa.com.np/api/epay/transaction/status/", urlopen_mock.call_args.args[0].full_url)
+
+        response_body = json.dumps(
+            {
+                "status": "COMPLETE",
+                "total_amount": "1.00",
+                "transaction_uuid": payment.transaction_uuid,
+                "product_code": "EPAYTEST",
+            }
+        ).encode("utf-8")
+        with mock.patch("cafe.billing.urlopen", return_value=BytesIO(response_body)):
+            with self.assertRaises(ValueError):
+                _verify_transaction_status(payment)

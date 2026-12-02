@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -6,7 +7,127 @@ from django.db import models
 from django.utils import timezone
 
 
-class StaffProfile(models.Model):
+class Restaurant(models.Model):
+    name = models.CharField(max_length=120)
+    slug = models.SlugField(max_length=140, unique=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class TenantManager(models.Manager):
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        from .tenant_context import get_current_restaurant_id, restaurant_context_is_unset
+
+        restaurant_id = get_current_restaurant_id()
+        if restaurant_context_is_unset() or restaurant_id is None:
+            return queryset.none()
+        return queryset.filter(restaurant_id=restaurant_id)
+
+
+class TenantOwnedModel(models.Model):
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE)
+    objects = TenantManager()
+    all_objects = models.Manager()
+
+    class Meta:
+        abstract = True
+        default_manager_name = "objects"
+        base_manager_name = "all_objects"
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+
+        from .tenant_context import get_current_restaurant_id, restaurant_context_is_unset
+
+        current_id = get_current_restaurant_id()
+        if current_id is None or restaurant_context_is_unset():
+            raise ValidationError("A restaurant must be selected before saving this record.")
+        if self.restaurant_id is None:
+            self.restaurant_id = current_id
+        elif self.restaurant_id != current_id:
+            raise ValidationError("This record belongs to a different restaurant.")
+
+        for field in self._meta.concrete_fields:
+            related_model = getattr(field, "related_model", None)
+            if (
+                field.is_relation
+                and field.many_to_one
+                and related_model
+                and issubclass(related_model, TenantOwnedModel)
+                and getattr(self, field.attname)
+            ):
+                if not related_model.objects.filter(
+                    pk=getattr(self, field.attname),
+                    restaurant_id=self.restaurant_id,
+                ).exists():
+                    raise ValidationError(f"The selected {field.verbose_name} belongs to a different restaurant.")
+
+        super().save(*args, **kwargs)
+
+
+class RestaurantSubscription(TenantOwnedModel):
+    class Status(models.TextChoices):
+        TRIAL = "trial", "Trial"
+        ACTIVE = "active", "Active"
+        PAST_DUE = "past_due", "Past due"
+        CANCELLED = "cancelled", "Cancelled"
+
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.TRIAL)
+    trial_ends_at = models.DateTimeField(null=True, blank=True)
+    current_period_ends_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["restaurant"], name="unique_restaurant_subscription")
+        ]
+
+    @property
+    def has_access(self):
+        now = timezone.now()
+        if self.status == self.Status.TRIAL:
+            return bool(self.trial_ends_at and now < self.trial_ends_at)
+        if self.status == self.Status.CANCELLED:
+            return bool(self.current_period_ends_at and now < self.current_period_ends_at)
+        return bool(
+            self.status in {self.Status.ACTIVE, self.Status.PAST_DUE}
+            and self.current_period_ends_at
+            and now < self.current_period_ends_at + timedelta(days=7)
+        )
+
+
+class SubscriptionPayment(TenantOwnedModel):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        COMPLETE = "complete", "Complete"
+        FAILED = "failed", "Failed"
+
+    subscription = models.ForeignKey(
+        RestaurantSubscription,
+        on_delete=models.PROTECT,
+        related_name="payments",
+    )
+    transaction_uuid = models.CharField(max_length=32, unique=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=8, default="NPR")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    gateway_reference = models.CharField(max_length=80, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class StaffProfile(TenantOwnedModel):
     class Role(models.TextChoices):
         ADMIN = "admin", "Admin"
         MANAGER = "manager", "Manager"
@@ -20,7 +141,7 @@ class StaffProfile(models.Model):
         return f"{self.user.get_username()} ({self.get_role_display()})"
 
 
-class CafeSettings(models.Model):
+class CafeSettings(TenantOwnedModel):
     name = models.CharField(max_length=120, default="Hearth & Bean")
     logo = models.ImageField(upload_to="cafe/", blank=True)
     phone = models.CharField(max_length=32, blank=True)
@@ -38,27 +159,41 @@ class CafeSettings(models.Model):
     accept_digital = models.BooleanField(default=True)
     accept_credit = models.BooleanField(default=True)
 
+    class Meta:
+        ordering = ["pk"]
+
     def __str__(self):
         return self.name
 
     @classmethod
     def current(cls):
-        return cls.objects.first() or cls(name="Hearth & Bean")
+        from .tenant_context import get_current_restaurant_id, restaurant_context_is_unset
+
+        restaurant_id = get_current_restaurant_id()
+        if restaurant_id is None or restaurant_context_is_unset():
+            return cls(name="Hearth & Bean")
+        return cls.objects.filter(restaurant_id=restaurant_id).first() or cls(
+            name="Hearth & Bean",
+            restaurant_id=restaurant_id,
+        )
 
 
-class Category(models.Model):
-    name = models.CharField(max_length=80, unique=True)
+class Category(TenantOwnedModel):
+    name = models.CharField(max_length=80)
     description = models.CharField(max_length=200, blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["restaurant", "name"], name="unique_restaurant_category")
+        ]
 
     def __str__(self):
         return self.name
 
 
-class Product(models.Model):
+class Product(TenantOwnedModel):
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="products")
     name = models.CharField(max_length=120)
     description = models.CharField(max_length=255, blank=True)
@@ -74,7 +209,7 @@ class Product(models.Model):
         return self.name
 
 
-class ProductAddon(models.Model):
+class ProductAddon(TenantOwnedModel):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="addons")
     name = models.CharField(max_length=80)
     price = models.DecimalField(
@@ -95,14 +230,17 @@ class ProductAddon(models.Model):
         return f"{self.name} · {self.price}"
 
 
-class CafeTable(models.Model):
-    number = models.PositiveSmallIntegerField(unique=True)
+class CafeTable(TenantOwnedModel):
+    number = models.PositiveSmallIntegerField()
     seats = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(1)])
     is_active = models.BooleanField(default=True)
     is_reserved = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["number"]
+        constraints = [
+            models.UniqueConstraint(fields=["restaurant", "number"], name="unique_restaurant_table")
+        ]
 
     def __str__(self):
         return f"Table {self.number}"
@@ -114,7 +252,7 @@ class CafeTable(models.Model):
         return self.orders.filter(status__in=Order.OPEN_STATUSES).first()
 
 
-class Customer(models.Model):
+class Customer(TenantOwnedModel):
     name = models.CharField(max_length=120)
     phone = models.CharField(max_length=32, blank=True, db_index=True)
     email = models.EmailField(blank=True)
@@ -143,7 +281,7 @@ class Customer(models.Model):
         return max(Decimal("0"), self.credit_limit - self.credit_balance)
 
 
-class CreditTransaction(models.Model):
+class CreditTransaction(TenantOwnedModel):
     class Kind(models.TextChoices):
         CHARGE = "charge", "Credit sale"
         PAYMENT = "payment", "Credit repayment"
@@ -173,7 +311,7 @@ class CreditTransaction(models.Model):
         return f"{self.customer.name} · {self.get_kind_display()} · {self.amount}"
 
 
-class Order(models.Model):
+class Order(TenantOwnedModel):
     class Type(models.TextChoices):
         DINE_IN = "dine_in", "Dine in"
         TAKEAWAY = "takeaway", "Takeaway"
@@ -187,7 +325,7 @@ class Order(models.Model):
         CANCELLED = "cancelled", "Cancelled"
 
     OPEN_STATUSES = (Status.PENDING, Status.PREPARING, Status.READY)
-    number = models.CharField(max_length=20, unique=True, blank=True)
+    number = models.CharField(max_length=20, blank=True)
     order_type = models.CharField(max_length=12, choices=Type.choices, default=Type.TAKEAWAY)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
     table = models.ForeignKey(CafeTable, on_delete=models.SET_NULL, null=True, blank=True, related_name="orders")
@@ -202,6 +340,9 @@ class Order(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["restaurant", "number"], name="unique_restaurant_order_number")
+        ]
 
     def save(self, *args, **kwargs):
         if not self.number:
@@ -212,7 +353,7 @@ class Order(models.Model):
         return self.number
 
 
-class OrderItem(models.Model):
+class OrderItem(TenantOwnedModel):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="items")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="order_items")
     product_name = models.CharField(max_length=120)
@@ -224,7 +365,7 @@ class OrderItem(models.Model):
         return f"{self.quantity} × {self.product_name}"
 
 
-class OrderItemAddon(models.Model):
+class OrderItemAddon(TenantOwnedModel):
     order_item = models.ForeignKey(OrderItem, on_delete=models.CASCADE, related_name="addons")
     addon_name = models.CharField(max_length=80)
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
@@ -233,7 +374,7 @@ class OrderItemAddon(models.Model):
         return f"{self.addon_name} · {self.unit_price}"
 
 
-class Payment(models.Model):
+class Payment(TenantOwnedModel):
     class Method(models.TextChoices):
         CASH = "cash", "Cash"
         CARD = "card", "Card"
@@ -255,8 +396,8 @@ class Payment(models.Model):
         return f"{self.order.number} · {method}"
 
 
-class DailyCashClosing(models.Model):
-    business_date = models.DateField(unique=True, db_index=True)
+class DailyCashClosing(TenantOwnedModel):
+    business_date = models.DateField(db_index=True)
     opening_cash = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     cash_sales = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     cash_credit_repayments = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
@@ -276,13 +417,16 @@ class DailyCashClosing(models.Model):
 
     class Meta:
         ordering = ["-business_date"]
+        constraints = [
+            models.UniqueConstraint(fields=["restaurant", "business_date"], name="unique_restaurant_cash_closing_date")
+        ]
 
     def __str__(self):
         return f"Cash closing · {self.business_date}"
 
 
-class Ingredient(models.Model):
-    name = models.CharField(max_length=120, unique=True)
+class Ingredient(TenantOwnedModel):
+    name = models.CharField(max_length=120)
     unit = models.CharField(max_length=24, default="g")
     stock = models.DecimalField(
         max_digits=12,
@@ -306,6 +450,9 @@ class Ingredient(models.Model):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["restaurant", "name"], name="unique_restaurant_ingredient")
+        ]
 
     @property
     def is_low_stock(self):
@@ -327,7 +474,7 @@ class Ingredient(models.Model):
         return f"{self.name} ({self.stock} {self.unit})"
 
 
-class OrderIngredient(models.Model):
+class OrderIngredient(TenantOwnedModel):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="ingredient_usages")
     ingredient = models.ForeignKey(Ingredient, on_delete=models.PROTECT, related_name="order_usages")
     quantity = models.DecimalField(max_digits=12, decimal_places=3)
@@ -338,7 +485,7 @@ class OrderIngredient(models.Model):
         ]
 
 
-class Recipe(models.Model):
+class Recipe(TenantOwnedModel):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="recipe")
     ingredient = models.ForeignKey(Ingredient, on_delete=models.PROTECT, related_name="recipes")
     quantity = models.DecimalField(max_digits=10, decimal_places=3, validators=[MinValueValidator(Decimal("0.001"))])
@@ -352,7 +499,7 @@ class Recipe(models.Model):
         return f"{self.product}: {self.quantity} {self.ingredient.unit} {self.ingredient}"
 
 
-class StockMovement(models.Model):
+class StockMovement(TenantOwnedModel):
     class Kind(models.TextChoices):
         PURCHASE = "purchase", "Purchase"
         SALE = "sale", "Sale"
@@ -370,7 +517,7 @@ class StockMovement(models.Model):
         ordering = ["-created_at"]
 
 
-class Supplier(models.Model):
+class Supplier(TenantOwnedModel):
     name = models.CharField(max_length=120)
     phone = models.CharField(max_length=32, blank=True)
     email = models.EmailField(blank=True)
@@ -380,7 +527,7 @@ class Supplier(models.Model):
         return self.name
 
 
-class Purchase(models.Model):
+class Purchase(TenantOwnedModel):
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="purchases")
     ingredient = models.ForeignKey(Ingredient, on_delete=models.PROTECT, related_name="purchases")
     quantity = models.DecimalField(max_digits=12, decimal_places=3, validators=[MinValueValidator(Decimal("0.001"))])
@@ -392,7 +539,7 @@ class Purchase(models.Model):
         ordering = ["-created_at"]
 
 
-class Expense(models.Model):
+class Expense(TenantOwnedModel):
     category = models.CharField(max_length=80)
     description = models.CharField(max_length=255)
     amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])

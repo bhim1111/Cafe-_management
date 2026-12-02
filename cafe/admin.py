@@ -16,6 +16,7 @@ from .models import (
     ProductAddon,
     Purchase,
     Recipe,
+    Restaurant,
     StaffProfile,
     StockMovement,
     Supplier,
@@ -40,6 +41,13 @@ class OrderAdmin(admin.ModelAdmin):
 class IngredientAdmin(admin.ModelAdmin):
     list_display = ("name", "stock", "unit", "reorder_level", "is_active")
     list_filter = ("is_active",)
+
+
+@admin.register(Restaurant)
+class RestaurantAdmin(admin.ModelAdmin):
+    list_display = ("name", "slug", "is_active", "created_at")
+    list_filter = ("is_active",)
+    search_fields = ("name", "slug")
 
 
 admin.site.register(

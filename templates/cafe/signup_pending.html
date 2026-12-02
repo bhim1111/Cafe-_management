@@ -1,0 +1,12 @@
+{% extends "cafe/base.html" %}
+{% block title %}Verify your email · Cafe POS{% endblock %}
+{% block unauthenticated %}
+<div class="login-wrap"><div class="login-card">
+  <div class="brand login-brand"><span class="brand-mark"><i class="fa-solid fa-mug-hot"></i></span><span>Cafe POS<small>MULTI-RESTAURANT PLATFORM</small></span></div>
+  <p class="eyebrow mt-4">ONE MORE STEP</p>
+  <h1>Check your email</h1>
+  <p class="muted">If your account is waiting for verification, we sent a link that expires in 24 hours. Verify your email to activate your workspace and start the 14-day trial.</p>
+  {% for message in messages %}<div class="alert alert-success">{{ message }}</div>{% endfor %}
+  <p class="text-center mb-0"><a class="text-coffee fw-semibold" href="{% url 'resend-verification' %}">Send another verification link</a></p>
+</div></div>
+{% endblock %}

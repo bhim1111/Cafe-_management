@@ -341,6 +341,7 @@ def create_paid_order(
     OrderItemAddon.objects.bulk_create(
         [
             OrderItemAddon(
+                restaurant_id=order.restaurant_id,
                 order_item=order_items[product.pk],
                 addon_name=addon.name,
                 unit_price=addon.price,
@@ -351,7 +352,12 @@ def create_paid_order(
     )
     OrderIngredient.objects.bulk_create(
         [
-            OrderIngredient(order=order, ingredient=ingredients[ingredient_id], quantity=amount)
+            OrderIngredient(
+                restaurant_id=order.restaurant_id,
+                order=order,
+                ingredient=ingredients[ingredient_id],
+                quantity=amount,
+            )
             for ingredient_id, amount in ingredient_totals.items()
         ]
     )

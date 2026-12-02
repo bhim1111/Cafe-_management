@@ -1,0 +1,25 @@
+{% extends "cafe/base.html" %}
+{% block title %}Create restaurant workspace · Cafe POS{% endblock %}
+{% block unauthenticated %}
+<div class="login-wrap">
+ <div class="login-card">
+  <div class="brand login-brand"><span class="brand-mark"><i class="fa-solid fa-mug-hot"></i></span><span>Cafe POS<small>MULTI-RESTAURANT PLATFORM</small></span></div>
+  <p class="eyebrow mt-4">GET STARTED</p>
+  <h1>Create your restaurant workspace</h1>
+  <p class="muted">Set up a private restaurant workspace. Verify your email to activate it and begin your 14-day free trial.</p>
+  <form method="post">
+   {% csrf_token %}
+   {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+   {% for field in form %}
+   <div class="mb-3">
+    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {{ field }}
+    {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+   </div>
+   {% endfor %}
+   <button class="btn btn-coffee w-100 py-2">Create workspace <i class="fa-solid fa-arrow-right ms-2"></i></button>
+  </form>
+  <p class="muted text-center mt-3 mb-0">Already have an account? <a class="text-coffee fw-semibold" href="{% url 'login' %}">Sign in</a></p>
+ </div>
+</div>
+{% endblock %}

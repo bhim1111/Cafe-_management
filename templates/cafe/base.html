@@ -33,6 +33,7 @@
       <a href="{% url 'credits' %}"><i class="fa-solid fa-hand-holding-dollar"></i> Credit accounts</a>
       <a href="{% url 'reports' %}"><i class="fa-solid fa-chart-column"></i> Reports</a>
       {% if user.is_superuser or user.staffprofile.role == 'admin' or user.staffprofile.role == 'manager' %}<a href="{% url 'settings' %}"><i class="fa-solid fa-sliders"></i> Settings</a>{% endif %}
+      {% if user.is_superuser or user.staffprofile.role == 'admin' %}<a href="{% url 'subscription' %}" class="{% if request.resolver_match.url_name == 'subscription' %}active{% endif %}"><i class="fa-solid fa-credit-card"></i> Subscription</a>{% endif %}
       {% if user.is_superuser or user.staffprofile.role == 'admin' %}<a href="{% url 'staff' %}"><i class="fa-solid fa-user-shield"></i> Staff &amp; roles</a>{% endif %}
     </nav>
     <div class="sidebar-bottom"><div class="avatar">{{ user.username|first|upper }}</div><div class="user-meta"><strong>{{ user.get_full_name|default:user.username }}</strong><small>Staff account</small></div><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="icon-btn" title="Sign out"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></form></div>

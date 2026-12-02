@@ -1,0 +1,13 @@
+{% extends "cafe/base.html" %}
+{% block title %}Continue to eSewa · Cafe POS{% endblock %}
+{% block content %}
+<div class="card border-0 shadow-sm p-4 mx-auto mt-5" style="max-width: 34rem">
+  <h1 class="h4">Continue to eSewa</h1>
+  <p class="muted">You are being redirected to eSewa's secure payment page. If the redirect does not start, use the button below.</p>
+  <form id="esewa-checkout" method="post" action="{{ payment_url }}">
+    {% for name, value in fields.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <button class="btn btn-coffee" type="submit">Continue to eSewa</button>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}<script>document.getElementById("esewa-checkout").requestSubmit();</script>{% endblock %}

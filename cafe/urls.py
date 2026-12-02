@@ -1,11 +1,20 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
+from . import billing
 from . import views
 
 urlpatterns = [
     path("login/", auth_views.LoginView.as_view(template_name="cafe/login.html"), name="login"),
+    path("signup/", views.RestaurantSignupView.as_view(), name="signup"),
+    path("signup/pending/", views.SignupPendingView.as_view(), name="signup-pending"),
+    path("verify-email/<str:token>/", views.EmailVerificationView.as_view(), name="verify-email"),
+    path("resend-verification/", views.EmailVerificationResendView.as_view(), name="resend-verification"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path("subscription/", billing.subscription_page, name="subscription"),
+    path("subscription/checkout/", billing.subscription_checkout, name="subscription-checkout"),
+    path("subscription/esewa/success/", billing.esewa_success, name="esewa-success"),
+    path("subscription/esewa/failure/", billing.esewa_failure, name="esewa-failure"),
     path("", views.DashboardView.as_view(), name="dashboard"),
     path("pos/", views.POSView.as_view(), name="pos"),
     path("checkout/", views.CheckoutView.as_view(), name="checkout"),

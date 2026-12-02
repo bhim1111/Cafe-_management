@@ -1,6 +1,9 @@
 import os
 from pathlib import Path
+from decimal import Decimal, InvalidOperation
+
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -43,7 +46,9 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "cafe.middleware.RestaurantContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "cafe.middleware.SubscriptionAccessMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -116,7 +121,39 @@ LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "login"
 
 # Email
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+EMAIL_BACKEND = (
+    "django.core.mail.backends.console.EmailBackend"
+    if DEBUG
+    else "django.core.mail.backends.smtp.EmailBackend"
+)
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Cafe POS <noreply@example.com>")
+
+# Signup abuse throttling
+REDIS_URL = os.environ.get("REDIS_URL")
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+        }
+    }
+
+# Subscription billing
+try:
+    SUBSCRIPTION_PRICE = Decimal(os.environ.get("SUBSCRIPTION_PRICE", "1499.00"))
+except InvalidOperation as exc:
+    raise ImproperlyConfigured("SUBSCRIPTION_PRICE must be a valid decimal amount.") from exc
+if SUBSCRIPTION_PRICE <= 0:
+    raise ImproperlyConfigured("SUBSCRIPTION_PRICE must be greater than zero.")
+SUBSCRIPTION_CURRENCY = os.environ.get("SUBSCRIPTION_CURRENCY", "NPR")
+ESEWA_PRODUCT_CODE = os.environ.get("ESEWA_PRODUCT_CODE", "")
+ESEWA_SECRET_KEY = os.environ.get("ESEWA_SECRET_KEY", "")
+ESEWA_TEST_MODE = os.environ.get("ESEWA_TEST_MODE", "1" if DEBUG else "0") == "1"
 
 # Production security
 if not DEBUG:
