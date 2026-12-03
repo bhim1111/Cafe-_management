@@ -15,6 +15,11 @@
   const confirmOrderButton = document.getElementById("confirmOrderButton");
   const editOrderButton = document.getElementById("editOrderButton");
   const searchNode = document.getElementById("productSearch");
+  const searchClearButton = document.getElementById("clearProductSearch");
+  const searchCountNode = document.getElementById("productSearchCount");
+  const searchEmptyNode = document.getElementById("productSearchEmpty");
+  const clearMenuFiltersButton = document.getElementById("clearMenuFilters");
+  const productTiles = [...document.querySelectorAll(".product-tile")];
   const tableSelect = document.getElementById("tableSelect");
   const messageNode = document.getElementById("checkoutMessage");
   let checkoutStep = "build";
@@ -90,10 +95,20 @@
 
   function filterProducts() {
     const query = searchNode.value.trim().toLowerCase();
-    document.querySelectorAll(".product-tile").forEach((tile) => {
+    let visibleCount = 0;
+    productTiles.forEach((tile) => {
       const matchesCategory = activeCategory === "all" || tile.dataset.category === activeCategory;
-      tile.classList.toggle("hidden", !matchesCategory || !tile.dataset.name.toLowerCase().includes(query));
+      const searchableText = `${tile.dataset.name} ${tile.dataset.categoryName}`.toLowerCase();
+      const matchesSearch = !query || searchableText.includes(query);
+      const isVisible = matchesCategory && matchesSearch;
+      tile.classList.toggle("hidden", !isVisible);
+      if (isVisible) visibleCount += 1;
     });
+    searchClearButton.hidden = !searchNode.value;
+    searchCountNode.textContent = query || activeCategory !== "all"
+      ? `${visibleCount} of ${productTiles.length} menu items`
+      : `${productTiles.length} menu items`;
+    if (searchEmptyNode) searchEmptyNode.hidden = productTiles.length === 0 || visibleCount > 0;
   }
 
   function addTileToCart(tile) {
@@ -134,10 +149,39 @@
   });
   document.querySelectorAll(".category-pill").forEach((button) => button.addEventListener("click", () => {
     activeCategory = button.dataset.category;
-    document.querySelectorAll(".category-pill").forEach((pill) => pill.classList.toggle("active", pill === button));
+    document.querySelectorAll(".category-pill").forEach((pill) => {
+      const active = pill === button;
+      pill.classList.toggle("active", active);
+      pill.setAttribute("aria-pressed", String(active));
+    });
     filterProducts();
   }));
   searchNode.addEventListener("input", filterProducts);
+  searchNode.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && searchNode.value) {
+      searchNode.value = "";
+      filterProducts();
+    }
+  });
+  searchClearButton.addEventListener("click", () => {
+    searchNode.value = "";
+    filterProducts();
+    searchNode.focus();
+  });
+  if (clearMenuFiltersButton) {
+    clearMenuFiltersButton.addEventListener("click", () => {
+      searchNode.value = "";
+      activeCategory = "all";
+      document.querySelectorAll(".category-pill").forEach((pill) => {
+        const active = pill.dataset.category === "all";
+        pill.classList.toggle("active", active);
+        pill.setAttribute("aria-pressed", String(active));
+      });
+      filterProducts();
+      searchNode.focus();
+    });
+  }
+  filterProducts();
   cartNode.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
     if (!button) return;

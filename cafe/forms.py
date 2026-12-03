@@ -106,7 +106,10 @@ class CategoryForm(BootstrapModelForm):
 class TableForm(BootstrapModelForm):
     class Meta:
         model = CafeTable
-        fields = ["number", "seats", "is_active"]
+        fields = ["name", "number", "seats", "is_active"]
+        help_texts = {
+            "name": "Optional label such as Patio, Window, or VIP. Leave blank to use the table number.",
+        }
 
     def clean_is_active(self):
         is_active = self.cleaned_data["is_active"]

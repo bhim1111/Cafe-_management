@@ -798,7 +798,7 @@ class TableArchiveView(ManagerRequiredMixin, View):
             return redirect("tables")
         table.is_active = False
         table.save(update_fields=["is_active"])
-        messages.success(request, f"Table {table.number} has been archived.")
+        messages.success(request, f"{table.display_name} has been archived.")
         return redirect("tables")
 
 
@@ -821,7 +821,7 @@ class TableReservationView(CafeRoleRequiredMixin, View):
             return redirect("tables")
         table.save(update_fields=["is_reserved"])
         message = "reserved" if table.is_reserved else "available"
-        messages.success(request, f"Table {table.number} is now {message}.")
+        messages.success(request, f"{table.display_name} is now {message}.")
         return redirect("tables")
 
 

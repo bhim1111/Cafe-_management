@@ -43,7 +43,7 @@ Visit `http://127.0.0.1:8000/` and sign in with the superuser created above. Cre
 2. Open **Settings** to set cafe name, logo, address, currency, tax rate, receipt footer and available payment methods.
 3. Create menu categories and products. Product images accept validated image uploads.
    To add many items together, open **Products → Import menu** and drag in a CSV or Excel `.xlsx` file. Include `item` (or `name`) and `price` column headers, plus an optional `category` column. Review the parsed products before confirming the import; matching items already in the category are skipped.
-4. Add tables, ingredients and suppliers. Add product recipes to enable automatic stock deduction.
+4. Add tables with an optional display name (for example, Patio or Window) alongside the required table number; blank names continue to display as `Table <number>`. Add ingredients and suppliers, then add product recipes to enable automatic stock deduction.
 5. Record supplier purchases from Inventory; confirmed purchases add stock immediately.
 
 The starter configuration uses NPR and a zero tax rate until configured. No demo credentials or sample transactions are included.

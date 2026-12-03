@@ -232,6 +232,7 @@ class ProductAddon(TenantOwnedModel):
 
 class CafeTable(TenantOwnedModel):
     number = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=100, blank=True)
     seats = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(1)])
     is_active = models.BooleanField(default=True)
     is_reserved = models.BooleanField(default=False)
@@ -243,7 +244,11 @@ class CafeTable(TenantOwnedModel):
         ]
 
     def __str__(self):
-        return f"Table {self.number}"
+        return self.display_name
+
+    @property
+    def display_name(self):
+        return self.name.strip() or f"Table {self.number}"
 
     @property
     def active_order(self):

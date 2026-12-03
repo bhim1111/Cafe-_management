@@ -576,10 +576,16 @@ class POSWorkflowTests(TestCase):
 
     def test_pos_requires_authentication_and_renders_for_staff(self):
         self.assertEqual(self.client.get(reverse("pos")).status_code, 302)
+        CafeTable.objects.create(number=6, name="Garden", seats=4)
         self.client.force_login(self.staff)
         response = self.client.get(reverse("pos"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Flat white")
+        self.assertContains(response, 'type="search"')
+        self.assertContains(response, 'aria-label="Search menu by item or category"')
+        self.assertContains(response, 'data-category-name="Coffee"')
+        self.assertContains(response, 'id="clearProductSearch"')
+        self.assertContains(response, "Garden · #6 · 4 seats")
         self.assertContains(response, 'id="reviewOrderButton"')
         self.assertContains(response, 'id="confirmOrderButton"')
         self.assertContains(response, "Confirm &amp; save order")
@@ -1160,18 +1166,21 @@ class PageSmokeTests(TestCase):
     def test_admin_can_create_edit_and_archive_table(self):
         create = self.client.post(
             reverse("table-add"),
-            {"number": 7, "seats": 4, "is_active": "on"},
+            {"name": "Window", "number": 7, "seats": 4, "is_active": "on"},
         )
         self.assertEqual(create.status_code, 302)
         table = CafeTable.objects.get(number=7)
         self.assertEqual(table.seats, 4)
+        self.assertEqual(table.display_name, "Window")
         update = self.client.post(
             reverse("table-edit", args=[table.pk]),
-            {"number": 8, "seats": 6, "is_active": "on"},
+            {"name": "Patio", "number": 8, "seats": 6, "is_active": "on"},
         )
         self.assertEqual(update.status_code, 302)
         table.refresh_from_db()
         self.assertEqual((table.number, table.seats), (8, 6))
+        self.assertEqual(str(table), "Patio")
+        self.assertContains(self.client.get(reverse("tables")), "Patio")
         archive = self.client.post(reverse("table-archive", args=[table.pk]))
         self.assertEqual(archive.status_code, 302)
         table.refresh_from_db()

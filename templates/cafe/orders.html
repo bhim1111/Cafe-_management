@@ -25,7 +25,7 @@
    {% for order in orders %}
    <a class="queue-card {% if selected_order.pk == order.pk %}selected{% endif %}" href="?status={{ request.GET.status|default:'' }}&amp;order={{ order.pk }}">
     <div class="queue-card-top"><strong>{{ order.number }}</strong><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></div>
-    <div class="queue-meta"><span><i class="fa-solid {% if order.order_type == 'dine_in' %}fa-chair{% elif order.order_type == 'delivery' %}fa-motorcycle{% else %}fa-bag-shopping{% endif %}"></i>{% if order.customer %}{{ order.customer.name }}{% elif order.table %}Table {{ order.table.number }}{% else %}Walk-in{% endif %}</span><small>{{ order.created_at|date:"g:i A" }}</small></div>
+    <div class="queue-meta"><span><i class="fa-solid {% if order.order_type == 'dine_in' %}fa-chair{% elif order.order_type == 'delivery' %}fa-motorcycle{% else %}fa-bag-shopping{% endif %}"></i>{% if order.customer %}{{ order.customer.name }}{% elif order.table %}{{ order.table.display_name }}{% else %}Walk-in{% endif %}</span><small>{{ order.created_at|date:"g:i A" }}</small></div>
     <div class="queue-card-bottom"><span>{% if order.payment.is_settled %}<b class="paid-copy">Paid</b>{% else %}<b class="unpaid-copy">Unpaid</b>{% endif %}</span><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></div>
    </a>
    {% empty %}
