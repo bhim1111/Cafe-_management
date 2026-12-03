@@ -1,10 +1,13 @@
-import re
+import csv
+import io
+import zipfile
+from decimal import Decimal, InvalidOperation
+
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import ValidationError
 from django.db.models import Q
-from decimal import Decimal
 
 from .models import (
     CafeSettings,
@@ -217,63 +220,119 @@ class RestaurantSignupForm(UserCreationForm):
         model = get_user_model()
         fields = ("username", "email")
 
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip()
+        if get_user_model().objects.filter(email__iexact=email).exists():
+            raise ValidationError("An account with this email already exists.")
+        return email
+
 
 class MenuImportForm(forms.Form):
-    menu_text = forms.CharField(
-        label="Menu text",
-        widget=forms.Textarea(
-            attrs={
-                "class": "form-control",
-                "rows": 14,
-                "placeholder": "Category: Drinks\nMilk tea - 120\nLemon soda - 180\n\nCategory: Momo\nChicken momo - 250",
-            }
-        ),
-        help_text=(
-            "Use one item per line in the format Item name - Price. "
-            "Add categories with a line like Category: Drinks. Items before a category "
-            "heading go into the Menu category."
+    menu_file = forms.FileField(
+        label="Menu spreadsheet",
+        widget=forms.ClearableFileInput(
+            attrs={"class": "form-control", "accept": ".csv,.xlsx"}
         ),
     )
 
-    def clean_menu_text(self):
-        text = self.cleaned_data["menu_text"].strip()
-        if len(text) > 10_000:
-            raise ValidationError("Menu text cannot be longer than 10,000 characters.")
+    def clean_menu_file(self):
+        upload = self.cleaned_data["menu_file"]
+        extension = upload.name.rsplit(".", 1)[-1].lower() if "." in upload.name else ""
+        if extension not in {"csv", "xlsx"}:
+            raise ValidationError("Upload a CSV or Excel .xlsx menu file.")
+        if upload.size > 2 * 1024 * 1024:
+            raise ValidationError("Menu files must be no larger than 2 MB.")
+        return upload
+
+    def clean(self):
+        cleaned_data = super().clean()
+        upload = cleaned_data.get("menu_file")
+        if upload is None:
+            return cleaned_data
+
+        extension = upload.name.rsplit(".", 1)[-1].lower()
+        try:
+            rows = self._read_csv(upload) if extension == "csv" else self._read_xlsx(upload)
+        except (UnicodeDecodeError, csv.Error, zipfile.BadZipFile, OSError, ValueError) as exc:
+            raise ValidationError("This file could not be read. Upload a valid UTF-8 CSV or .xlsx file.") from exc
+
+        cleaned_data["items"] = self._parse_rows(rows)
+        return cleaned_data
+
+    @staticmethod
+    def _read_csv(upload):
+        try:
+            text = upload.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise
+        return list(csv.reader(io.StringIO(text, newline="")))
+
+    @staticmethod
+    def _read_xlsx(upload):
+        from openpyxl import load_workbook
+        from openpyxl.utils.exceptions import InvalidFileException
+
+        try:
+            workbook = load_workbook(upload, read_only=True, data_only=True)
+        except InvalidFileException as exc:
+            raise ValueError("Invalid Excel workbook.") from exc
+        try:
+            if not workbook.worksheets:
+                raise ValueError("Excel workbook contains no sheets.")
+            return list(
+                workbook.worksheets[0].iter_rows(
+                    min_row=1,
+                    max_row=102,
+                    max_col=10,
+                    values_only=True,
+                )
+            )
+        finally:
+            workbook.close()
+
+    @staticmethod
+    def _parse_rows(rows):
+        if not rows:
+            raise ValidationError("The spreadsheet is empty.")
+        headers = [str(value or "").strip().casefold() for value in rows[0]]
+        item_headers = {"item", "item name", "name", "product", "product name"}
+        item_column = next((index for index, value in enumerate(headers) if value in item_headers), None)
+        price_column = next((index for index, value in enumerate(headers) if value == "price"), None)
+        category_column = next((index for index, value in enumerate(headers) if value == "category"), None)
+        if item_column is None or price_column is None:
+            raise ValidationError(
+                "The first row must have an Item (or Name) column and a Price column. "
+                "Category is optional."
+            )
 
         items = []
         errors = []
-        category = "Menu"
         seen = set()
-        for line_number, raw_line in enumerate(text.splitlines(), start=1):
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
+        for row_number, row in enumerate(rows[1:], start=2):
+            if not any(str(value or "").strip() for value in row):
                 continue
-            category_match = re.fullmatch(r"Category:\s*(.+)", line, flags=re.IGNORECASE)
-            if category_match:
-                category = category_match.group(1).strip()
-                if not category or len(category) > 80:
-                    errors.append(f"Line {line_number}: category names must be 1–80 characters.")
-                continue
-
-            item_match = re.fullmatch(r"(.+?)\s*(?:-|–|—|,)\s*(\d+(?:\.\d{1,2})?)", line)
-            if not item_match:
-                errors.append(f"Line {line_number}: use Item name - Price or Category: Name.")
-                continue
-
-            name = item_match.group(1).strip()
+            name = str(row[item_column] or "").strip() if item_column < len(row) else ""
+            raw_price = row[price_column] if price_column < len(row) else ""
+            category_value = row[category_column] if category_column is not None and category_column < len(row) else ""
+            category = str(category_value or "Menu").strip()
             if not name or len(name) > 120:
-                errors.append(f"Line {line_number}: item names must be 1–120 characters.")
+                errors.append(f"Row {row_number}: item names must be 1–120 characters.")
                 continue
             if not category or len(category) > 80:
+                errors.append(f"Row {row_number}: category names must be 1–80 characters.")
                 continue
 
-            price = Decimal(item_match.group(2))
+            try:
+                price = Decimal(str(raw_price).strip())
+            except (InvalidOperation, ValueError):
+                errors.append(f"Row {row_number}: enter a valid numeric price.")
+                continue
             if price <= 0 or price >= Decimal("100000000"):
-                errors.append(f"Line {line_number}: price must be greater than 0 and fit a menu price.")
+                errors.append(f"Row {row_number}: price must be greater than 0 and fit a menu price.")
                 continue
             key = (category.casefold(), name.casefold())
             if key in seen:
-                errors.append(f"Line {line_number}: {name} is listed more than once in {category}.")
+                errors.append(f"Row {row_number}: {name} is listed more than once in {category}.")
                 continue
             seen.add(key)
             items.append(
@@ -288,22 +347,10 @@ class MenuImportForm(forms.Form):
                 break
 
         if not items and not errors:
-            errors.append("Add at least one menu item.")
+            errors.append("The spreadsheet does not contain any menu item rows.")
         if errors:
             raise ValidationError(errors)
         return items
-
-    def clean(self):
-        cleaned_data = super().clean()
-        if "menu_text" in cleaned_data:
-            cleaned_data["items"] = cleaned_data["menu_text"]
-        return cleaned_data
-
-    def clean_email(self):
-        email = self.cleaned_data["email"].strip()
-        if get_user_model().objects.filter(email__iexact=email).exists():
-            raise ValidationError("An account with this email already exists.")
-        return email
 
 
 class EmailAddressForm(forms.Form):

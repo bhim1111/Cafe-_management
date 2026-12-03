@@ -448,7 +448,7 @@ class MenuImportView(ManagerRequiredMixin, View):
         if request.POST.get("action") == "confirm":
             return self.confirm_import(request)
 
-        form = MenuImportForm(request.POST)
+        form = MenuImportForm(request.POST, request.FILES)
         if not form.is_valid():
             return render(request, self.template_name, {"form": form}, status=400)
 
@@ -495,7 +495,7 @@ class MenuImportView(ManagerRequiredMixin, View):
                 max_age=self.token_max_age,
             )
         except signing.SignatureExpired:
-            messages.error(request, "This menu review expired. Please paste your menu and review it again.")
+            messages.error(request, "This menu review expired. Please upload the spreadsheet and review it again.")
             return redirect("menu-import")
         except signing.BadSignature:
             messages.error(request, "The menu review could not be verified. Please review your menu again.")

@@ -9,3 +9,4 @@ psycopg2-binary
 cloudinary
 django-cloudinary-storage
 redis>=5,<7
+openpyxl>=3.1,<4

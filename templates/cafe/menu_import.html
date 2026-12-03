@@ -1,28 +1,69 @@
 {% extends "cafe/base.html" %}
 {% block title %}Import menu · {{ cafe_brand.name }}{% endblock %}
 {% block breadcrumb %}Manage <span>/</span> Import menu{% endblock %}
+{% block head %}
+<style>
+  .menu-drop-zone { position: relative; border: 2px dashed #c9b8a4; border-radius: 12px; padding: 2.5rem 1rem; text-align: center; background: #fffdf9; cursor: pointer; }
+  .menu-drop-zone.is-dragging { border-color: #70452b; background: #f8efe7; }
+  .menu-drop-zone input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+</style>
+{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <div><p class="eyebrow">MENU MANAGEMENT</p><h1>Import menu items</h1><p class="muted">Paste your menu and review the items before adding them to Products and the POS.</p></div>
+  <div><p class="eyebrow">MENU MANAGEMENT</p><h1>Import menu items</h1><p class="muted">Drop a menu spreadsheet here, then review the parsed items before adding them to Products and the POS.</p></div>
 </div>
 <div class="panel-card p-4">
-  <form method="post">
+  <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
     {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
-    <label class="form-label fw-semibold" for="{{ form.menu_text.id_for_label }}">{{ form.menu_text.label }}</label>
-    {{ form.menu_text }}
-    {% for error in form.menu_text.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
-    <div class="form-text mb-3">{{ form.menu_text.help_text }}</div>
-    <div class="bg-light rounded p-3 mb-4">
-      <strong>Example</strong>
-      <pre class="mb-0 mt-2">Category: Drinks
-Milk tea - 120
-Lemon soda - 180
-
-Category: Momo
-Chicken momo - 250</pre>
+    <label class="form-label fw-semibold" for="{{ form.menu_file.id_for_label }}">{{ form.menu_file.label }}</label>
+    <label class="menu-drop-zone d-block mb-2" id="menuDropZone" for="{{ form.menu_file.id_for_label }}">
+      {{ form.menu_file }}
+      <i class="fa-solid fa-cloud-arrow-up fs-2 text-coffee"></i>
+      <div class="fw-semibold mt-2" id="menuDropTitle">Drag and drop your CSV or Excel file</div>
+      <div class="muted small mt-1" id="menuDropHint">or click to browse · .csv or .xlsx, up to 2 MB</div>
+    </label>
+    {% for error in form.menu_file.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+    <div class="form-text mb-3">Spreadsheet columns: <strong>item</strong> (or name), <strong>price</strong>, and optional <strong>category</strong>. The first row must contain column headings.</div>
+    <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap mb-4">
+      <span class="small text-muted">Example header: <code>item,price,category</code></span>
+      <span class="small muted">Existing matching items will be skipped.</span>
     </div>
-    <div class="d-flex gap-2"><button class="btn btn-coffee" type="submit"><i class="fa-solid fa-eye me-2"></i>Preview menu</button><a class="btn btn-light" href="{% url 'products' %}">Cancel</a></div>
+    <div class="d-flex gap-2"><button class="btn btn-coffee" type="submit"><i class="fa-solid fa-eye me-2"></i>Upload and preview</button><a class="btn btn-light" href="{% url 'products' %}">Cancel</a></div>
   </form>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const menuFileInput = document.getElementById("{{ form.menu_file.id_for_label }}");
+  const menuDropZone = document.getElementById("menuDropZone");
+  const menuDropTitle = document.getElementById("menuDropTitle");
+  const menuDropHint = document.getElementById("menuDropHint");
+  const showMenuFile = () => {
+    if (menuFileInput.files.length) {
+      menuDropTitle.textContent = menuFileInput.files[0].name;
+      menuDropHint.textContent = "Ready to upload";
+    }
+  };
+  menuFileInput.addEventListener("change", showMenuFile);
+  ["dragenter", "dragover"].forEach((eventName) => {
+    menuDropZone.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      menuDropZone.classList.add("is-dragging");
+    });
+  });
+  ["dragleave", "drop"].forEach((eventName) => {
+    menuDropZone.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      menuDropZone.classList.remove("is-dragging");
+    });
+  });
+  menuDropZone.addEventListener("drop", (event) => {
+    if (!event.dataTransfer.files.length) return;
+    const transfer = new DataTransfer();
+    transfer.items.add(event.dataTransfer.files[0]);
+    menuFileInput.files = transfer.files;
+    showMenuFile();
+  });
+</script>
 {% endblock %}

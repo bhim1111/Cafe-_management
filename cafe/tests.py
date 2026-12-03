@@ -17,6 +17,7 @@ from django.core.mail import EmailMessage
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from openpyxl import Workbook
 from PIL import Image
 
 from .models import (
@@ -718,13 +719,15 @@ class PageSmokeTests(TestCase):
         response = self.client.post(
             reverse("menu-import"),
             {
-                "menu_text": (
-                    "Category: Drinks\n"
-                    "Milk tea - 120\n"
-                    "Lemon soda – 180.50\n"
-                    "\n"
-                    "Category: Momo\n"
-                    "Chicken momo - 250\n"
+                "menu_file": SimpleUploadedFile(
+                    "menu.csv",
+                    (
+                        "item,price,category\n"
+                        "Milk tea,120,Drinks\n"
+                        "Lemon soda,180.50,Drinks\n"
+                        "Chicken momo,250,Momo\n"
+                    ).encode("utf-8"),
+                    content_type="text/csv",
                 )
             },
         )
@@ -744,13 +747,44 @@ class PageSmokeTests(TestCase):
         self.assertEqual(Category.objects.count(), 2)
         self.assertEqual(Product.objects.get(name="Lemon soda").price, Decimal("180.50"))
 
+    def test_menu_import_accepts_excel_workbooks(self):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(["Name", "Price", "Category"])
+        sheet.append(["Veg momo", 220, "Momo"])
+        sheet.append(["Black tea", 70, "Drinks"])
+        buffer = BytesIO()
+        workbook.save(buffer)
+
+        response = self.client.post(
+            reverse("menu-import"),
+            {
+                "menu_file": SimpleUploadedFile(
+                    "menu.xlsx",
+                    buffer.getvalue(),
+                    content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Veg momo")
+        self.assertContains(response, "Black tea")
+        self.assertEqual(Product.objects.count(), 0)
+
     def test_menu_import_skips_existing_products_and_rejects_bad_lines(self):
         category = Category.objects.create(name="Drinks")
         Product.objects.create(category=category, name="Milk tea", price=Decimal("100.00"))
 
         preview = self.client.post(
             reverse("menu-import"),
-            {"menu_text": "Category: Drinks\nMilk tea - 120\nLemon soda - 180"},
+            {
+                "menu_file": SimpleUploadedFile(
+                    "menu.csv",
+                    b"item,price,category\nMilk tea,120,Drinks\nLemon soda,180,Drinks\n",
+                    content_type="text/csv",
+                )
+            },
         )
         self.assertEqual(preview.status_code, 200)
         self.assertContains(preview, "Already exists")
@@ -763,10 +797,16 @@ class PageSmokeTests(TestCase):
 
         invalid = self.client.post(
             reverse("menu-import"),
-            {"menu_text": "Category: Drinks\nMissing price"},
+            {
+                "menu_file": SimpleUploadedFile(
+                    "bad-menu.csv",
+                    b"item,price,category\nMissing price,,Drinks\n",
+                    content_type="text/csv",
+                )
+            },
         )
         self.assertEqual(invalid.status_code, 400)
-        self.assertContains(invalid, "use Item name - Price", status_code=400)
+        self.assertContains(invalid, "valid numeric price", status_code=400)
         self.assertEqual(Product.objects.count(), 2)
 
     def test_cashier_cannot_import_menu(self):
