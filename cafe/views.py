@@ -32,6 +32,7 @@ from .forms import (
     EmailAddressForm,
     ExpenseForm,
     IngredientForm,
+    MenuImportForm,
     OrderDetailsEditForm,
     ProductForm,
     RecipeForm,
@@ -73,7 +74,7 @@ from .services import (
     money,
     record_daily_cash_closing,
 )
-from .tenant_context import restaurant_context
+from .tenant_context import get_current_restaurant_id, restaurant_context
 
 
 EMAIL_VERIFICATION_SALT = "cafe.restaurant-email-verification"
@@ -433,6 +434,109 @@ class ProductListView(LoginRequiredMixin, ListView):
         queryset = Product.objects.select_related("category")
         query = self.request.GET.get("q", "").strip()
         return queryset.filter(name__icontains=query) if query else queryset
+
+
+class MenuImportView(ManagerRequiredMixin, View):
+    template_name = "cafe/menu_import.html"
+    review_template_name = "cafe/menu_import_review.html"
+    token_max_age = 30 * 60
+
+    def get(self, request):
+        return render(request, self.template_name, {"form": MenuImportForm()})
+
+    def post(self, request):
+        if request.POST.get("action") == "confirm":
+            return self.confirm_import(request)
+
+        form = MenuImportForm(request.POST)
+        if not form.is_valid():
+            return render(request, self.template_name, {"form": form}, status=400)
+
+        items = form.cleaned_data["items"]
+        category_names = {item["category"].casefold(): item["category"] for item in items}
+        categories = {
+            category.name.casefold(): category
+            for category in Category.objects.filter(
+                name__in=list(category_names.values()),
+            )
+        }
+        for key, name in category_names.items():
+            if key not in categories:
+                categories[key] = Category.objects.filter(name__iexact=name).first()
+
+        review_items = []
+        for item in items:
+            category = categories.get(item["category"].casefold())
+            exists = bool(
+                category
+                and Product.objects.filter(category=category, name__iexact=item["name"]).exists()
+            )
+            review_items.append({**item, "already_exists": exists})
+
+        token = signing.dumps(
+            {
+                "restaurant_id": get_current_restaurant_id(),
+                "user_id": request.user.pk,
+                "items": items,
+            },
+            salt="cafe.menu-import",
+        )
+        return render(
+            request,
+            self.review_template_name,
+            {"items": review_items, "token": token},
+        )
+
+    def confirm_import(self, request):
+        try:
+            payload = signing.loads(
+                request.POST.get("token", ""),
+                salt="cafe.menu-import",
+                max_age=self.token_max_age,
+            )
+        except signing.SignatureExpired:
+            messages.error(request, "This menu review expired. Please paste your menu and review it again.")
+            return redirect("menu-import")
+        except signing.BadSignature:
+            messages.error(request, "The menu review could not be verified. Please review your menu again.")
+            return redirect("menu-import")
+
+        restaurant_id = get_current_restaurant_id()
+        if (
+            payload.get("restaurant_id") != restaurant_id
+            or payload.get("user_id") != request.user.pk
+            or not isinstance(payload.get("items"), list)
+        ):
+            raise PermissionDenied
+
+        created_count = 0
+        skipped_count = 0
+        with transaction.atomic():
+            categories = {}
+            for item in payload["items"]:
+                category_name = item["category"]
+                key = category_name.casefold()
+                if key not in categories:
+                    categories[key] = Category.objects.filter(name__iexact=category_name).first()
+                    if categories[key] is None:
+                        categories[key] = Category.objects.create(name=category_name)
+                category = categories[key]
+                if Product.objects.filter(category=category, name__iexact=item["name"]).exists():
+                    skipped_count += 1
+                    continue
+                Product.objects.create(
+                    category=category,
+                    name=item["name"],
+                    price=Decimal(item["price"]),
+                )
+                created_count += 1
+
+        messages.success(
+            request,
+            f"Added {created_count} menu item{'s' if created_count != 1 else ''}."
+            + (f" Skipped {skipped_count} existing item{'s' if skipped_count != 1 else ''}." if skipped_count else ""),
+        )
+        return redirect("products")
 
 
 class ProductCreateView(ManagerRequiredMixin, CreateView):

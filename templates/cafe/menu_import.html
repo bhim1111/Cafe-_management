@@ -1,0 +1,28 @@
+{% extends "cafe/base.html" %}
+{% block title %}Import menu · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Manage <span>/</span> Import menu{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">MENU MANAGEMENT</p><h1>Import menu items</h1><p class="muted">Paste your menu and review the items before adding them to Products and the POS.</p></div>
+</div>
+<div class="panel-card p-4">
+  <form method="post">
+    {% csrf_token %}
+    {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+    <label class="form-label fw-semibold" for="{{ form.menu_text.id_for_label }}">{{ form.menu_text.label }}</label>
+    {{ form.menu_text }}
+    {% for error in form.menu_text.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+    <div class="form-text mb-3">{{ form.menu_text.help_text }}</div>
+    <div class="bg-light rounded p-3 mb-4">
+      <strong>Example</strong>
+      <pre class="mb-0 mt-2">Category: Drinks
+Milk tea - 120
+Lemon soda - 180
+
+Category: Momo
+Chicken momo - 250</pre>
+    </div>
+    <div class="d-flex gap-2"><button class="btn btn-coffee" type="submit"><i class="fa-solid fa-eye me-2"></i>Preview menu</button><a class="btn btn-light" href="{% url 'products' %}">Cancel</a></div>
+  </form>
+</div>
+{% endblock %}

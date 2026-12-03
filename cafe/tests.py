@@ -714,6 +714,70 @@ class PageSmokeTests(TestCase):
                 response = self.client.get(reverse(route))
                 self.assertEqual(response.status_code, 200)
 
+    def test_menu_import_requires_review_then_adds_products_and_categories(self):
+        response = self.client.post(
+            reverse("menu-import"),
+            {
+                "menu_text": (
+                    "Category: Drinks\n"
+                    "Milk tea - 120\n"
+                    "Lemon soda – 180.50\n"
+                    "\n"
+                    "Category: Momo\n"
+                    "Chicken momo - 250\n"
+                )
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Check your menu")
+        self.assertContains(response, "Lemon soda")
+        self.assertEqual(Product.objects.count(), 0)
+        self.assertEqual(Category.objects.count(), 0)
+
+        response = self.client.post(
+            reverse("menu-import"),
+            {"action": "confirm", "token": response.context["token"]},
+        )
+        self.assertRedirects(response, reverse("products"))
+        self.assertEqual(Product.objects.count(), 3)
+        self.assertEqual(Category.objects.count(), 2)
+        self.assertEqual(Product.objects.get(name="Lemon soda").price, Decimal("180.50"))
+
+    def test_menu_import_skips_existing_products_and_rejects_bad_lines(self):
+        category = Category.objects.create(name="Drinks")
+        Product.objects.create(category=category, name="Milk tea", price=Decimal("100.00"))
+
+        preview = self.client.post(
+            reverse("menu-import"),
+            {"menu_text": "Category: Drinks\nMilk tea - 120\nLemon soda - 180"},
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertContains(preview, "Already exists")
+        self.client.post(
+            reverse("menu-import"),
+            {"action": "confirm", "token": preview.context["token"]},
+        )
+        self.assertEqual(Product.objects.count(), 2)
+        self.assertEqual(Product.objects.get(name="Milk tea").price, Decimal("100.00"))
+
+        invalid = self.client.post(
+            reverse("menu-import"),
+            {"menu_text": "Category: Drinks\nMissing price"},
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertContains(invalid, "use Item name - Price", status_code=400)
+        self.assertEqual(Product.objects.count(), 2)
+
+    def test_cashier_cannot_import_menu(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="menu-cashier",
+                password="long-safe-password",
+            )
+        )
+        self.assertEqual(self.client.get(reverse("menu-import")).status_code, 403)
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_restaurant_signup_verifies_email_before_starting_isolated_workspace(self):
         cache.clear()

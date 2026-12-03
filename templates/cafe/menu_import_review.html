@@ -1,0 +1,32 @@
+{% extends "cafe/base.html" %}
+{% block title %}Review menu import · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Manage <span>/</span> <a href="{% url 'menu-import' %}">Import menu</a> <span>/</span> Review{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">REVIEW BEFORE SAVING</p><h1>Check your menu</h1><p class="muted">Only the items marked ready will be added. Existing matches are skipped.</p></div>
+</div>
+<div class="panel-card p-4">
+  <div class="table-responsive">
+    <table class="table data-table align-middle">
+      <thead><tr><th>Item</th><th>Category</th><th>Price</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for item in items %}
+        <tr>
+          <td><strong>{{ item.name }}</strong></td>
+          <td>{{ item.category }}</td>
+          <td>{{ cafe_brand.currency }} {{ item.price }}</td>
+          <td>{% if item.already_exists %}<span class="status status-cancelled">Already exists · will skip</span>{% else %}<span class="status status-ready">Ready to add</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" class="d-flex gap-2">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="confirm">
+    <input type="hidden" name="token" value="{{ token }}">
+    <button class="btn btn-coffee" type="submit">Add reviewed items</button>
+    <a class="btn btn-light" href="{% url 'menu-import' %}">Edit menu</a>
+  </form>
+</div>
+{% endblock %}

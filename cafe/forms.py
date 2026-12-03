@@ -1,3 +1,4 @@
+import re
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
@@ -215,6 +216,88 @@ class RestaurantSignupForm(UserCreationForm):
     class Meta(UserCreationForm.Meta):
         model = get_user_model()
         fields = ("username", "email")
+
+
+class MenuImportForm(forms.Form):
+    menu_text = forms.CharField(
+        label="Menu text",
+        widget=forms.Textarea(
+            attrs={
+                "class": "form-control",
+                "rows": 14,
+                "placeholder": "Category: Drinks\nMilk tea - 120\nLemon soda - 180\n\nCategory: Momo\nChicken momo - 250",
+            }
+        ),
+        help_text=(
+            "Use one item per line in the format Item name - Price. "
+            "Add categories with a line like Category: Drinks. Items before a category "
+            "heading go into the Menu category."
+        ),
+    )
+
+    def clean_menu_text(self):
+        text = self.cleaned_data["menu_text"].strip()
+        if len(text) > 10_000:
+            raise ValidationError("Menu text cannot be longer than 10,000 characters.")
+
+        items = []
+        errors = []
+        category = "Menu"
+        seen = set()
+        for line_number, raw_line in enumerate(text.splitlines(), start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            category_match = re.fullmatch(r"Category:\s*(.+)", line, flags=re.IGNORECASE)
+            if category_match:
+                category = category_match.group(1).strip()
+                if not category or len(category) > 80:
+                    errors.append(f"Line {line_number}: category names must be 1–80 characters.")
+                continue
+
+            item_match = re.fullmatch(r"(.+?)\s*(?:-|–|—|,)\s*(\d+(?:\.\d{1,2})?)", line)
+            if not item_match:
+                errors.append(f"Line {line_number}: use Item name - Price or Category: Name.")
+                continue
+
+            name = item_match.group(1).strip()
+            if not name or len(name) > 120:
+                errors.append(f"Line {line_number}: item names must be 1–120 characters.")
+                continue
+            if not category or len(category) > 80:
+                continue
+
+            price = Decimal(item_match.group(2))
+            if price <= 0 or price >= Decimal("100000000"):
+                errors.append(f"Line {line_number}: price must be greater than 0 and fit a menu price.")
+                continue
+            key = (category.casefold(), name.casefold())
+            if key in seen:
+                errors.append(f"Line {line_number}: {name} is listed more than once in {category}.")
+                continue
+            seen.add(key)
+            items.append(
+                {
+                    "category": category,
+                    "name": name,
+                    "price": format(price, ".2f"),
+                }
+            )
+            if len(items) > 100:
+                errors.append("A single import can contain at most 100 menu items.")
+                break
+
+        if not items and not errors:
+            errors.append("Add at least one menu item.")
+        if errors:
+            raise ValidationError(errors)
+        return items
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if "menu_text" in cleaned_data:
+            cleaned_data["items"] = cleaned_data["menu_text"]
+        return cleaned_data
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip()

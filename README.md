@@ -12,6 +12,7 @@ A Django-based multi-restaurant point of sale and operations dashboard. Restaura
 - Dedicated credit account management with balance summaries, repayments and signed balance adjustments.
 - Later partial payments can collect cash/card/digital and add the remainder to the selected customer's due without applying the configured credit limit; full credit sales remain limit-checked.
 - Product add-ons with historical receipt names/prices, plus an admin-only staff role and account-status management page.
+- Bulk menu text import with category headings and prices, a preview/review step, and duplicate-item skipping.
 - POS cart with product/category search, dine-in/takeaway/delivery, discounts, tax, customer selection and an order review before saving; saved orders reach the kitchen immediately and can be paid later from order details.
 - Atomic order creation with historical item prices and recipe-based inventory deduction, plus one-time later payment recording, cash change and customer-credit settlement.
 - Order history with unpaid payment and pending-order edit actions; available/reserved/occupied table management, table-originated dine-in orders and transfer; live kitchen queue and 80mm print stylesheet for receipts.
@@ -41,6 +42,7 @@ Visit `http://127.0.0.1:8000/` and sign in with the superuser created above. Cre
 1. Create a restaurant workspace from the sign-in page, or sign in to an existing staff account. The workspace creator is its administrator.
 2. Open **Settings** to set cafe name, logo, address, currency, tax rate, receipt footer and available payment methods.
 3. Create menu categories and products. Product images accept validated image uploads.
+   To add many items together, open **Products → Import menu**, paste one item per line as `Item name - Price`, and optionally group items under `Category: Name` headings. Review the parsed products before confirming the import; matching items already in the category are skipped.
 4. Add tables, ingredients and suppliers. Add product recipes to enable automatic stock deduction.
 5. Record supplier purchases from Inventory; confirmed purchases add stock immediately.
 
