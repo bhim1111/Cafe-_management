@@ -721,6 +721,12 @@ class PageSmokeTests(TestCase):
                 response = self.client.get(reverse(route))
                 self.assertEqual(response.status_code, 200)
 
+    def test_shared_layout_has_responsive_mobile_navigation(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, '<meta name="viewport" content="width=device-width, initial-scale=1">')
+        self.assertContains(response, 'id="sidebarBackdrop"')
+        self.assertContains(response, 'aria-controls="sidebar" aria-expanded="false"')
+
     def test_menu_import_requires_review_then_adds_products_and_categories(self):
         response = self.client.post(
             reverse("menu-import"),

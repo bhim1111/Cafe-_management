@@ -11,3 +11,13 @@
 .table-card .btn {
   font-size: 10px;
 }
+
+@media (max-width: 576px) {
+  .table-card .btn {
+    font-size: 12px;
+  }
+
+  .transfer-form .form-select {
+    font-size: 13px;
+  }
+}
