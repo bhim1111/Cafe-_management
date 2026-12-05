@@ -20,7 +20,9 @@
   const tableSelect = document.getElementById("tableSelect");
   const messageNode = document.getElementById("checkoutMessage");
   const mobileCartCount = document.getElementById("mobileCartCount");
+  const mobileCartCountLabel = document.getElementById("mobileCartCountLabel");
   const mobileCartTotal = document.getElementById("mobileCartTotal");
+  const cartCountLabel = document.getElementById("cartCountLabel");
   const mobileCartBar = document.getElementById("posMobileCartBar");
   const cartPanel = document.getElementById("cartPanel");
   let submittingOrder = false;
@@ -36,13 +38,16 @@
     const entries = [...cart.values()];
     const totalQuantity = entries.reduce((sum, item) => sum + item.quantity, 0);
     document.getElementById("cartCount").textContent = totalQuantity;
+    cartCountLabel.textContent = totalQuantity === 1 ? "item" : "items";
     mobileCartCount.textContent = totalQuantity;
+    mobileCartCountLabel.textContent = totalQuantity === 1 ? "item" : "items";
     if (!entries.length) {
       cartNode.innerHTML = '<div class="cart-empty"><i class="fa-solid fa-basket-shopping"></i><strong>Your basket is empty</strong><span>Choose an item from the menu to begin.</span></div>';
     } else {
       cartNode.innerHTML = entries.map((item) => `<div class="cart-row" data-id="${item.id}"><div><div class="cart-product-name">${escapeHtml(item.name)}</div>${item.addons.length ? `<div class="cart-addons">${item.addons.map((addon) => escapeHtml(addon.name)).join(" · ")}</div>` : ""}<div class="cart-product-price">${money(item.price)} each</div><div class="quantity-control mt-2"><button type="button" data-action="minus" aria-label="Decrease quantity">−</button><span>${item.quantity}</span><button type="button" data-action="plus" aria-label="Increase quantity">+</button></div></div><strong class="cart-row-total">${money(item.price * item.quantity)}</strong></div>`).join("");
     }
     const amounts = totals();
+    document.getElementById("cartCount").setAttribute("aria-label", `${totalQuantity} ${totalQuantity === 1 ? "item" : "items"}`);
     document.getElementById("subtotalText").textContent = money(amounts.subtotal);
     document.getElementById("taxText").textContent = money(amounts.tax);
     document.getElementById("totalText").textContent = money(amounts.total);
@@ -98,14 +103,8 @@
 
   document.querySelectorAll(".product-tile").forEach((tile) => {
     tile.addEventListener("click", (event) => {
-      if (event.target.closest(".addon-choice")) return;
+      if (event.target.closest(".addon-options")) return;
       addTileToCart(tile);
-    });
-    tile.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        addTileToCart(tile);
-      }
     });
   });
   document.querySelectorAll(".category-pill").forEach((button) => button.addEventListener("click", () => {

@@ -641,6 +641,11 @@ class OrderListView(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        filter_query = self.request.GET.copy()
+        filter_query.pop("order", None)
+        filter_query.pop("page", None)
+        context["filter_query"] = filter_query.urlencode()
+        context["search_term"] = self.request.GET.get("q", "").strip()[:120]
         context["status_choices"] = Order.Status.choices
         role = getattr(getattr(self.request.user, "staffprofile", None), "role", None)
         context["can_record_payment"] = self.request.user.is_superuser or role in {
@@ -683,6 +688,17 @@ class OrderListView(LoginRequiredMixin, ListView):
             queryset = queryset.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED)
         elif payment_status == "paid":
             queryset = queryset.filter(payment__is_settled=True)
+        search_term = self.request.GET.get("q", "").strip()[:120]
+        if search_term:
+            search_filter = (
+                Q(number__icontains=search_term)
+                | Q(customer__name__icontains=search_term)
+                | Q(customer__phone__icontains=search_term)
+                | Q(table__name__icontains=search_term)
+            )
+            if search_term.isdecimal():
+                search_filter |= Q(table__number=int(search_term))
+            queryset = queryset.filter(search_filter)
         return queryset
 
 

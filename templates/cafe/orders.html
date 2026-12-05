@@ -15,26 +15,33 @@
 <div class="billing-board">
  <section class="order-queue panel-card">
   <div class="panel-header"><div><h2>Order queue</h2><p>{{ page_obj.paginator.count }} orders</p></div></div>
+  <form method="get" class="order-search" role="search">
+   {% if request.GET.status %}<input type="hidden" name="status" value="{{ request.GET.status }}">{% endif %}
+   {% if request.GET.payment %}<input type="hidden" name="payment" value="{{ request.GET.payment }}">{% endif %}
+   <label class="order-search-input"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="{{ search_term }}" maxlength="120" placeholder="Order number, customer, or table" aria-label="Search orders by number, customer, phone, or table"></label>
+   <button class="btn btn-coffee" type="submit" aria-label="Search orders"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+   {% if search_term %}<a class="order-search-clear" href="?{% if request.GET.status %}status={{ request.GET.status|urlencode }}&amp;{% endif %}{% if request.GET.payment %}payment={{ request.GET.payment|urlencode }}{% endif %}" aria-label="Clear order search" title="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>{% endif %}
+  </form>
   <div class="filter-tabs">
-   <a href="{% url 'orders' %}" class="{% if not request.GET.status and not request.GET.payment %}selected{% endif %}">All orders</a>
-   <a href="?payment=unpaid" class="{% if request.GET.payment == 'unpaid' %}selected{% endif %}">Needs payment</a>
-   <a href="?payment=paid" class="{% if request.GET.payment == 'paid' %}selected{% endif %}">Paid</a>
+   <a href="?{% if request.GET.q %}q={{ request.GET.q|urlencode }}{% endif %}" class="{% if not request.GET.status and not request.GET.payment %}selected{% endif %}">All orders</a>
+   <a href="?payment=unpaid{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.payment == 'unpaid' %}selected{% endif %}">Needs payment</a>
+   <a href="?payment=paid{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.payment == 'paid' %}selected{% endif %}">Paid</a>
    {% for value,label in status_choices %}
-   <a href="?status={{ value }}{% if request.GET.payment %}&amp;payment={{ request.GET.payment }}{% endif %}" class="{% if request.GET.status == value %}selected{% endif %}">{{ label }}</a>
+   <a href="?status={{ value }}{% if request.GET.payment %}&amp;payment={{ request.GET.payment|urlencode }}{% endif %}{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.status == value %}selected{% endif %}">{{ label }}</a>
    {% endfor %}
   </div>
   <div class="queue-list">
    {% for order in orders %}
-   <a class="queue-card {% if selected_order.pk == order.pk %}selected{% endif %}" href="?status={{ request.GET.status|default:'' }}&amp;order={{ order.pk }}">
+   <a class="queue-card {% if selected_order.pk == order.pk %}selected{% endif %}" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}order={{ order.pk }}">
     <div class="queue-card-top"><strong>{{ order.number }}</strong><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></div>
     <div class="queue-meta"><span><i class="fa-solid {% if order.order_type == 'dine_in' %}fa-chair{% elif order.order_type == 'delivery' %}fa-motorcycle{% else %}fa-bag-shopping{% endif %}"></i>{% if order.customer %}{{ order.customer.name }}{% elif order.table %}{{ order.table.display_name }}{% else %}Walk-in{% endif %}</span><small>{{ order.created_at|date:"g:i A" }}</small></div>
     <div class="queue-card-bottom"><span>{% if order.payment.is_settled %}<b class="paid-copy">Paid</b>{% else %}<b class="unpaid-copy">Unpaid</b>{% endif %}</span><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></div>
    </a>
    {% empty %}
-   <div class="empty-state">No orders match this filter.</div>
+   <div class="empty-state">No orders match this search or filter.</div>
    {% endfor %}
   </div>
-  {% if is_paginated %}<div class="pagination-wrap">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status }}{% endif %}{% if request.GET.payment %}&amp;payment={{ request.GET.payment }}{% endif %}">←</a>{% endif %}<span>{{ page_obj.number }}/{{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status }}{% endif %}{% if request.GET.payment %}&amp;payment={{ request.GET.payment }}{% endif %}">→</a>{% endif %}</div>{% endif %}
+  {% if is_paginated %}<div class="pagination-wrap">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status|urlencode }}{% endif %}{% if request.GET.payment %}&amp;payment={{ request.GET.payment|urlencode }}{% endif %}{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}">←</a>{% endif %}<span>{{ page_obj.number }}/{{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status|urlencode }}{% endif %}{% if request.GET.payment %}&amp;payment={{ request.GET.payment|urlencode }}{% endif %}{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}">→</a>{% endif %}</div>{% endif %}
  </section>
 
  <section class="billing-workspace panel-card">

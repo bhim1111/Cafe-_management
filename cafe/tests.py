@@ -174,14 +174,26 @@ class POSWorkflowTests(TestCase):
 
         unpaid_response = self.client.get(reverse("orders"), {"payment": "unpaid"})
         paid_response = self.client.get(reverse("orders"), {"payment": "paid"})
+        searched_response = self.client.get(
+            reverse("orders"),
+            {"payment": "unpaid", "q": unpaid_order.number},
+        )
 
         self.assertContains(unpaid_response, unpaid_order.number)
         self.assertNotContains(unpaid_response, paid_order.number)
         self.assertEqual(unpaid_response.context["selected_order"].pk, unpaid_order.pk)
+        self.assertContains(unpaid_response, f"?payment=unpaid&amp;order={unpaid_order.pk}")
         self.assertContains(paid_response, paid_order.number)
         self.assertNotContains(paid_response, unpaid_order.number)
         self.assertEqual(paid_response.context["selected_order"].pk, paid_order.pk)
         self.assertEqual(unpaid_response.context["unpaid_total"], unpaid_order.total)
+        self.assertEqual(searched_response.context["page_obj"].paginator.count, 1)
+        self.assertEqual(searched_response.context["selected_order"].pk, unpaid_order.pk)
+        self.assertContains(searched_response, 'aria-label="Search orders by number, customer, phone, or table"')
+        self.assertContains(
+            searched_response,
+            f"?payment=unpaid&amp;q={unpaid_order.number}&amp;order={unpaid_order.pk}",
+        )
 
     def test_checkout_snapshots_price_deducts_recipe_and_records_change(self):
         order = self.checkout()
@@ -687,6 +699,7 @@ class POSWorkflowTests(TestCase):
         self.assertContains(response, "Garden · #6 · 4 seats")
         self.assertContains(response, 'id="confirmOrderButton"')
         self.assertContains(response, "Send order to kitchen")
+        self.assertContains(response, 'aria-label="Add Flat white"')
         self.assertContains(response, 'id="posMobileCartBar"')
         self.assertNotContains(response, 'id="reviewOrderButton"')
         self.assertContains(response, reverse("order-create"))
