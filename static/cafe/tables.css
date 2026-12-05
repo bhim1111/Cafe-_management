@@ -12,6 +12,48 @@
   font-size: 10px;
 }
 
+.table-qr-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid #f0f2ef;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.table-qr-tools img {
+  width: 68px;
+  height: 68px;
+  padding: 4px;
+  border: 1px solid #e8ece8;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.table-qr-tools div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+
+.table-qr-tools strong {
+  font-size: 10px;
+}
+
+.table-qr-tools small {
+  color: #8b958e;
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+.table-qr-tools a {
+  color: #d85c22;
+  font-size: 9px;
+  font-weight: 600;
+}
+
 @media (max-width: 576px) {
   .table-card .btn {
     font-size: 12px;

@@ -3,13 +3,14 @@
 {% block title %}Tables · {{ cafe_brand.name }}{% endblock %}
 {% block head %}<link href="{% static 'cafe/tables.css' %}?v=2" rel="stylesheet">{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">FLOOR MANAGEMENT</p><h1>Tables</h1><p class="muted">Manage availability, reservations and dine-in orders.</p></div>{% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' %}<a class="btn btn-coffee" href="{% url 'table-add' %}"><i class="fa-solid fa-plus me-2"></i>Add table</a>{% endif %}</div>
+<div class="page-heading"><div><p class="eyebrow">FLOOR MANAGEMENT</p><h1>Tables</h1><p class="muted">Manage your floor and let guests order directly from their phones.</p></div>{% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' %}<a class="btn btn-coffee" href="{% url 'table-add' %}"><i class="fa-solid fa-plus me-2"></i>Add table</a>{% endif %}</div>
 <div class="row g-3">
 {% for table in tables %}
  {% with active=table.active_order %}
  <div class="col-sm-6 col-xl-3"><div class="table-card {% if active %}occupied{% elif table.is_reserved %}reserved{% endif %}">
   <div class="table-card-head"><span class="table-icon"><i class="fa-solid fa-chair"></i></span><span class="status {% if active %}status-preparing{% elif table.is_reserved %}status-pending{% else %}status-ready{% endif %}">{% if active %}Occupied{% elif table.is_reserved %}Reserved{% else %}Available{% endif %}</span></div>
   <h2>{{ table.display_name }}</h2><p>{{ table.seats }} seats · #{{ table.number }}</p>
+  <div class="table-qr-tools"><img src="{% url 'table-qr' table.qr_token %}" alt="QR code for {{ table.display_name }} menu" loading="lazy"><div><strong>Scan to order</strong><small>Guests can browse and order from this table.</small><a href="{% url 'qr-menu' table.qr_token %}" target="_blank" rel="noopener">Preview menu</a><a href="{% url 'table-qr' table.qr_token %}" target="_blank" rel="noopener">Open QR to print</a></div></div>
   {% if staff_role == 'admin' or staff_role == 'manager' %}<a class="table-edit-link" href="{% url 'table-edit' table.pk %}">Edit table</a>{% if not active and not table.is_reserved %}<form method="post" action="{% url 'table-archive' table.pk %}" class="d-inline ms-2" onsubmit="return confirm('Archive {{ table.display_name|escapejs }}?');">{% csrf_token %}<button class="table-edit-link border-0 bg-transparent p-0">Archive</button></form>{% endif %}{% endif %}
   {% if active %}
    <div class="table-order"><span>Active order</span><a href="{% url 'order-detail' active.pk %}">{{ active.number }} · {{ cafe_brand.currency }} {{ active.total|floatformat:2 }}</a><small>{{ active.get_status_display }} · {{ active.created_at|date:"g:i A" }}</small></div>

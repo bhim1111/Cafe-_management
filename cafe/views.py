@@ -4,6 +4,7 @@ import logging
 import smtplib
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, login
@@ -15,7 +16,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Case, Count, F, IntegerField, Prefetch, Q, Sum, When
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.text import slugify
@@ -23,6 +24,9 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
+
+import qrcode
+from qrcode.image.svg import SvgPathImage
 
 from .forms import (
     CafeSettingsForm,
@@ -769,6 +773,116 @@ class TableListView(LoginRequiredMixin, ListView):
         return CafeTable.objects.filter(is_active=True).prefetch_related(
             Prefetch("orders", queryset=active_orders, to_attr="active_orders")
         )
+
+
+class TableQRCodeView(LoginRequiredMixin, View):
+    def get(self, request, token):
+        table = get_object_or_404(CafeTable.objects.filter(is_active=True), qr_token=token)
+        menu_url = request.build_absolute_uri(reverse("qr-menu", kwargs={"token": table.qr_token}))
+        code = qrcode.QRCode(version=None, box_size=8, border=2)
+        code.add_data(menu_url)
+        code.make(fit=True)
+        image = code.make_image(image_factory=SvgPathImage)
+        output = BytesIO()
+        image.save(output)
+        response = HttpResponse(output.getvalue(), content_type="image/svg+xml")
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+
+class QRGuestOrderView(View):
+    template_name = "cafe/qr_guest_order.html"
+
+    @staticmethod
+    def get_table(token):
+        table = CafeTable.all_objects.select_related("restaurant").filter(
+            qr_token=token,
+            is_active=True,
+            restaurant__is_active=True,
+        ).first()
+        if not table:
+            raise Http404("This table's menu is unavailable.")
+        return table
+
+    def render_menu(self, request, table, *, error="", initial_cart=None, initial_notes=""):
+        with restaurant_context(table.restaurant_id):
+            addon_options = Prefetch(
+                "addons",
+                queryset=ProductAddon.objects.filter(is_available=True),
+            )
+            products = Product.objects.filter(is_available=True).prefetch_related(addon_options)
+            categories = (
+                Category.objects.filter(is_active=True, products__is_available=True)
+                .distinct()
+                .prefetch_related(Prefetch("products", queryset=products, to_attr="menu_products"))
+            )
+            return render(
+                request,
+                self.template_name,
+                {
+                    "table": table,
+                    "cafe_settings": CafeSettings.current(),
+                    "categories": categories,
+                    "error_message": error,
+                    "initial_cart": initial_cart or [],
+                    "initial_notes": initial_notes,
+                },
+            )
+
+    def get(self, request, token):
+        return self.render_menu(request, self.get_table(token))
+
+    def post(self, request, token):
+        table = self.get_table(token)
+        if _rate_limited(request, "qr-order", 30):
+            return HttpResponse("Too many orders from this connection. Please ask a staff member for help.", status=429)
+
+        notes = request.POST.get("notes", "").strip()
+        try:
+            cart = json.loads(request.POST.get("items", ""))
+        except (json.JSONDecodeError, TypeError):
+            return self.render_menu(
+                request,
+                table,
+                error="Your basket could not be read. Please try again.",
+                initial_notes=notes,
+            )
+
+        if len(notes) > 450:
+            return self.render_menu(
+                request,
+                table,
+                error="Order notes must be 450 characters or fewer.",
+                initial_cart=cart if isinstance(cart, list) else [],
+                initial_notes=notes,
+            )
+
+        order_notes = "QR guest order" + (f": {notes}" if notes else "")
+        try:
+            with restaurant_context(table.restaurant_id):
+                order = create_order_for_later_payment(
+                    cart=cart,
+                    order_type=Order.Type.DINE_IN,
+                    discount="0",
+                    notes=order_notes,
+                    staff=None,
+                    table_id=table.pk,
+                    allow_active_table_orders=True,
+                )
+        except ValidationError as exc:
+            return self.render_menu(
+                request,
+                table,
+                error=" ".join(exc.messages),
+                initial_cart=cart if isinstance(cart, list) else [],
+                initial_notes=notes,
+            )
+
+        messages.success(
+            request,
+            f"Order {order.number} has been sent to the kitchen. Please pay your server when you're ready.",
+        )
+        return redirect("qr-menu", token=table.qr_token)
 
 
 class TableCreateView(ManagerRequiredMixin, CreateView):

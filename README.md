@@ -14,6 +14,7 @@ A Django-based multi-restaurant point of sale and operations dashboard. Restaura
 - Product add-ons with historical receipt names/prices, plus an admin-only staff role and account-status management page.
 - Drag-and-drop CSV/XLSX menu import with a preview/review step and duplicate-item skipping.
 - POS cart with product/category search, dine-in/takeaway/delivery, discounts, tax, customer selection and an order review before saving; saved orders reach the kitchen immediately and can be paid later from order details.
+- Table QR ordering with a public, restaurant-scoped menu, optional product add-ons and guest notes; submitted orders enter the kitchen unpaid, and staff can view or print each table's QR code.
 - Atomic order creation with historical item prices and recipe-based inventory deduction, plus one-time later payment recording, cash change and customer-credit settlement.
 - Order history with unpaid payment and pending-order edit actions; available/reserved/occupied table management, table-originated dine-in orders and transfer; live kitchen queue and 80mm print stylesheet for receipts.
 - Product and category maintenance, image uploads, ingredients, recipes, adjustments, stock movement history, supplier purchases, expenses and customers.
@@ -43,7 +44,7 @@ Visit `http://127.0.0.1:8000/` and sign in with the superuser created above. Cre
 2. Open **Settings** to set cafe name, logo, address, currency, tax rate, receipt footer and available payment methods.
 3. Create menu categories and products. Product images accept validated image uploads.
    To add many items together, open **Products → Import menu** and drag in a CSV or Excel `.xlsx` file. Include `item` (or `name`) and `price` column headers, plus an optional `category` column. Review the parsed products before confirming the import; matching items already in the category are skipped.
-4. Add tables with an optional display name (for example, Patio or Window) alongside the required table number; blank names continue to display as `Table <number>`. Add ingredients and suppliers, then add product recipes to enable automatic stock deduction.
+4. Add tables with an optional display name (for example, Patio or Window) alongside the required table number; blank names continue to display as `Table <number>`. The **Tables** page shows a unique QR code for each table. Guests can scan it to browse the available menu and send orders to the kitchen; payment is collected by staff later. Add ingredients and suppliers, then add product recipes to enable automatic stock deduction.
 5. Record supplier purchases from Inventory; confirmed purchases add stock immediately.
 
 The starter configuration uses NPR and a zero tax rate until configured. No demo credentials or sample transactions are included.

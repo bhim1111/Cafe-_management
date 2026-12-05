@@ -84,6 +84,83 @@ class POSWorkflowTests(TestCase):
         data.update(overrides)
         return create_paid_order(**data)
 
+    def test_qr_menu_is_available_without_staff_login_and_hides_unavailable_products(self):
+        table = CafeTable.objects.create(number=12)
+        unavailable = Product.objects.create(
+            category=self.category,
+            name="Unavailable drink",
+            price=Decimal("3.00"),
+            is_available=False,
+        )
+
+        response = self.client.get(reverse("qr-menu", kwargs={"token": table.qr_token}))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.product.name)
+        self.assertNotContains(response, unavailable.name)
+        self.assertContains(response, table.display_name)
+
+    def test_qr_guest_order_is_unpaid_and_sent_to_the_kitchen(self):
+        table = CafeTable.objects.create(number=13)
+
+        response = self.client.post(
+            reverse("qr-menu", kwargs={"token": table.qr_token}),
+            {
+                "items": json.dumps([{"product_id": self.product.pk, "quantity": 2}]),
+                "notes": "No sugar",
+            },
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "has been sent to the kitchen")
+        order = Order.objects.get(table=table)
+        self.assertIsNone(order.staff)
+        self.assertEqual(order.notes, "QR guest order: No sugar")
+        self.assertEqual(order.order_type, Order.Type.DINE_IN)
+        self.assertFalse(order.payment.is_settled)
+        self.assertEqual(order.payment.paid_amount, Decimal("0"))
+        self.ingredient.refresh_from_db()
+        self.assertEqual(self.ingredient.stock, Decimal("64.000"))
+
+    def test_qr_guest_can_send_an_additional_order_to_an_occupied_table(self):
+        table = CafeTable.objects.create(number=14)
+        create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.DINE_IN,
+            discount="0",
+            notes="",
+            staff=self.staff,
+            table_id=table.pk,
+        )
+
+        response = self.client.post(
+            reverse("qr-menu", kwargs={"token": table.qr_token}),
+            {"items": json.dumps([{"product_id": self.product.pk, "quantity": 1}])},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Order.objects.filter(table=table).count(), 2)
+
+    def test_qr_menu_is_disabled_for_inactive_tables(self):
+        table = CafeTable.objects.create(number=15, is_active=False)
+
+        response = self.client.get(reverse("qr-menu", kwargs={"token": table.qr_token}))
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_table_qr_image_requires_login_and_renders_svg_for_staff(self):
+        table = CafeTable.objects.create(number=16)
+        url = reverse("table-qr", kwargs={"token": table.qr_token})
+
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.staff)
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/svg+xml")
+        self.assertIn(b"<svg", response.content)
+
     def test_checkout_snapshots_price_deducts_recipe_and_records_change(self):
         order = self.checkout()
         self.product.price = Decimal("8.00")

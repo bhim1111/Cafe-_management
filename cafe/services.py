@@ -121,6 +121,7 @@ def create_paid_order(
     customer_id=None,
     allow_partial_credit=False,
     deferred_payment=False,
+    allow_active_table_orders=False,
 ):
     if not isinstance(cart, list) or not cart:
         raise ValidationError("Add at least one item before checkout.")
@@ -134,6 +135,8 @@ def create_paid_order(
         raise ValidationError("Choose a valid payment method.")
     if not isinstance(allow_partial_credit, bool):
         raise ValidationError("Partial credit setting must be true or false.")
+    if not isinstance(allow_active_table_orders, bool):
+        raise ValidationError("Additional table orders setting must be true or false.")
     if deferred_payment and allow_partial_credit:
         raise ValidationError("Deferred orders cannot include a partial payment.")
     if allow_partial_credit and payment_method == Payment.Method.CREDIT:
@@ -154,7 +157,7 @@ def create_paid_order(
             )
         except CafeTable.DoesNotExist as exc:
             raise ValidationError("The selected table is not available.") from exc
-        if table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
+        if not allow_active_table_orders and table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
             raise ValidationError("That table already has an active order.")
     elif table_id:
         raise ValidationError("Tables can only be assigned to dine-in orders.")
@@ -409,6 +412,7 @@ def create_order_for_later_payment(
     staff,
     table_id=None,
     customer_id=None,
+    allow_active_table_orders=False,
 ):
     return create_paid_order(
         cart=cart,
@@ -421,6 +425,7 @@ def create_order_for_later_payment(
         table_id=table_id,
         customer_id=customer_id,
         deferred_payment=True,
+        allow_active_table_orders=allow_active_table_orders,
     )
 
 

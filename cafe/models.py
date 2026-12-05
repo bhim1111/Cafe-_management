@@ -1,5 +1,6 @@
 from decimal import Decimal
 from datetime import timedelta
+import uuid
 
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -233,6 +234,7 @@ class ProductAddon(TenantOwnedModel):
 class CafeTable(TenantOwnedModel):
     number = models.PositiveSmallIntegerField()
     name = models.CharField(max_length=100, blank=True)
+    qr_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     seats = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(1)])
     is_active = models.BooleanField(default=True)
     is_reserved = models.BooleanField(default=False)
