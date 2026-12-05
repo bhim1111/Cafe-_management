@@ -8,17 +8,19 @@
 
 <div class="billing-summary">
  <div><span class="summary-icon"><i class="fa-solid fa-clock"></i></span><div><small>Open orders</small><strong>{{ open_count }}</strong></div></div>
- <div><span class="summary-icon unpaid"><i class="fa-solid fa-wallet"></i></span><div><small>Unpaid balance</small><strong>{{ unpaid_count }}</strong></div></div>
+ <div><span class="summary-icon unpaid"><i class="fa-solid fa-wallet"></i></span><div><small>Unpaid orders</small><strong>{{ unpaid_count }}</strong><small class="summary-subtext">{{ cafe_brand.currency }} {{ unpaid_total|floatformat:2 }} awaiting payment</small></div></div>
  <div><span class="summary-icon paid"><i class="fa-solid fa-coins"></i></span><div><small>Today's sales</small><strong>{{ cafe_brand.currency }} {{ today_sales|floatformat:2 }}</strong></div></div>
 </div>
 
 <div class="billing-board">
  <section class="order-queue panel-card">
-  <div class="panel-header"><div><h2>Order queue</h2><p>{{ orders|length }} orders shown</p></div></div>
+  <div class="panel-header"><div><h2>Order queue</h2><p>{{ page_obj.paginator.count }} orders</p></div></div>
   <div class="filter-tabs">
-   <a href="{% url 'orders' %}{% if selected_order %}?order={{ selected_order.pk }}{% endif %}" class="{% if not request.GET.status %}selected{% endif %}">All</a>
+   <a href="{% url 'orders' %}" class="{% if not request.GET.status and not request.GET.payment %}selected{% endif %}">All orders</a>
+   <a href="?payment=unpaid" class="{% if request.GET.payment == 'unpaid' %}selected{% endif %}">Needs payment</a>
+   <a href="?payment=paid" class="{% if request.GET.payment == 'paid' %}selected{% endif %}">Paid</a>
    {% for value,label in status_choices %}
-   <a href="?status={{ value }}{% if selected_order %}&amp;order={{ selected_order.pk }}{% endif %}" class="{% if request.GET.status == value %}selected{% endif %}">{{ label }}</a>
+   <a href="?status={{ value }}{% if request.GET.payment %}&amp;payment={{ request.GET.payment }}{% endif %}" class="{% if request.GET.status == value %}selected{% endif %}">{{ label }}</a>
    {% endfor %}
   </div>
   <div class="queue-list">
@@ -32,7 +34,7 @@
    <div class="empty-state">No orders match this filter.</div>
    {% endfor %}
   </div>
-  {% if is_paginated %}<div class="pagination-wrap">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status }}{% endif %}{% if selected_order %}&amp;order={{ selected_order.pk }}{% endif %}">←</a>{% endif %}<span>{{ page_obj.number }}/{{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status }}{% endif %}{% if selected_order %}&amp;order={{ selected_order.pk }}{% endif %}">→</a>{% endif %}</div>{% endif %}
+  {% if is_paginated %}<div class="pagination-wrap">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status }}{% endif %}{% if request.GET.payment %}&amp;payment={{ request.GET.payment }}{% endif %}">←</a>{% endif %}<span>{{ page_obj.number }}/{{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status }}{% endif %}{% if request.GET.payment %}&amp;payment={{ request.GET.payment }}{% endif %}">→</a>{% endif %}</div>{% endif %}
  </section>
 
  <section class="billing-workspace panel-card">
@@ -75,7 +77,7 @@
     {% endif %}
 
     {% if not selected_order.payment.is_settled and selected_order.status != 'cancelled' and can_record_payment %}
-    <form class="payment-box" method="post" action="{% url 'order-pay' selected_order.pk %}">
+    <form class="payment-box" method="post" action="{% url 'order-pay' selected_order.pk %}" data-payment-form data-total="{{ selected_order.total }}">
      {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
      <div class="panel-header"><div><h2>Record payment</h2><p>Balance {{ cafe_brand.currency }} {{ selected_order.total|floatformat:2 }}</p></div></div>
      {% if cafe_brand.accept_cash or cafe_brand.accept_card or cafe_brand.accept_digital or cafe_brand.accept_credit %}
@@ -87,12 +89,17 @@
       {% if cafe_brand.accept_credit %}<option value="credit" {% if not cafe_brand.accept_cash and not cafe_brand.accept_card and not cafe_brand.accept_digital %}selected{% endif %}>Customer credit</option>{% endif %}
      </select>
      {% if cafe_brand.accept_credit %}
+     <div class="payment-credit-customer" hidden>
      <label class="form-label" for="paymentCustomer">Customer</label>
      <select class="form-select mb-2" id="paymentCustomer" name="customer_id"><option value="">Select customer</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if selected_order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}</option>{% endfor %}</select>
+     </div>
      <label class="partial-credit-toggle"><input type="checkbox" name="allow_partial_credit"><span><strong>Use partial credit</strong><small>Add the remaining balance to customer credit.</small></span></label>
      {% endif %}
-     <label class="form-label" for="amountReceived">Amount collected</label>
-     <input class="form-control mb-3" id="amountReceived" name="amount_received" type="number" min="0" step="0.01" value="{{ selected_order.total }}" required>
+     <div class="payment-amount-field">
+      <label class="form-label" for="amountReceived" data-payment-amount-label>Amount collected</label>
+      <input class="form-control mb-3" id="amountReceived" name="amount_received" type="number" min="0" step="0.01" value="{{ selected_order.total }}" required>
+      {% if cafe_brand.accept_credit %}<small class="text-muted">For a partial payment, select the credit option above.</small>{% endif %}
+     </div>
      <button class="btn btn-coffee w-100">Record payment</button>
      {% else %}<p class="text-muted mb-0">Enable a payment method in settings.</p>{% endif %}
     </form>

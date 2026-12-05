@@ -161,6 +161,28 @@ class POSWorkflowTests(TestCase):
         self.assertEqual(response["Content-Type"], "image/svg+xml")
         self.assertIn(b"<svg", response.content)
 
+    def test_orders_screen_payment_filters_select_matching_orders(self):
+        unpaid_order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.staff,
+        )
+        paid_order = self.checkout()
+        self.client.force_login(self.staff)
+
+        unpaid_response = self.client.get(reverse("orders"), {"payment": "unpaid"})
+        paid_response = self.client.get(reverse("orders"), {"payment": "paid"})
+
+        self.assertContains(unpaid_response, unpaid_order.number)
+        self.assertNotContains(unpaid_response, paid_order.number)
+        self.assertEqual(unpaid_response.context["selected_order"].pk, unpaid_order.pk)
+        self.assertContains(paid_response, paid_order.number)
+        self.assertNotContains(paid_response, unpaid_order.number)
+        self.assertEqual(paid_response.context["selected_order"].pk, paid_order.pk)
+        self.assertEqual(unpaid_response.context["unpaid_total"], unpaid_order.total)
+
     def test_checkout_snapshots_price_deducts_recipe_and_records_change(self):
         order = self.checkout()
         self.product.price = Decimal("8.00")
@@ -663,9 +685,10 @@ class POSWorkflowTests(TestCase):
         self.assertContains(response, 'data-category-name="Coffee"')
         self.assertContains(response, 'id="clearProductSearch"')
         self.assertContains(response, "Garden · #6 · 4 seats")
-        self.assertContains(response, 'id="reviewOrderButton"')
         self.assertContains(response, 'id="confirmOrderButton"')
-        self.assertContains(response, "Confirm &amp; save order")
+        self.assertContains(response, "Send order to kitchen")
+        self.assertContains(response, 'id="posMobileCartBar"')
+        self.assertNotContains(response, 'id="reviewOrderButton"')
         self.assertContains(response, reverse("order-create"))
 
     @override_settings(

@@ -122,3 +122,50 @@
     submitButton.innerHTML = 'Sending order <i class="fa-solid fa-spinner fa-spin"></i>';
   });
 })();
+
+(() => {
+  document.querySelectorAll("[data-payment-form]").forEach((form) => {
+    const method = form.querySelector('[name="payment_method"]');
+    const amount = form.querySelector('[name="amount_received"]');
+    if (!method || !amount) return;
+
+    const customer = form.querySelector('[name="customer_id"]');
+    const creditCustomer = form.querySelector(".payment-credit-customer");
+    const partialCredit = form.querySelector('[name="allow_partial_credit"]');
+    const partialCreditLabel = partialCredit?.closest(".partial-credit-toggle");
+    const amountField = amount.closest(".payment-amount-field");
+    const amountLabel = form.querySelector("[data-payment-amount-label]");
+
+    function updatePaymentFields() {
+      const isCredit = method.value === "credit";
+      const isPartial = Boolean(partialCredit?.checked && !isCredit);
+      if (creditCustomer) {
+        creditCustomer.hidden = !(isCredit || isPartial);
+        if (customer) customer.required = isCredit || isPartial;
+      }
+      if (partialCreditLabel) partialCreditLabel.hidden = isCredit;
+      if (partialCredit && isCredit) partialCredit.checked = false;
+      if (isCredit) {
+        amount.value = "0";
+        amount.disabled = true;
+      } else {
+        if (amount.disabled) amount.value = form.dataset.total;
+        amount.disabled = false;
+      }
+      if (amountField) amountField.hidden = isCredit;
+      if (amountLabel) {
+        amountLabel.textContent = isCredit
+          ? "Amount charged to customer credit"
+          : isPartial
+            ? "Amount collected now"
+            : method.value === "cash"
+              ? "Cash received"
+              : "Amount collected";
+      }
+    }
+
+    method.addEventListener("change", updatePaymentFields);
+    partialCredit?.addEventListener("change", updatePaymentFields);
+    updatePaymentFields();
+  });
+})();

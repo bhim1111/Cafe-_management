@@ -52,37 +52,6 @@
   line-height: 1.5;
 }
 
-.order-review-panel {
-  margin-top: 13px;
-  padding: 14px;
-  border: 1px solid #eee5dc;
-  border-radius: 10px;
-  background: #fcfaf8;
-}
-
-.review-items {
-  border-top: 1px solid #eee9e4;
-  padding-top: 7px;
-}
-
-.review-item {
-  align-items: flex-start;
-  border-bottom: 1px solid #f3efec;
-  padding: 8px 0;
-}
-
-.review-item strong {
-  white-space: nowrap;
-}
-
-.review-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
 .payment-panel {
   border-top: 1px solid #eee9e4;
   margin-top: 13px;

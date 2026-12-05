@@ -9,11 +9,8 @@
   const discountNode = document.getElementById("discountInput");
   const orderNotesNode = document.getElementById("orderNotes");
   const customerNode = document.getElementById("customerSelect");
-  const reviewOrderButton = document.getElementById("reviewOrderButton");
-  const orderReviewPanel = document.getElementById("orderReviewPanel");
   const clearCartButton = document.getElementById("clearCart");
   const confirmOrderButton = document.getElementById("confirmOrderButton");
-  const editOrderButton = document.getElementById("editOrderButton");
   const searchNode = document.getElementById("productSearch");
   const searchClearButton = document.getElementById("clearProductSearch");
   const searchCountNode = document.getElementById("productSearchCount");
@@ -22,7 +19,10 @@
   const productTiles = [...document.querySelectorAll(".product-tile")];
   const tableSelect = document.getElementById("tableSelect");
   const messageNode = document.getElementById("checkoutMessage");
-  let checkoutStep = "build";
+  const mobileCartCount = document.getElementById("mobileCartCount");
+  const mobileCartTotal = document.getElementById("mobileCartTotal");
+  const mobileCartBar = document.getElementById("posMobileCartBar");
+  const cartPanel = document.getElementById("cartPanel");
   let submittingOrder = false;
 
   function totals() {
@@ -32,49 +32,11 @@
     return {subtotal, discount, tax, total: subtotal - discount + tax};
   }
 
-  function renderReview() {
-    const amounts = totals();
-    const entries = [...cart.values()];
-    document.getElementById("reviewItems").innerHTML = entries.map((item) => {
-      const addons = item.addons.length
-        ? `<small class="d-block text-muted">${item.addons.map((addon) => escapeHtml(addon.name)).join(" · ")}</small>`
-        : "";
-      return `<div class="bill-line review-item"><span>${item.quantity} × ${escapeHtml(item.name)}${addons}</span><strong>${money(item.price * item.quantity)}</strong></div>`;
-    }).join("");
-    document.getElementById("reviewOrderType").textContent = {
-      takeaway: "Takeaway",
-      dine_in: "Dine in",
-      delivery: "Delivery",
-    }[orderType];
-    document.getElementById("reviewTableRow").hidden = orderType !== "dine_in";
-    if (orderType === "dine_in") {
-      document.getElementById("reviewTable").textContent = tableSelect.selectedOptions[0]?.textContent.trim() || "Not selected";
-    }
-    document.getElementById("reviewCustomer").textContent = customerNode.selectedOptions[0]?.textContent.trim() || "Walk-in customer";
-    const note = orderNotesNode.value.trim();
-    document.getElementById("reviewNoteRow").hidden = !note;
-    document.getElementById("reviewNote").textContent = note;
-    document.getElementById("reviewDiscount").textContent = `− ${money(amounts.discount)}`;
-    document.getElementById("reviewTax").textContent = money(amounts.tax);
-    document.getElementById("reviewTotal").textContent = money(amounts.total);
-    document.getElementById("reviewTitle").textContent = "Review your order";
-    document.getElementById("reviewSubtitle").textContent = "Check the items and details before saving this order.";
-  }
-
-  function setCheckoutStep(step) {
-    checkoutStep = step;
-    const reviewStep = step !== "build";
-    reviewOrderButton.hidden = reviewStep;
-    orderReviewPanel.hidden = !reviewStep;
-    editOrderButton.hidden = !reviewStep;
-    confirmOrderButton.hidden = !reviewStep;
-    render();
-  }
-
   function render() {
     const entries = [...cart.values()];
     const totalQuantity = entries.reduce((sum, item) => sum + item.quantity, 0);
     document.getElementById("cartCount").textContent = totalQuantity;
+    mobileCartCount.textContent = totalQuantity;
     if (!entries.length) {
       cartNode.innerHTML = '<div class="cart-empty"><i class="fa-solid fa-basket-shopping"></i><strong>Your basket is empty</strong><span>Choose an item from the menu to begin.</span></div>';
     } else {
@@ -84,9 +46,8 @@
     document.getElementById("subtotalText").textContent = money(amounts.subtotal);
     document.getElementById("taxText").textContent = money(amounts.tax);
     document.getElementById("totalText").textContent = money(amounts.total);
-    reviewOrderButton.disabled = !entries.length;
+    mobileCartTotal.textContent = money(amounts.total);
     confirmOrderButton.disabled = !entries.length || submittingOrder;
-    if (checkoutStep !== "build") renderReview();
   }
 
   function escapeHtml(value) {
@@ -193,26 +154,16 @@
   });
   clearCartButton.addEventListener("click", () => {
     cart.clear();
-    setCheckoutStep("build");
-  });
-  reviewOrderButton.addEventListener("click", () => {
-    if (!cart.size) return;
-    if (orderType === "dine_in" && !tableSelect.value) {
-      messageNode.textContent = "Choose a table before confirming this dine-in order.";
-      return;
-    }
-    messageNode.textContent = "";
-    setCheckoutStep("review");
+    render();
   });
   confirmOrderButton.addEventListener("click", async () => {
-    if (submittingOrder || checkoutStep !== "review") return;
+    if (submittingOrder) return;
     if (!cart.size) {
-      messageNode.textContent = "Add at least one item before confirming the order.";
-      setCheckoutStep("build");
+      messageNode.textContent = "Choose at least one menu item first.";
       return;
     }
     if (orderType === "dine_in" && !tableSelect.value) {
-      messageNode.textContent = "Choose a table before saving this dine-in order.";
+      messageNode.textContent = "Choose a table before sending this dine-in order.";
       return;
     }
     submittingOrder = true;
@@ -246,10 +197,6 @@
       render();
     }
   });
-  editOrderButton.addEventListener("click", () => {
-    messageNode.textContent = "";
-    setCheckoutStep("build");
-  });
   document.querySelectorAll(".order-type").forEach((button) => button.addEventListener("click", () => {
     orderType = button.dataset.type;
     document.querySelectorAll(".order-type").forEach((type) => type.classList.toggle("active", type === button));
@@ -270,5 +217,11 @@
     return cookie ? decodeURIComponent(cookie.split("=")[1]) : "";
   }
 
-  setCheckoutStep("build");
+  render();
+  if ("IntersectionObserver" in window) {
+    const cartVisibility = new IntersectionObserver(([entry]) => {
+      mobileCartBar.classList.toggle("cart-visible", entry.isIntersecting);
+    });
+    cartVisibility.observe(cartPanel);
+  }
 })();

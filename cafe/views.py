@@ -649,7 +649,9 @@ class OrderListView(LoginRequiredMixin, ListView):
             "cashier",
         }
         context["customers"] = Customer.objects.all()
-        context["unpaid_count"] = Order.objects.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED).count()
+        unpaid_orders = Order.objects.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED)
+        context["unpaid_count"] = unpaid_orders.count()
+        context["unpaid_total"] = unpaid_orders.aggregate(total=Sum("payment__amount"))["total"] or Decimal("0")
         context["open_count"] = Order.objects.filter(status__in=Order.OPEN_STATUSES).count()
         context["today_sales"] = (
             Order.objects.filter(created_at__date=timezone.localdate(), payment__is_settled=True)
@@ -658,14 +660,12 @@ class OrderListView(LoginRequiredMixin, ListView):
         )
 
         selected_id = self.request.GET.get("order")
-        all_orders = Order.objects.select_related("table", "customer", "staff", "payment").prefetch_related("items__addons")
+        visible_orders = self.get_queryset()
         selected_order = None
         if selected_id:
-            selected_order = all_orders.filter(pk=selected_id).first()
+            selected_order = visible_orders.filter(pk=selected_id).first()
         if selected_order is None:
-            selected_order = all_orders.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED).first()
-        if selected_order is None:
-            selected_order = all_orders.first()
+            selected_order = visible_orders.first()
         context["selected_order"] = selected_order
         return context
 
@@ -678,6 +678,11 @@ class OrderListView(LoginRequiredMixin, ListView):
         status = self.request.GET.get("status")
         if status in Order.Status.values:
             queryset = queryset.filter(status=status)
+        payment_status = self.request.GET.get("payment")
+        if payment_status == "unpaid":
+            queryset = queryset.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED)
+        elif payment_status == "paid":
+            queryset = queryset.filter(payment__is_settled=True)
         return queryset
 
 
