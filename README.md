@@ -81,7 +81,7 @@ DEFAULT_FROM_EMAIL=Cafe POS <verify@your-verified-domain.com>
 
 ## Production notes
 
-Set a unique `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, and comma-separated `DJANGO_ALLOWED_HOSTS` before deployment. HTTPS redirect and secure session/CSRF cookies are enabled when debug is disabled. Set `DJANGO_SECURE_HSTS_SECONDS` only after HTTPS is verified across the full site. Configure static/media hosting and production database/backups for multi-terminal use. SQLite is intended for local startup and a single-site trial, not high-concurrency production. Apply database migrations during deployment.
+Set a unique `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=0`, and comma-separated `DJANGO_ALLOWED_HOSTS` before deployment. Railway's `RAILWAY_PUBLIC_DOMAIN` is automatically allowed and trusted as an HTTPS CSRF origin. If you use a custom domain, add its hostname to `DJANGO_ALLOWED_HOSTS` and its full HTTPS origin (for example, `https://cafe.example.com`) to the comma-separated `DJANGO_CSRF_TRUSTED_ORIGINS`. HTTPS redirect and secure session/CSRF cookies are enabled when debug is disabled. Set `DJANGO_SECURE_HSTS_SECONDS` only after HTTPS is verified across the full site. Configure static/media hosting and production database/backups for multi-terminal use. SQLite is intended for local startup and a single-site trial, not high-concurrency production. Apply database migrations during deployment.
 
 ## Checks
 
