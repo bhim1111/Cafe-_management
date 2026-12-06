@@ -1,0 +1,46 @@
+{% extends "cafe/base.html" %}
+{% block title %}Staff attendance · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">TEAM TIME CLOCK</p><h1>Staff attendance</h1><p class="muted">Clock in at the start of your shift and clock out when you finish.</p></div>
+  {% if current_shift %}
+  <form method="post" class="attendance-clock-form">{% csrf_token %}<input type="hidden" name="action" value="clock_out"><button class="btn btn-outline-danger"><i class="fa-solid fa-right-from-bracket me-2"></i>Clock out</button></form>
+  {% else %}
+  <form method="post" class="attendance-clock-form">{% csrf_token %}<input type="hidden" name="action" value="clock_in"><button class="btn btn-coffee"><i class="fa-solid fa-right-to-bracket me-2"></i>Clock in</button></form>
+  {% endif %}
+</div>
+
+{% if current_shift %}
+<div class="attendance-active"><span class="attendance-live-dot"></span><div><strong>You’re on shift</strong><small>Clocked in at {{ current_shift.clock_in|date:"g:i A" }}</small></div></div>
+{% else %}
+<div class="attendance-inactive"><i class="fa-regular fa-clock"></i><span>You’re currently clocked out. Clock in when your shift starts.</span></div>
+{% endif %}
+
+<div class="attendance-summary">
+  <div><span class="summary-icon paid"><i class="fa-solid fa-user-check"></i></span><div><small>{% if can_view_team %}Staff on shift{% else %}Your status{% endif %}</small><strong>{% if can_view_team %}{{ on_shift_count }}{% elif current_shift %}On shift{% else %}Clocked out{% endif %}</strong></div></div>
+  <div><span class="summary-icon"><i class="fa-solid fa-calendar-day"></i></span><div><small>{% if can_view_team %}Shifts started today{% else %}Your shifts today{% endif %}</small><strong>{{ today_shift_count }}</strong></div></div>
+</div>
+
+<section class="panel-card attendance-history">
+  <div class="panel-header"><div><h2>Recent shifts</h2><p>Attendance from the last 14 days</p></div></div>
+  <div class="table-responsive">
+    <table class="table data-table">
+      <thead><tr>{% if can_view_team %}<th>Staff member</th>{% endif %}<th>Date</th><th>Clock in</th><th>Clock out</th><th>Hours</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for record in recent_records %}
+        <tr>
+          {% if can_view_team %}<td><strong>{{ record.user.get_full_name|default:record.user.get_username }}</strong></td>{% endif %}
+          <td>{{ record.clock_in|date:"D, d M" }}</td>
+          <td>{{ record.clock_in|date:"g:i A" }}</td>
+          <td>{% if record.clock_out %}{{ record.clock_out|date:"g:i A" }}{% else %}—{% endif %}</td>
+          <td>{{ record.worked_duration_display }}</td>
+          <td>{% if record.clock_out %}<span class="status status-completed">Clocked out</span>{% else %}<span class="status status-ready">On shift</span>{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="{% if can_view_team %}6{% else %}5{% endif %}" class="empty-state">No shifts recorded yet. Clock in to start your first shift.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

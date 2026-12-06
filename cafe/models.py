@@ -142,6 +142,39 @@ class StaffProfile(TenantOwnedModel):
         return f"{self.user.get_username()} ({self.get_role_display()})"
 
 
+class StaffAttendance(TenantOwnedModel):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="attendance_records",
+    )
+    clock_in = models.DateTimeField(default=timezone.now)
+    clock_out = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-clock_in"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["restaurant", "user"],
+                condition=models.Q(clock_out__isnull=True),
+                name="unique_open_attendance_per_staff",
+            )
+        ]
+
+    @property
+    def worked_duration(self):
+        return (self.clock_out or timezone.now()) - self.clock_in
+
+    @property
+    def worked_duration_display(self):
+        minutes = int(self.worked_duration.total_seconds() // 60)
+        hours, minutes = divmod(minutes, 60)
+        return f"{hours}h {minutes:02d}m"
+
+    def __str__(self):
+        return f"{self.user.get_username()} · {self.clock_in:%Y-%m-%d}"
+
+
 class CafeSettings(TenantOwnedModel):
     name = models.CharField(max_length=120, default="Hearth & Bean")
     logo = models.ImageField(upload_to="cafe/", blank=True)

@@ -63,7 +63,7 @@ from .models import (
     Recipe,
     Restaurant,
     RestaurantSubscription,
-    StaffProfile,
+    StaffAttendance,
     StockMovement,
     StaffProfile,
     Supplier,
@@ -352,6 +352,62 @@ class StaffActiveUpdateView(AdminOnlyMixin, View):
             f"{profile.user.get_username()} is now {'active' if profile.user.is_active else 'inactive'}.",
         )
         return redirect("staff")
+
+
+class AttendanceView(LoginRequiredMixin, TemplateView):
+    template_name = "cafe/attendance.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        role = getattr(getattr(self.request.user, "staffprofile", None), "role", None)
+        can_view_team = self.request.user.is_superuser or role in {"admin", "manager"}
+        today = timezone.localdate()
+        records = StaffAttendance.objects.select_related("user")
+        if not can_view_team:
+            records = records.filter(user=self.request.user)
+
+        context["can_view_team"] = can_view_team
+        context["current_shift"] = StaffAttendance.objects.filter(
+            user=self.request.user,
+            clock_out__isnull=True,
+        ).first()
+        context["on_shift_count"] = StaffAttendance.objects.filter(clock_out__isnull=True).count()
+        context["today_records"] = records.filter(clock_in__date=today)
+        context["recent_records"] = records.filter(
+            clock_in__date__gte=today - timedelta(days=13)
+        )[:100]
+        context["today_shift_count"] = records.filter(clock_in__date=today).count()
+        return context
+
+    def post(self, request, *args, **kwargs):
+        action = request.POST.get("action")
+        if action == "clock_in":
+            with transaction.atomic():
+                get_user_model().objects.select_for_update().get(pk=request.user.pk)
+                current_shift = StaffAttendance.objects.filter(
+                    user=request.user,
+                    clock_out__isnull=True,
+                ).first()
+                if current_shift:
+                    messages.info(request, "You are already clocked in.")
+                else:
+                    StaffAttendance.objects.create(user=request.user)
+                    messages.success(request, "You are clocked in. Have a great shift!")
+        elif action == "clock_out":
+            with transaction.atomic():
+                current_shift = StaffAttendance.objects.select_for_update().filter(
+                    user=request.user,
+                    clock_out__isnull=True,
+                ).first()
+                if current_shift:
+                    current_shift.clock_out = timezone.now()
+                    current_shift.save(update_fields=["clock_out"])
+                    messages.success(request, "You are clocked out. Your shift has been recorded.")
+                else:
+                    messages.warning(request, "You are not currently clocked in.")
+        else:
+            return HttpResponse("Invalid attendance action.", status=400)
+        return redirect("attendance")
 
 
 class DashboardView(LoginRequiredMixin, TemplateView):

@@ -31,6 +31,7 @@ urlpatterns = [
     path("staff/", views.StaffListView.as_view(), name="staff"),
     path("staff/<int:pk>/role/", views.StaffRoleUpdateView.as_view(), name="staff-role"),
     path("staff/<int:pk>/active/", views.StaffActiveUpdateView.as_view(), name="staff-active"),
+    path("attendance/", views.AttendanceView.as_view(), name="attendance"),
     path("categories/", views.CategoryListView.as_view(), name="categories"),
     path("categories/add/", views.CategoryCreateView.as_view(), name="category-add"),
     path("categories/<int:pk>/edit/", views.CategoryUpdateView.as_view(), name="category-edit"),

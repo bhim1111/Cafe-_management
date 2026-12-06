@@ -36,6 +36,7 @@ from .models import (
     Recipe,
     Restaurant,
     RestaurantSubscription,
+    StaffAttendance,
     StaffProfile,
     StockMovement,
     SubscriptionPayment,
@@ -804,6 +805,67 @@ class POSWorkflowTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_staff_can_clock_in_and_out_once_per_shift(self):
+        self.client.force_login(self.staff)
+
+        clock_in_response = self.client.post(reverse("attendance"), {"action": "clock_in"})
+        self.assertRedirects(clock_in_response, reverse("attendance"))
+        shift = StaffAttendance.objects.get(user=self.staff)
+        self.assertIsNone(shift.clock_out)
+
+        duplicate_response = self.client.post(reverse("attendance"), {"action": "clock_in"})
+        self.assertRedirects(duplicate_response, reverse("attendance"))
+        self.assertEqual(StaffAttendance.objects.filter(user=self.staff).count(), 1)
+
+        clock_out_response = self.client.post(reverse("attendance"), {"action": "clock_out"})
+        self.assertRedirects(clock_out_response, reverse("attendance"))
+        shift.refresh_from_db()
+        self.assertIsNotNone(shift.clock_out)
+        self.assertGreaterEqual(shift.worked_duration.total_seconds(), 0)
+
+    def test_staff_attendance_history_is_limited_to_their_own_records(self):
+        other_staff = get_user_model().objects.create_user(
+            username="other-cashier",
+            password="long-safe-password",
+        )
+        StaffProfile.objects.create(user=other_staff, role=StaffProfile.Role.CASHIER)
+        own_shift = StaffAttendance.objects.create(user=self.staff)
+        StaffAttendance.objects.create(user=other_staff)
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("attendance"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.context["recent_records"]), [own_shift])
+        self.assertNotContains(response, "other-cashier")
+
+    def test_manager_can_view_restaurant_attendance(self):
+        manager = get_user_model().objects.create_user(
+            username="attendance-manager",
+            password="long-safe-password",
+        )
+        StaffProfile.objects.create(user=manager, role=StaffProfile.Role.MANAGER)
+        own_shift = StaffAttendance.objects.create(user=self.staff)
+        manager_shift = StaffAttendance.objects.create(user=manager)
+        other_restaurant = Restaurant.objects.create(name="Other Cafe", slug="attendance-other-cafe")
+        other_staff = get_user_model().objects.create_user(
+            username="other-restaurant-staff",
+            password="long-safe-password",
+        )
+        with restaurant_context(other_restaurant.pk):
+            StaffProfile.objects.create(user=other_staff, role=StaffProfile.Role.CASHIER)
+            StaffAttendance.objects.create(user=other_staff)
+        self.client.force_login(manager)
+
+        response = self.client.get(reverse("attendance"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["can_view_team"])
+        self.assertEqual(set(response.context["recent_records"]), {own_shift, manager_shift})
+        self.assertContains(response, "cashier")
+        self.assertContains(response, "attendance-manager")
+        self.assertNotContains(response, "other-restaurant-staff")
+
 
 class PageSmokeTests(TestCase):
     def setUp(self):
@@ -829,6 +891,7 @@ class PageSmokeTests(TestCase):
             "customers",
             "reports",
             "cash-closing",
+            "attendance",
         ):
             with self.subTest(route=route):
                 response = self.client.get(reverse(route))

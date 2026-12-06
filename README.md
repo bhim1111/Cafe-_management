@@ -12,6 +12,7 @@ A Django-based multi-restaurant point of sale and operations dashboard. Restaura
 - Dedicated credit account management with balance summaries, repayments and signed balance adjustments.
 - Later partial payments can collect cash/card/digital and add the remainder to the selected customer's due without applying the configured credit limit; full credit sales remain limit-checked.
 - Product add-ons with historical receipt names/prices, plus an admin-only staff role and account-status management page.
+- Staff attendance clock-in/clock-out with shift history; managers and admins can view the restaurant team while other staff see only their own records.
 - Drag-and-drop CSV/XLSX menu import with a preview/review step and duplicate-item skipping.
 - POS cart with product/category search, dine-in/takeaway/delivery, discounts, tax, customer selection and an order review before saving; saved orders reach the kitchen immediately and can be paid later from order details.
 - Table QR ordering with a public, restaurant-scoped menu, optional product add-ons and guest notes; submitted orders enter the kitchen unpaid, and staff can view or print each table's QR code.
