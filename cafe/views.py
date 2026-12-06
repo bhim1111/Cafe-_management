@@ -1636,7 +1636,7 @@ class TableTransferView(ManagerRequiredMixin, View):
     @transaction.atomic
     def post(self, request, pk):
         order = get_object_or_404(
-            Order.objects.select_for_update().select_related("table"),
+            Order.objects.select_for_update(),
             pk=pk,
             order_type=Order.Type.DINE_IN,
             status__in=Order.OPEN_STATUSES,

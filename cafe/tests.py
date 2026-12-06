@@ -866,6 +866,33 @@ class POSWorkflowTests(TestCase):
         self.assertContains(response, "attendance-manager")
         self.assertNotContains(response, "other-restaurant-staff")
 
+    def test_manager_can_transfer_an_active_dine_in_order(self):
+        source_table = CafeTable.objects.create(number=21, name="Patio")
+        destination_table = CafeTable.objects.create(number=22, name="Window")
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.DINE_IN,
+            discount="0",
+            notes="",
+            staff=self.staff,
+            table_id=source_table.pk,
+        )
+        manager = get_user_model().objects.create_user(
+            username="table-manager",
+            password="long-safe-password",
+        )
+        StaffProfile.objects.create(user=manager, role=StaffProfile.Role.MANAGER)
+        self.client.force_login(manager)
+
+        response = self.client.post(
+            reverse("table-transfer", args=[order.pk]),
+            {"table_id": destination_table.pk},
+        )
+
+        self.assertRedirects(response, reverse("tables"))
+        order.refresh_from_db()
+        self.assertEqual(order.table, destination_table)
+
 
 class PageSmokeTests(TestCase):
     def setUp(self):
