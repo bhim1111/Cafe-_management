@@ -101,6 +101,45 @@ class POSWorkflowTests(TestCase):
         self.assertNotContains(response, unavailable.name)
         self.assertContains(response, table.display_name)
 
+    def test_customer_menu_has_a_table_scoped_install_manifest(self):
+        table = CafeTable.objects.create(number=17)
+        menu_url = reverse("qr-menu", kwargs={"token": table.qr_token})
+
+        page = self.client.get(menu_url)
+        manifest_response = self.client.get(reverse("qr-manifest", kwargs={"token": table.qr_token}))
+
+        self.assertContains(page, f'<link rel="manifest" href="{reverse("qr-manifest", kwargs={"token": table.qr_token})}">')
+        self.assertEqual(manifest_response.status_code, 200)
+        self.assertEqual(manifest_response["Content-Type"], "application/manifest+json")
+        self.assertEqual(manifest_response.json()["name"], "Bean House")
+        self.assertEqual(manifest_response.json()["start_url"], menu_url)
+        self.assertEqual(manifest_response.json()["scope"], menu_url)
+        self.assertEqual(manifest_response.json()["icons"][0]["type"], "image/svg+xml")
+        self.assertIn("192x192", [icon["sizes"] for icon in manifest_response.json()["icons"]])
+        self.assertIn("512x512", [icon["sizes"] for icon in manifest_response.json()["icons"]])
+        self.assertContains(page, reverse("qr-service-worker", kwargs={"token": table.qr_token}))
+        self.assertContains(page, 'id="guestInstallGuide"')
+        self.assertContains(page, "beforeinstallprompt")
+        self.assertContains(page, "In Safari, tap Share, then choose Add to Home Screen.")
+
+    @override_settings(
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        }
+    )
+    def test_customer_service_worker_has_a_safe_offline_fallback(self):
+        table = CafeTable.objects.create(number=18)
+
+        response = self.client.get(reverse("qr-service-worker", kwargs={"token": table.qr_token}))
+        script = b"".join(response.streaming_content).decode()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/javascript")
+        self.assertIn("ask staff to check whether it reached the kitchen", script)
+        self.assertIn('request.method !== "GET" && request.method !== "POST"', script)
+        self.assertIn('status: 503', script)
+
     def test_qr_guest_order_is_unpaid_and_sent_to_the_kitchen(self):
         table = CafeTable.objects.create(number=13)
 
@@ -147,8 +186,12 @@ class POSWorkflowTests(TestCase):
         table = CafeTable.objects.create(number=15, is_active=False)
 
         response = self.client.get(reverse("qr-menu", kwargs={"token": table.qr_token}))
+        manifest_response = self.client.get(reverse("qr-manifest", kwargs={"token": table.qr_token}))
+        worker_response = self.client.get(reverse("qr-service-worker", kwargs={"token": table.qr_token}))
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(manifest_response.status_code, 404)
+        self.assertEqual(worker_response.status_code, 404)
 
     def test_table_qr_image_requires_login_and_renders_svg_for_staff(self):
         table = CafeTable.objects.create(number=16)

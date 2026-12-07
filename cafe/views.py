@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from django.conf import settings
+from django.contrib.staticfiles import finders
 from django.contrib.auth import get_user_model, login
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -16,7 +17,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Case, Count, F, IntegerField, Prefetch, Q, Sum, When
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.text import slugify
@@ -960,6 +961,63 @@ class QRGuestOrderView(View):
             f"Order {order.number} has been sent to the kitchen. Please pay your server when you're ready.",
         )
         return redirect("qr-menu", token=table.qr_token)
+
+
+class QRGuestManifestView(View):
+    def get(self, request, token):
+        table = QRGuestOrderView.get_table(token)
+        with restaurant_context(table.restaurant_id):
+            cafe_settings = CafeSettings.current()
+
+        menu_path = reverse("qr-menu", kwargs={"token": table.qr_token})
+        response = JsonResponse(
+            {
+                "id": menu_path,
+                "name": cafe_settings.name,
+                "short_name": cafe_settings.name[:12] or "Menu",
+                "start_url": menu_path,
+                "scope": menu_path,
+                "display": "standalone",
+                "background_color": "#f7f8f6",
+                "theme_color": "#e96b2c",
+                "icons": [
+                    {
+                        "src": f"{settings.STATIC_URL.rstrip('/')}/cafe/icons/cafe-app.svg",
+                        "sizes": "any",
+                        "type": "image/svg+xml",
+                        "purpose": "any",
+                    },
+                    {
+                        "src": f"{settings.STATIC_URL.rstrip('/')}/cafe/icons/cafe-app-192.png",
+                        "sizes": "192x192",
+                        "type": "image/png",
+                    },
+                    {
+                        "src": f"{settings.STATIC_URL.rstrip('/')}/cafe/icons/cafe-app-512.png",
+                        "sizes": "512x512",
+                        "type": "image/png",
+                        "purpose": "any maskable",
+                    },
+                ],
+            }
+        )
+        response["Content-Type"] = "application/manifest+json"
+        response["Cache-Control"] = "no-cache"
+        return response
+
+
+class QRGuestServiceWorkerView(View):
+    def get(self, request, token):
+        QRGuestOrderView.get_table(token)
+        worker_path = finders.find("cafe/customer-service-worker.js")
+        if not worker_path:
+            raise Http404("The customer menu service worker is unavailable.")
+        response = FileResponse(
+            open(worker_path, "rb"),
+            content_type="application/javascript",
+        )
+        response["Cache-Control"] = "no-cache"
+        return response
 
 
 class TableCreateView(ManagerRequiredMixin, CreateView):

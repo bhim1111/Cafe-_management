@@ -240,6 +240,15 @@ body{background:#f6f7f5;color:var(--ink)}
 .guest-welcome h1{font-size:clamp(28px,4vw,42px);letter-spacing:-1.6px;font-weight:700;margin:9px 0 5px}
 .guest-welcome h1 span{color:#e96b2c}
 .guest-welcome p{color:#7d8780;margin:0;font-size:13px}
+.guest-install{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 16px;margin-bottom:16px;background:#fff;border:1px solid #e8ece8;border-radius:12px}
+.guest-install[hidden]{display:none}
+.guest-install-copy{min-width:0}
+.guest-install-copy h2{font-size:13px;font-weight:700;margin:4px 0}
+.guest-install-copy p{color:#7d8780;font-size:11px;margin:0}
+.guest-install-copy #guestInstallSteps{margin-top:5px;color:#4f5c53}
+.guest-install-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.guest-install-button,.guest-install-dismiss{border:1px solid #ead8cc;border-radius:8px;background:#fff8f4;color:#b74e1c;font-size:10px;font-weight:700;padding:8px 10px}
+.guest-install-dismiss{width:32px;height:32px;padding:0;font-size:17px}
 .guest-order-layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;align-items:start;gap:24px}
 .guest-category{margin-bottom:28px}
 .guest-category-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
