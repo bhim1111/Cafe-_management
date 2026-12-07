@@ -44,10 +44,29 @@
     {% if messages %}{% for message in messages %}<div class="guest-alert guest-alert-success" role="status"><i class="fa-solid fa-circle-check"></i>{{ message }}</div>{% endfor %}{% endif %}
     {% if error_message %}<div class="guest-alert guest-alert-error" role="alert"><i class="fa-solid fa-circle-exclamation"></i>{{ error_message }}</div>{% endif %}
 
+    {% if categories %}
+      <div class="guest-menu-search" role="search">
+        <label class="guest-menu-search-label" for="guestMenuSearch">Search the menu</label>
+        <div class="guest-menu-search-field">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input id="guestMenuSearch" type="search" placeholder="Search dishes, drinks, or categories" autocomplete="off" aria-controls="guestMenuItems">
+          <button class="guest-menu-search-clear" id="guestMenuSearchClear" type="button" aria-label="Clear menu search" hidden>
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
+        <p class="guest-menu-search-status" id="guestMenuSearchStatus" aria-live="polite" hidden></p>
+      </div>
+    {% endif %}
+
     <form method="post" class="guest-order-layout" id="guestOrderForm">
       {% csrf_token %}
       <input type="hidden" name="items" id="guestCartPayload" value="[]">
-      <section class="guest-menu" aria-label="Restaurant menu">
+      <section class="guest-menu" id="guestMenuItems" aria-label="Restaurant menu">
+        <div class="guest-empty guest-search-empty" id="guestSearchEmpty" role="status" hidden>
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <h2>No matching items</h2>
+          <p>Try a different dish, drink, or category.</p>
+        </div>
         {% for category in categories %}
           <div class="guest-category">
             <div class="guest-category-heading"><h2>{{ category.name }}</h2><span>{{ category.menu_products|length }} item{{ category.menu_products|length|pluralize }}</span></div>

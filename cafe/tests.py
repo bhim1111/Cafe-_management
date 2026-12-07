@@ -100,6 +100,8 @@ class POSWorkflowTests(TestCase):
         self.assertContains(response, self.product.name)
         self.assertNotContains(response, unavailable.name)
         self.assertContains(response, table.display_name)
+        self.assertContains(response, 'id="guestMenuSearch"')
+        self.assertContains(response, 'aria-controls="guestMenuItems"')
 
     def test_customer_menu_has_a_table_scoped_install_manifest(self):
         table = CafeTable.objects.create(number=17)

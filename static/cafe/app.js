@@ -42,6 +42,51 @@
   const submitButton = document.getElementById("guestSubmit");
   const currency = window.guestOrderConfig.currency;
   const taxRate = Number(window.guestOrderConfig.taxRate) || 0;
+  const menuSearch = document.getElementById("guestMenuSearch");
+  const searchClear = document.getElementById("guestMenuSearchClear");
+  const searchStatus = document.getElementById("guestMenuSearchStatus");
+  const searchEmpty = document.getElementById("guestSearchEmpty");
+
+  if (menuSearch && searchClear && searchStatus && searchEmpty) {
+    const categories = [...form.querySelectorAll(".guest-category")];
+    menuSearch.addEventListener("input", () => {
+      const terms = menuSearch.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+      let visibleProductCount = 0;
+
+      categories.forEach((category) => {
+        let visibleInCategory = 0;
+        category.querySelectorAll(".guest-product").forEach((card) => {
+          const searchableText = [...card.querySelectorAll(
+            ".guest-product-category, .guest-product-copy h3, .guest-product-copy p, .guest-addons label"
+          )]
+            .map((element) => element.textContent)
+            .join(" ")
+            .toLocaleLowerCase();
+          const matches = terms.every((term) => searchableText.includes(term));
+          card.hidden = !matches;
+          if (matches) {
+            visibleInCategory += 1;
+            visibleProductCount += 1;
+          }
+        });
+        category.hidden = visibleInCategory === 0;
+      });
+
+      const query = terms.length > 0;
+      searchClear.hidden = !query;
+      searchStatus.textContent = query
+        ? `${visibleProductCount} ${visibleProductCount === 1 ? "item" : "items"} found`
+        : "";
+      searchStatus.hidden = !query;
+      searchEmpty.hidden = visibleProductCount > 0;
+    });
+
+    searchClear.addEventListener("click", () => {
+      menuSearch.value = "";
+      menuSearch.dispatchEvent(new Event("input", {bubbles: true}));
+      menuSearch.focus();
+    });
+  }
 
   function setQuantity(card, nextValue) {
     const quantity = card.querySelector(".guest-quantity");
