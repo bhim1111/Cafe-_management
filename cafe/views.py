@@ -980,25 +980,51 @@ class QRGuestManifestView(View):
                 "display": "standalone",
                 "background_color": "#f7f8f6",
                 "theme_color": "#e96b2c",
-                "icons": [
-                    {
-                        "src": f"{settings.STATIC_URL.rstrip('/')}/cafe/icons/cafe-app.svg",
-                        "sizes": "any",
-                        "type": "image/svg+xml",
-                        "purpose": "any",
-                    },
-                    {
-                        "src": f"{settings.STATIC_URL.rstrip('/')}/cafe/icons/cafe-app-192.png",
-                        "sizes": "192x192",
-                        "type": "image/png",
-                    },
-                    {
-                        "src": f"{settings.STATIC_URL.rstrip('/')}/cafe/icons/cafe-app-512.png",
-                        "sizes": "512x512",
-                        "type": "image/png",
-                        "purpose": "any maskable",
-                    },
-                ],
+                "icons": _cafe_pwa_icons(),
+            }
+        )
+        response["Content-Type"] = "application/manifest+json"
+        response["Cache-Control"] = "no-cache"
+        return response
+
+
+def _cafe_pwa_icons():
+    static_root = settings.STATIC_URL.rstrip("/")
+    return [
+        {
+            "src": f"{static_root}/cafe/icons/cafe-app.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any",
+        },
+        {
+            "src": f"{static_root}/cafe/icons/cafe-app-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+        },
+        {
+            "src": f"{static_root}/cafe/icons/cafe-app-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable",
+        },
+    ]
+
+
+class POSManifestView(View):
+    def get(self, request):
+        start_url = reverse("dashboard")
+        response = JsonResponse(
+            {
+                "id": start_url,
+                "name": "Cafe POS",
+                "short_name": "Cafe POS",
+                "start_url": start_url,
+                "scope": "/",
+                "display": "standalone",
+                "background_color": "#f7f8f6",
+                "theme_color": "#e96b2c",
+                "icons": _cafe_pwa_icons(),
             }
         )
         response["Content-Type"] = "application/manifest+json"
@@ -1017,6 +1043,20 @@ class QRGuestServiceWorkerView(View):
             content_type="application/javascript",
         )
         response["Cache-Control"] = "no-cache"
+        return response
+
+
+class POSServiceWorkerView(View):
+    def get(self, request):
+        worker_path = finders.find("cafe/pos-service-worker.js")
+        if not worker_path:
+            raise Http404("The POS service worker is unavailable.")
+        response = FileResponse(
+            open(worker_path, "rb"),
+            content_type="application/javascript",
+        )
+        response["Cache-Control"] = "no-cache"
+        response["Service-Worker-Allowed"] = "/"
         return response
 
 

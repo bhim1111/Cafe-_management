@@ -973,6 +973,34 @@ class PageSmokeTests(TestCase):
         self.assertContains(response, 'id="sidebarBackdrop"')
         self.assertContains(response, 'aria-controls="sidebar" aria-expanded="false"')
 
+    @override_settings(
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        }
+    )
+    def test_pos_pwa_covers_authenticated_and_login_pages(self):
+        manifest_url = reverse("pos-manifest")
+        page = self.client.get(reverse("dashboard"))
+        manifest = self.client.get(manifest_url)
+        worker = self.client.get(reverse("pos-service-worker"))
+        worker_script = b"".join(worker.streaming_content).decode()
+
+        self.assertContains(page, f'<link rel="manifest" href="{manifest_url}">')
+        self.assertContains(page, 'id="posInstallGuide"')
+        self.assertEqual(manifest.status_code, 200)
+        self.assertEqual(manifest["Content-Type"], "application/manifest+json")
+        self.assertEqual(manifest.json()["start_url"], reverse("dashboard"))
+        self.assertEqual(manifest.json()["scope"], "/")
+        self.assertEqual(worker.status_code, 200)
+        self.assertEqual(worker["Service-Worker-Allowed"], "/")
+        self.assertIn("check whether it completed before trying again", worker_script)
+
+        self.client.logout()
+        login_page = self.client.get(reverse("login"))
+        self.assertContains(login_page, f'<link rel="manifest" href="{manifest_url}">')
+        self.assertContains(login_page, 'id="posInstallGuide"')
+
     def test_menu_import_requires_review_then_adds_products_and_categories(self):
         response = self.client.post(
             reverse("menu-import"),

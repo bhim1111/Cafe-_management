@@ -169,3 +169,68 @@
     updatePaymentFields();
   });
 })();
+
+(() => {
+  const installGuide = document.getElementById("posInstallGuide");
+  if (!installGuide) return;
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/service-worker.js", {scope: "/"})
+      .catch((error) => console.error("Could not register the Cafe POS service worker.", error));
+  }
+
+  const installAction = document.getElementById("posInstallAction");
+  const installSteps = document.getElementById("posInstallSteps");
+  let installPromptEvent = null;
+  const isIosDevice = /iphone|ipad|ipod/i.test(navigator.userAgent)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches
+    || navigator.standalone === true;
+
+  if (!isStandalone && (isIosDevice || window.matchMedia("(pointer: coarse)").matches)) {
+    installGuide.hidden = false;
+  }
+
+  installAction.addEventListener("click", async () => {
+    if (installPromptEvent) {
+      const promptEvent = installPromptEvent;
+      installPromptEvent = null;
+      try {
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice.outcome === "accepted") {
+          installGuide.hidden = true;
+        } else {
+          installAction.textContent = "How to install";
+        }
+      } catch (error) {
+        console.error("Could not show the Cafe POS install prompt.", error);
+        installAction.textContent = "How to install";
+      }
+      return;
+    }
+
+    installSteps.textContent = isIosDevice
+      ? "In Safari, tap Share, then choose Add to Home Screen."
+      : "Open your browser menu, then choose Install app or Add to Home screen.";
+    installSteps.hidden = !installSteps.hidden;
+    installAction.setAttribute("aria-expanded", String(!installSteps.hidden));
+  });
+
+  document.getElementById("posInstallDismiss").addEventListener("click", () => {
+    installGuide.hidden = true;
+  });
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    installPromptEvent = event;
+    installGuide.hidden = false;
+    installAction.textContent = "Install POS";
+    installSteps.hidden = true;
+    installAction.setAttribute("aria-expanded", "false");
+  });
+
+  window.addEventListener("appinstalled", () => {
+    installGuide.hidden = true;
+  });
+})();
