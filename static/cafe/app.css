@@ -335,3 +335,30 @@ body{background:#f6f7f5;color:var(--ink)}
 .payment-credit-customer{margin-bottom:8px}
 .payment-credit-customer .form-label{margin-bottom:5px}
 .payment-amount-field>small{display:block;margin-top:-7px;margin-bottom:8px;font-size:9px}
+html{scroll-behavior:smooth;scroll-padding-top:calc(72px + env(safe-area-inset-top))}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+@media(max-width:900px){
+  .sidebar{height:100vh;height:100dvh;padding-top:max(23px,env(safe-area-inset-top));padding-bottom:max(14px,env(safe-area-inset-bottom));overscroll-behavior:contain}
+  .side-nav a{min-height:44px;display:flex;align-items:center}
+  .menu-toggle{min-width:44px;min-height:44px;display:grid;place-items:center}
+  .pos-mobile-cart-bar{padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}
+  .pos-mobile-cart-bar>a{min-height:44px}
+}
+@media(max-width:576px){
+  .topbar{padding-top:max(8px,env(safe-area-inset-top))}
+  .page-content{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  body:not(.guest-order-page) .form-control,body:not(.guest-order-page) .form-select{font-size:16px}
+  .category-pill{min-height:42px;padding-right:14px;padding-left:14px}
+  .product-tile{padding:10px;border-radius:14px}
+  .add-product{width:40px;height:40px;right:8px;bottom:8px;border-radius:12px;font-size:14px}
+  .cart-items{max-height:min(38vh,300px);overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .cart-fields .form-select{min-height:44px}
+  .order-type{min-height:44px;font-size:10px}
+  .quantity-control{gap:12px}
+  .quantity-control button{width:40px;height:40px;border-radius:10px;font-size:17px}
+  .payment-choices{gap:6px;flex-wrap:wrap}
+  .payment-choices label{min-height:40px;padding:8px 10px;border-radius:8px;background:#f7f8f6}
+  .login-wrap{min-height:100vh;min-height:100svh;padding:max(20px,env(safe-area-inset-top)) 14px max(20px,env(safe-area-inset-bottom))}
+  .sidebar{width:min(300px,88vw)}
+  .sidebar-bottom{padding-bottom:max(4px,env(safe-area-inset-bottom))}
+}
