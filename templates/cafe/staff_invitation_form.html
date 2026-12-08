@@ -1,0 +1,23 @@
+{% extends "cafe/base.html" %}
+{% block title %}Invite staff · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">TEAM ACCESS</p><h1>Invite staff</h1><p class="muted">We’ll email them a secure link to choose their password.</p></div></div>
+<div class="form-card">
+  <form method="post">
+    {% csrf_token %}
+    {% for field in form %}
+    <div class="mb-3">
+      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+    </div>
+    {% endfor %}
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="d-flex gap-2 mt-4">
+      <button class="btn btn-coffee"><i class="fa-solid fa-paper-plane me-2"></i>Send invitation</button>
+      <a class="btn btn-light" href="{% url 'staff' %}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

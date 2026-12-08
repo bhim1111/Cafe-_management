@@ -1,0 +1,13 @@
+{% extends "cafe/base.html" %}
+{% block title %}Accept staff invitation · Cafe POS{% endblock %}
+{% block unauthenticated %}
+<div class="login-wrap"><div class="login-card">
+  <div class="brand login-brand"><span class="brand-mark"><i class="fa-solid fa-mug-hot"></i></span><span>Cafe POS<small>STAFF INVITATION</small></span></div>
+  <p class="eyebrow mt-4">JOIN YOUR TEAM</p><h1>Set your password</h1>
+  {% include "cafe/staff_invitation_accept_content.html" %}
+</div></div>
+{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">TEAM ACCESS</p><h1>Accept staff invitation</h1></div></div>
+<div class="form-card">{% include "cafe/staff_invitation_accept_content.html" %}</div>
+{% endblock %}

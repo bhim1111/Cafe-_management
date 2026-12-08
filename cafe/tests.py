@@ -1601,6 +1601,110 @@ class PageSmokeTests(TestCase):
         )
 
 
+class StaffInvitationTests(TestCase):
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        self.admin = get_user_model().objects.create_user(
+            username="invitation-admin",
+            password="long-safe-password",
+        )
+        StaffProfile.objects.create(user=self.admin, role=StaffProfile.Role.ADMIN)
+        self.client.force_login(self.admin)
+
+    def invitation_data(self):
+        return {
+            "first_name": "Rita",
+            "last_name": "Cook",
+            "email": "rita.cook@example.test",
+            "role": StaffProfile.Role.KITCHEN,
+        }
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_admin_can_invite_staff_and_invitee_sets_password(self):
+        self.assertContains(self.client.get(reverse("staff")), "Invite staff")
+        self.assertEqual(self.client.get(reverse("staff-invite")).status_code, 200)
+        response = self.client.post(reverse("staff-invite"), self.invitation_data())
+        self.assertRedirects(response, reverse("staff"), fetch_redirect_response=False)
+
+        user = get_user_model().objects.get(email="rita.cook@example.test")
+        profile = StaffProfile.all_objects.get(user=user)
+        self.assertEqual(user.username, "ritacook")
+        self.assertEqual(user.get_full_name(), "Rita Cook")
+        self.assertEqual(profile.restaurant_id, self.restaurant.pk)
+        self.assertEqual(profile.role, StaffProfile.Role.KITCHEN)
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.has_usable_password())
+        self.assertEqual(mail.outbox[0].to, ["rita.cook@example.test"])
+        self.assertIn(user.username, mail.outbox[0].body)
+
+        invitation_link = next(
+            line for line in mail.outbox[0].body.splitlines()
+            if "/staff/invitations/accept/" in line
+        )
+        invitation_url = urlparse(invitation_link).path
+        with mock.patch("cafe.views.STAFF_INVITATION_MAX_AGE", -1):
+            self.assertEqual(self.client.get(invitation_url).status_code, 410)
+        self.client.logout()
+        self.assertContains(self.client.get(invitation_url), "Set your password")
+
+        invalid_password = self.client.post(
+            invitation_url,
+            {"new_password1": "first-safe-password-124!", "new_password2": "different-safe-password-125!"},
+        )
+        self.assertEqual(invalid_password.status_code, 400)
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+
+        accepted = self.client.post(
+            invitation_url,
+            {
+                "new_password1": "A-very-safe-password-938!",
+                "new_password2": "A-very-safe-password-938!",
+            },
+        )
+        self.assertRedirects(accepted, reverse("dashboard"), fetch_redirect_response=False)
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.check_password("A-very-safe-password-938!"))
+        self.assertEqual(self.client.get(reverse("dashboard"))["Location"], reverse("kitchen"))
+        self.assertEqual(self.client.get(invitation_url).status_code, 400)
+
+    def test_non_admin_cannot_create_staff_invites(self):
+        manager = get_user_model().objects.create_user(
+            username="invitation-manager",
+            password="long-safe-password",
+        )
+        StaffProfile.objects.create(user=manager, role=StaffProfile.Role.MANAGER)
+        self.client.force_login(manager)
+
+        self.assertEqual(self.client.get(reverse("staff-invite")).status_code, 403)
+        self.assertEqual(
+            self.client.post(reverse("staff-invite"), self.invitation_data()).status_code,
+            403,
+        )
+        self.assertFalse(get_user_model().objects.filter(email="rita.cook@example.test").exists())
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend")
+    def test_failed_invitation_email_is_reported_and_pending_invite_can_be_resent(self):
+        with mock.patch("cafe.views.send_mail", side_effect=smtplib.SMTPException("mail unavailable")):
+            response = self.client.post(reverse("staff-invite"), self.invitation_data())
+        self.assertRedirects(response, reverse("staff"), fetch_redirect_response=False)
+
+        user = get_user_model().objects.get(email="rita.cook@example.test")
+        profile = StaffProfile.all_objects.get(user=user)
+        staff_page = self.client.get(reverse("staff"))
+        self.assertContains(staff_page, "could not be sent")
+        self.assertContains(staff_page, "Resend invite")
+
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            resent = self.client.post(reverse("staff-resend-invitation", args=[profile.pk]))
+        self.assertRedirects(resent, reverse("staff"), fetch_redirect_response=False)
+        self.assertEqual(mail.outbox[0].to, [user.email])
+
+
 class SubscriptionFlowTests(TestCase):
     def setUp(self):
         self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()

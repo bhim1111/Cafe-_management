@@ -9,6 +9,7 @@ from io import BytesIO
 from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.contrib.auth import get_user_model, login
+from django.contrib.auth.forms import SetPasswordForm
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core import signing
@@ -43,6 +44,7 @@ from .forms import (
     RecipeForm,
     ProductAddonForm,
     RestaurantSignupForm,
+    StaffInvitationForm,
     StaffRoleForm,
     SupplierForm,
     TableForm,
@@ -84,6 +86,8 @@ from .tenant_context import get_current_restaurant_id, restaurant_context
 
 EMAIL_VERIFICATION_SALT = "cafe.restaurant-email-verification"
 EMAIL_VERIFICATION_MAX_AGE = 60 * 60 * 24
+STAFF_INVITATION_SALT = "cafe.staff-invitation"
+STAFF_INVITATION_MAX_AGE = 60 * 60 * 24
 logger = logging.getLogger(__name__)
 
 
@@ -124,6 +128,86 @@ def _send_verification_email(request, user, restaurant):
         logger.exception("Could not send verification email for pending user %s.", user.pk)
         return False
     return True
+
+
+def _send_staff_invitation_email(request, profile):
+    user = profile.user
+    token = signing.dumps(
+        {"user_id": user.pk, "restaurant_id": profile.restaurant_id, "email": user.email},
+        salt=STAFF_INVITATION_SALT,
+    )
+    link = request.build_absolute_uri(
+        reverse("staff-invitation-accept", kwargs={"token": token})
+    )
+    try:
+        sent = send_mail(
+            f"Invitation to join {profile.restaurant.name} on Cafe POS",
+            (
+                f"Hello {user.get_full_name() or user.get_username()},\n\n"
+                f"You have been invited to join {profile.restaurant.name} as "
+                f"{profile.get_role_display()}.\n\n"
+                f"Your login username is: {user.get_username()}\n"
+                f"Set your password using this link:\n{link}\n\n"
+                "This invitation expires in 24 hours. If you were not expecting it, you can ignore this email."
+            ),
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            fail_silently=False,
+        )
+    except (OSError, smtplib.SMTPException):
+        logger.exception("Could not send staff invitation for pending user %s.", user.pk)
+        return False
+    if sent != 1:
+        logger.error("Staff invitation email was not accepted for pending user %s.", user.pk)
+        return False
+    return True
+
+
+def _staff_invitation_user(token, *, lock=False):
+    try:
+        data = signing.loads(
+            token,
+            salt=STAFF_INVITATION_SALT,
+            max_age=STAFF_INVITATION_MAX_AGE,
+        )
+    except signing.SignatureExpired:
+        return None, "This invitation link has expired. Ask an admin to resend it.", 410
+    except signing.BadSignature:
+        return None, "This invitation link is invalid. Ask an admin to resend it.", 400
+
+    if not isinstance(data, dict):
+        return None, "This invitation link is invalid. Ask an admin to resend it.", 400
+    users = get_user_model().objects.filter(
+        pk=data.get("user_id"),
+        email__iexact=data.get("email", ""),
+        is_active=False,
+    )
+    if lock:
+        users = users.select_for_update()
+    user = users.first()
+    if not user or user.has_usable_password():
+        return None, "This invitation is no longer active. If you already set your password, sign in.", 400
+
+    profile = StaffProfile.all_objects.select_related("restaurant").filter(user_id=user.pk).first()
+    if (
+        not profile
+        or profile.restaurant_id != data.get("restaurant_id")
+        or not profile.restaurant.is_active
+    ):
+        return None, "This invitation is no longer active. Ask an admin to resend it.", 400
+    return (user, profile), "", 200
+
+
+def _unique_staff_username(email):
+    base = slugify(email.partition("@")[0])[:130] or "staff"
+    username = base
+    suffix = 2
+    user_model = get_user_model()
+    while user_model.objects.filter(username__iexact=username).exists():
+        ending = f"-{suffix}"
+        username = f"{base[:150 - len(ending)]}{ending}"
+        suffix += 1
+    return username
 
 
 class RestaurantSignupView(View):
@@ -278,6 +362,64 @@ class EmailVerificationResendView(View):
         return redirect("signup-pending")
 
 
+class StaffInvitationAcceptView(View):
+    template_name = "cafe/staff_invitation_accept.html"
+
+    def render_invalid(self, request, message, status):
+        return render(
+            request,
+            self.template_name,
+            {"invitation_error": message, "login_url": reverse("login")},
+            status=status,
+        )
+
+    def get(self, request, token):
+        invitation, error, status = _staff_invitation_user(token)
+        if error:
+            return self.render_invalid(request, error, status)
+        user, profile = invitation
+        form = SetPasswordForm(user)
+        for field in form.fields.values():
+            field.widget.attrs["class"] = "form-control"
+        return render(
+            request,
+            self.template_name,
+            {
+                "form": form,
+                "username": user.get_username(),
+                "restaurant_name": profile.restaurant.name,
+            },
+        )
+
+    def post(self, request, token):
+        with transaction.atomic():
+            invitation, error, status = _staff_invitation_user(token, lock=True)
+            if error:
+                return self.render_invalid(request, error, status)
+            user, profile = invitation
+            form = SetPasswordForm(user, request.POST)
+            for field in form.fields.values():
+                field.widget.attrs["class"] = "form-control"
+            if not form.is_valid():
+                return render(
+                    request,
+                    self.template_name,
+                    {
+                        "form": form,
+                        "username": user.get_username(),
+                        "restaurant_name": profile.restaurant.name,
+                    },
+                    status=400,
+                )
+            user = form.save(commit=False)
+            user.is_active = True
+            user.save(update_fields=["password", "is_active"])
+
+        login(request, user)
+        messages.success(request, f"Your account for {profile.restaurant.name} is ready.")
+        return redirect("dashboard")
+
+
 class CafeRoleRequiredMixin(LoginRequiredMixin):
     allowed_roles = ()
 
@@ -314,6 +456,79 @@ class StaffListView(AdminOnlyMixin, TemplateView):
             StaffProfile.objects.select_related("user").order_by("-user__is_active", "user__username")
         )
         return context
+
+
+def _notify_staff_invitation(request, profile):
+    if not _send_staff_invitation_email(request, profile):
+        messages.error(
+            request,
+            f"The account was saved, but the invitation email to {profile.user.email} could not be sent. "
+            "Check email delivery, then resend the invitation.",
+        )
+    elif settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+        messages.warning(
+            request,
+            "Email delivery is in console mode. The invitation link is in the application logs, not the recipient's inbox.",
+        )
+    else:
+        messages.success(request, f"Invitation sent to {profile.user.email}.")
+
+
+class StaffInvitationCreateView(AdminOnlyMixin, View):
+    template_name = "cafe/staff_invitation_form.html"
+
+    def get(self, request):
+        return render(request, self.template_name, {"form": StaffInvitationForm()})
+
+    def post(self, request):
+        form = StaffInvitationForm(request.POST)
+        if not form.is_valid():
+            return render(request, self.template_name, {"form": form}, status=400)
+
+        restaurant = Restaurant.objects.filter(
+            pk=get_current_restaurant_id(),
+            is_active=True,
+        ).first()
+        if not restaurant:
+            raise Http404("The active restaurant workspace could not be found.")
+
+        user_model = get_user_model()
+        email = form.cleaned_data["email"]
+        with transaction.atomic():
+            if user_model.objects.filter(email__iexact=email).exists():
+                form.add_error("email", "An account with this email already exists.")
+                return render(request, self.template_name, {"form": form}, status=400)
+
+            user = user_model(
+                username=_unique_staff_username(email),
+                email=email,
+                first_name=form.cleaned_data["first_name"],
+                last_name=form.cleaned_data["last_name"],
+                is_active=False,
+            )
+            user.set_unusable_password()
+            user.save()
+            profile = StaffProfile.objects.create(
+                user=user,
+                role=form.cleaned_data["role"],
+            )
+
+        _notify_staff_invitation(request, profile)
+        return redirect("staff")
+
+
+class StaffInvitationResendView(AdminOnlyMixin, View):
+    def post(self, request, pk):
+        profile = get_object_or_404(
+            StaffProfile.objects.select_related("user", "restaurant"),
+            pk=pk,
+        )
+        if profile.user.is_active or profile.user.has_usable_password():
+            messages.error(request, "Only pending invitations can be resent.")
+            return redirect("staff")
+
+        _notify_staff_invitation(request, profile)
+        return redirect("staff")
 
 
 class StaffRoleUpdateView(AdminOnlyMixin, UpdateView):

@@ -72,6 +72,29 @@ class StaffRoleForm(forms.ModelForm):
         self.fields["role"].widget.attrs["class"] = "form-select"
 
 
+class StaffInvitationForm(forms.Form):
+    first_name = forms.CharField(max_length=150, label="First name")
+    last_name = forms.CharField(max_length=150, required=False, label="Last name")
+    email = forms.EmailField(max_length=254)
+    role = forms.ChoiceField(
+        choices=StaffProfile.Role.choices,
+        initial=StaffProfile.Role.CASHIER,
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs["class"] = (
+                "form-select" if isinstance(field.widget, forms.Select) else "form-control"
+            )
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if get_user_model().objects.filter(email__iexact=email).exists():
+            raise ValidationError("An account with this email already exists.")
+        return email
+
+
 class ProductForm(BootstrapModelForm):
     class Meta:
         model = Product

@@ -1,0 +1,19 @@
+{% if invitation_error %}
+  <div class="alert alert-danger">{{ invitation_error }}</div>
+  <p class="muted mb-0">If you have already accepted this invitation, <a class="text-coffee fw-semibold" href="{{ login_url }}">sign in</a>.</p>
+{% else %}
+  <p class="muted">You’ve been invited to {{ restaurant_name }}. Your username is <strong>{{ username }}</strong>.</p>
+  <form method="post">
+    {% csrf_token %}
+    {% for field in form %}
+    <div class="mb-3">
+      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% if field.help_text %}<div class="form-text">{{ field.help_text|safe }}</div>{% endif %}
+      {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+    </div>
+    {% endfor %}
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    <button class="btn btn-coffee w-100 py-2">Set password and join</button>
+  </form>
+{% endif %}

@@ -35,6 +35,7 @@ class SubscriptionAccessMiddleware:
         "/signup/",
         "/verify-email/",
         "/resend-verification/",
+        "/staff/invitations/accept/",
         "/subscription/",
         "/static/",
         "/media/",
