@@ -941,6 +941,108 @@ class POSWorkflowTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_waiter_can_create_orders_but_cannot_collect_payments(self):
+        waiter = get_user_model().objects.create_user(username="floor-waiter", password="long-safe-password")
+        StaffProfile.objects.create(user=waiter, role=StaffProfile.Role.WAITER)
+        table = CafeTable.objects.create(number=31, name="Waiter table")
+        reservation_table = CafeTable.objects.create(number=32, name="Waiter reservation")
+        customer = Customer.objects.create(name="Private Customer", phone="555-0101")
+        self.client.force_login(waiter)
+
+        self.assertRedirects(
+            self.client.get(reverse("dashboard")),
+            reverse("pos"),
+            fetch_redirect_response=False,
+        )
+        pos = self.client.get(reverse("pos"))
+        self.assertEqual(pos.status_code, 200)
+        self.assertTrue(pos.context["is_waiter"])
+        self.assertEqual(pos.context["customers"].count(), 0)
+        self.assertNotContains(pos, customer.name)
+        self.assertNotContains(pos, "Cash closing")
+        self.assertContains(pos, 'id="discountInput" type="hidden"')
+
+        create_response = self.client.post(
+            reverse("order-create"),
+            data=json.dumps(
+                {
+                    "items": [{"product_id": self.product.pk, "quantity": 1}],
+                    "order_type": Order.Type.DINE_IN,
+                    "table_id": table.pk,
+                    "discount": "0",
+                    "notes": "No onions",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(create_response.status_code, 201)
+        order = Order.objects.get(pk=create_response.json()["order_id"])
+        self.assertEqual(order.staff, waiter)
+        self.assertEqual(order.table, table)
+        self.assertFalse(order.payment.is_settled)
+        self.assertFalse(self.client.get(reverse("orders")).context["can_record_payment"])
+        self.assertEqual(self.client.get(reverse("order-detail", args=[order.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse("tables")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("attendance")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("cash-closing")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("kitchen")).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                reverse("checkout"),
+                data=json.dumps(
+                    {
+                        "items": [{"product_id": self.product.pk, "quantity": 1}],
+                        "order_type": Order.Type.TAKEAWAY,
+                        "payment_method": Payment.Method.CASH,
+                    }
+                ),
+                content_type="application/json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("order-pay", args=[order.pk]),
+                {"payment_method": "cash", "amount_received": "10.00"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("order-status", args=[order.pk]),
+                {"status": Order.Status.PREPARING},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("table-reservation", args=[reservation_table.pk]),
+                {"action": "reserve"},
+            ).status_code,
+            302,
+        )
+        reservation_table.refresh_from_db()
+        self.assertTrue(reservation_table.is_reserved)
+
+        for restricted_data in (
+            {"customer_id": customer.pk, "discount": "0"},
+            {"discount": "1.00"},
+        ):
+            payload = {
+                "items": [{"product_id": self.product.pk, "quantity": 1}],
+                "order_type": Order.Type.TAKEAWAY,
+                **restricted_data,
+            }
+            with self.subTest(payload=restricted_data):
+                self.assertEqual(
+                    self.client.post(
+                        reverse("order-create"),
+                        data=json.dumps(payload),
+                        content_type="application/json",
+                    ).status_code,
+                    403,
+                )
+
     def test_staff_can_clock_in_and_out_once_per_shift(self):
         self.client.force_login(self.staff)
 

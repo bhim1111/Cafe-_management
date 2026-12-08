@@ -428,7 +428,7 @@ class AdminOnlyMixin(CafeRoleRequiredMixin):
 
 
 class TransactionStaffRequiredMixin(CafeRoleRequiredMixin):
-    allowed_roles = ("admin", "manager", "cashier")
+    allowed_roles = ("admin", "manager", "cashier", "waiter")
 
 
 class KitchenStaffRequiredMixin(CafeRoleRequiredMixin):
@@ -582,7 +582,7 @@ class StaffActiveUpdateView(AdminOnlyMixin, View):
 
 class AttendanceView(CafeRoleRequiredMixin, TemplateView):
     template_name = "cafe/attendance.html"
-    allowed_roles = ("admin", "manager", "cashier", "kitchen")
+    allowed_roles = ("admin", "manager", "cashier", "waiter", "kitchen")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -649,6 +649,8 @@ class DashboardView(ManagerRequiredMixin, TemplateView):
             role = getattr(getattr(request.user, "staffprofile", None), "role", None)
             if role == StaffProfile.Role.CASHIER:
                 return redirect("pos")
+            if role == StaffProfile.Role.WAITER:
+                return redirect("pos")
             if role == StaffProfile.Role.KITCHEN:
                 return redirect("kitchen")
         return super().dispatch(request, *args, **kwargs)
@@ -698,10 +700,12 @@ class DashboardView(ManagerRequiredMixin, TemplateView):
 
 class POSView(CafeRoleRequiredMixin, TemplateView):
     template_name = "cafe/pos.html"
-    allowed_roles = ("admin", "manager", "cashier")
+    allowed_roles = ("admin", "manager", "cashier", "waiter")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        role = getattr(getattr(self.request.user, "staffprofile", None), "role", None)
+        is_waiter = role == StaffProfile.Role.WAITER
         requested_table = self.request.GET.get("table", "")
         selected_table = None
         if requested_table.isdigit():
@@ -716,7 +720,8 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
                 .prefetch_related("addons")
             ),
             tables=CafeTable.objects.filter(is_active=True),
-            customers=Customer.objects.all(),
+            customers=Customer.objects.none() if is_waiter else Customer.objects.all(),
+            is_waiter=is_waiter,
             cafe_settings=CafeSettings.current(),
             selected_table_id=selected_table.pk if selected_table else "",
             initial_order_type=Order.Type.DINE_IN if selected_table else Order.Type.TAKEAWAY,
@@ -951,7 +956,9 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         }
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
-        context["customers"] = Customer.objects.all()
+        context["customers"] = (
+            Customer.objects.none() if role == StaffProfile.Role.WAITER else Customer.objects.all()
+        )
         unpaid_orders = Order.objects.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED)
         context["unpaid_count"] = unpaid_orders.count()
         context["unpaid_total"] = unpaid_orders.aggregate(total=Sum("payment__amount"))["total"] or Decimal("0")
@@ -1334,7 +1341,7 @@ class TableArchiveView(ManagerRequiredMixin, View):
 
 
 class TableReservationView(CafeRoleRequiredMixin, View):
-    allowed_roles = ("admin", "manager", "cashier")
+    allowed_roles = ("admin", "manager", "cashier", "waiter")
 
     @transaction.atomic
     def post(self, request, pk):
@@ -1818,13 +1825,22 @@ class CheckoutView(CafeRoleRequiredMixin, View):
 
 
 class CreateOrderView(CafeRoleRequiredMixin, View):
-    allowed_roles = ("admin", "manager", "cashier")
+    allowed_roles = ("admin", "manager", "cashier", "waiter")
 
     def post(self, request):
         try:
             payload = json.loads(request.body)
             if not isinstance(payload, dict):
                 raise ValidationError("Order data must be an object.")
+            role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+            if role == StaffProfile.Role.WAITER:
+                if payload.get("customer_id") not in (None, ""):
+                    raise PermissionDenied
+                try:
+                    if Decimal(str(payload.get("discount", "0"))) != 0:
+                        raise PermissionDenied
+                except InvalidOperation:
+                    pass
             order = create_order_for_later_payment(
                 cart=payload.get("items"),
                 order_type=payload.get("order_type", ""),

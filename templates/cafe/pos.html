@@ -29,7 +29,7 @@
   <div class="cart-bottom">
    <div id="orderBuildDetails">
     <label class="form-label small-label" for="orderNotes">Order note</label><input id="orderNotes" class="form-control" maxlength="500" placeholder="e.g. Oat milk, less ice">
-    <div class="discount-row"><label for="discountInput">Discount</label><div class="discount-input"><span>{{ cafe_brand.currency }}</span><input id="discountInput" type="number" min="0" step="0.01" value="0"></div></div>
+    {% if is_waiter %}<input id="discountInput" type="hidden" value="0">{% else %}<div class="discount-row"><label for="discountInput">Discount</label><div class="discount-input"><span>{{ cafe_brand.currency }}</span><input id="discountInput" type="number" min="0" step="0.01" value="0"></div></div>{% endif %}
    </div>
    <div class="bill-line"><span>Subtotal</span><strong id="subtotalText">{{ cafe_brand.currency }} 0.00</strong></div>
    <div class="bill-line"><span>Tax (<span id="taxRate">{{ cafe_brand.tax_rate }}</span>%)</span><strong id="taxText">{{ cafe_brand.currency }} 0.00</strong></div>

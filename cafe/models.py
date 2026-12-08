@@ -133,6 +133,7 @@ class StaffProfile(TenantOwnedModel):
         ADMIN = "admin", "Admin"
         MANAGER = "manager", "Manager"
         CASHIER = "cashier", "Cashier"
+        WAITER = "waiter", "Waiter"
         KITCHEN = "kitchen", "Kitchen staff"
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)

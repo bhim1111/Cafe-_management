@@ -18,7 +18,7 @@
   {% else %}
    <div class="table-order {% if table.is_reserved %}reserved-copy{% else %}available-copy{% endif %}">{% if table.is_reserved %}Held for a reservation.{% else %}Ready for your next guest.{% endif %}</div>
    <a class="btn btn-coffee btn-sm w-100 mt-2" href="{% url 'pos' %}?table={{ table.pk }}"><i class="fa-solid fa-receipt me-1"></i>{% if table.is_reserved %}Start reserved order{% else %}Take order{% endif %}</a>
-   {% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' or staff_role == 'cashier' %}<form method="post" action="{% url 'table-reservation' table.pk %}" class="mt-2">{% csrf_token %}{% if table.is_reserved %}<input type="hidden" name="action" value="release"><button class="btn btn-light btn-sm w-100">Release reservation</button>{% else %}<input type="hidden" name="action" value="reserve"><button class="btn btn-light btn-sm w-100">Reserve table</button>{% endif %}</form>{% endif %}
+   {% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' or staff_role == 'cashier' or staff_role == 'waiter' %}<form method="post" action="{% url 'table-reservation' table.pk %}" class="mt-2">{% csrf_token %}{% if table.is_reserved %}<input type="hidden" name="action" value="release"><button class="btn btn-light btn-sm w-100">Release reservation</button>{% else %}<input type="hidden" name="action" value="reserve"><button class="btn btn-light btn-sm w-100">Reserve table</button>{% endif %}</form>{% endif %}
   {% endif %}
  </div></div>
  {% endwith %}
