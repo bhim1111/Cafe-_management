@@ -48,7 +48,7 @@
   {% if selected_order %}
   <div class="workspace-header">
    <div><p class="eyebrow">SELECTED ORDER</p><h2>{{ selected_order.number }}</h2><small>{{ selected_order.created_at|date:"d M Y · g:i A" }}</small></div>
-   <div class="workspace-actions">{% if not selected_order.payment.is_settled and selected_order.status == 'pending' and can_record_payment %}<a class="btn btn-sm btn-light" href="{% url 'order-edit' selected_order.pk %}">Edit details</a>{% endif %}<span class="status status-{{ selected_order.status }}">{{ selected_order.get_status_display }}</span><a class="btn btn-sm btn-light" href="{% url 'receipt' selected_order.pk %}" title="Print receipt"><i class="fa-solid fa-print"></i></a></div>
+   <div class="workspace-actions">{% if not selected_order.payment.is_settled and selected_order.status == 'pending' and can_edit_order %}<a class="btn btn-sm btn-light" href="{% url 'order-edit' selected_order.pk %}">Edit details</a>{% endif %}<span class="status status-{{ selected_order.status }}">{{ selected_order.get_status_display }}</span><a class="btn btn-sm btn-light" href="{% url 'receipt' selected_order.pk %}" title="Print receipt"><i class="fa-solid fa-print"></i></a></div>
   </div>
 
   <div class="workspace-grid">
@@ -76,11 +76,11 @@
     </div>
 
     {% if selected_order.status != 'cancelled' %}
-    <div class="service-actions">
+    {% if can_update_status %}<div class="service-actions">
      {% if selected_order.status == 'pending' %}<form method="post" action="{% url 'order-status' selected_order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="preparing"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-coffee">Start preparing</button></form>
      {% elif selected_order.status == 'preparing' %}<form method="post" action="{% url 'order-status' selected_order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="ready"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-coffee">Mark ready</button></form>
      {% elif selected_order.status == 'ready' %}<form method="post" action="{% url 'order-status' selected_order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="completed"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-coffee">Complete order</button></form>{% endif %}
-    </div>
+    </div>{% endif %}
     {% endif %}
 
     {% if not selected_order.payment.is_settled and selected_order.status != 'cancelled' and can_record_payment %}

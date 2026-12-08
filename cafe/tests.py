@@ -85,6 +85,14 @@ class POSWorkflowTests(TestCase):
         data.update(overrides)
         return create_paid_order(**data)
 
+    def login_as_manager(self):
+        manager = get_user_model().objects.create_user(
+            username="workflow-manager",
+            password="long-safe-password",
+        )
+        StaffProfile.objects.create(user=manager, role=StaffProfile.Role.MANAGER)
+        self.client.force_login(manager)
+
     def test_qr_menu_is_available_without_staff_login_and_hides_unavailable_products(self):
         table = CafeTable.objects.create(number=12)
         unavailable = Product.objects.create(
@@ -410,7 +418,7 @@ class POSWorkflowTests(TestCase):
             customer_id=customer.pk,
             allow_partial_credit=True,
         )
-        self.client.force_login(self.staff)
+        self.login_as_manager()
         response = self.client.get(reverse("reports"))
         card_total = next(payment["total"] for payment in response.context["payments"] if payment["method"] == Payment.Method.CARD)
         self.assertEqual(card_total, Decimal("4.00"))
@@ -568,7 +576,7 @@ class POSWorkflowTests(TestCase):
             notes="Before edit",
             staff=self.staff,
         )
-        self.client.force_login(self.staff)
+        self.login_as_manager()
         response = self.client.post(
             reverse("order-edit", args=[order.pk]),
             {
@@ -646,6 +654,7 @@ class POSWorkflowTests(TestCase):
         self.ingredient.refresh_from_db()
         self.assertEqual(self.ingredient.stock, Decimal("82.000"))
 
+        self.login_as_manager()
         detail = self.client.get(reverse("order-detail", args=[order.pk]))
         self.assertContains(detail, "Unpaid")
         self.assertContains(detail, "Record payment")
@@ -723,7 +732,7 @@ class POSWorkflowTests(TestCase):
             notes="",
             staff=self.staff,
         )
-        self.client.force_login(self.staff)
+        self.login_as_manager()
         dashboard = self.client.get(reverse("dashboard"))
         reports = self.client.get(reverse("reports"))
         self.assertEqual(dashboard.context["today_orders"], 1)
@@ -828,6 +837,88 @@ class POSWorkflowTests(TestCase):
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(reverse("product-add")).status_code, 403)
 
+    def test_staff_roles_are_limited_to_their_approved_workflows(self):
+        manager = get_user_model().objects.create_user(username="role-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=manager, role=StaffProfile.Role.MANAGER)
+        kitchen = get_user_model().objects.create_user(username="role-kitchen", password="long-safe-password")
+        StaffProfile.objects.create(user=kitchen, role=StaffProfile.Role.KITCHEN)
+        admin = get_user_model().objects.create_user(username="role-admin", password="long-safe-password")
+        StaffProfile.objects.create(user=admin, role=StaffProfile.Role.ADMIN)
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.staff,
+        )
+
+        self.client.force_login(self.staff)
+        self.assertRedirects(self.client.get(reverse("dashboard")), reverse("pos"), fetch_redirect_response=False)
+        for route in ("pos", "orders", "tables", "cash-closing", "attendance"):
+            with self.subTest(role="cashier", route=route):
+                self.assertEqual(self.client.get(reverse(route)).status_code, 200)
+        for route in (
+            "kitchen",
+            "products",
+            "inventory",
+            "expenses",
+            "customers",
+            "credits",
+            "reports",
+            "settings",
+            "staff",
+        ):
+            with self.subTest(role="cashier", denied_route=route):
+                self.assertEqual(self.client.get(reverse(route)).status_code, 403)
+        self.assertEqual(self.client.get(reverse("order-detail", args=[order.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse("order-edit", args=[order.pk])).status_code, 403)
+        cashier_orders = self.client.get(reverse("orders"))
+        self.assertContains(cashier_orders, "Record payment")
+        self.assertNotContains(cashier_orders, "Edit details")
+        self.assertNotContains(cashier_orders, "Start preparing")
+        self.assertEqual(
+            self.client.post(reverse("order-status", args=[order.pk]), {"status": "preparing"}).status_code,
+            403,
+        )
+        cashier_pos = self.client.get(reverse("pos"))
+        self.assertContains(cashier_pos, "Orders &amp; Billing")
+        self.assertNotContains(cashier_pos, "Inventory</a>")
+
+        self.client.force_login(manager)
+        for route in ("dashboard", "products", "orders", "tables", "kitchen", "inventory", "expenses", "customers", "credits", "reports", "settings"):
+            with self.subTest(role="manager", route=route):
+                self.assertEqual(self.client.get(reverse(route)).status_code, 200)
+        for route in ("staff", "subscription"):
+            with self.subTest(role="manager", denied_route=route):
+                self.assertEqual(self.client.get(reverse(route)).status_code, 403)
+
+        self.client.force_login(kitchen)
+        self.assertRedirects(
+            self.client.get(reverse("dashboard")),
+            reverse("kitchen"),
+            fetch_redirect_response=False,
+        )
+        for route in ("kitchen", "attendance"):
+            with self.subTest(role="kitchen", route=route):
+                self.assertEqual(self.client.get(reverse(route)).status_code, 200)
+        for route in ("pos", "orders", "tables", "cash-closing", "products", "inventory", "expenses", "customers", "credits", "reports", "settings", "staff"):
+            with self.subTest(role="kitchen", denied_route=route):
+                self.assertEqual(self.client.get(reverse(route)).status_code, 403)
+        self.assertEqual(
+            self.client.post(reverse("order-status", args=[order.pk]), {"status": "preparing"}).status_code,
+            302,
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.PREPARING)
+        self.assertEqual(
+            self.client.post(reverse("order-status", args=[order.pk]), {"status": "completed"}).status_code,
+            403,
+        )
+
+        self.client.force_login(admin)
+        self.assertEqual(self.client.get(reverse("staff")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("subscription")).status_code, 200)
+
     def test_manager_can_archive_product_without_deleting_sales_history(self):
         manager = get_user_model().objects.create_user(username="manager", password="long-safe-password")
         StaffProfile.objects.create(user=manager, role=StaffProfile.Role.MANAGER)
@@ -882,6 +973,7 @@ class POSWorkflowTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(list(response.context["recent_records"]), [own_shift])
+        self.assertEqual(response.context["today_shift_count"], 1)
         self.assertNotContains(response, "other-cashier")
 
     def test_manager_can_view_restaurant_attendance(self):

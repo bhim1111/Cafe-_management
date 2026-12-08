@@ -150,6 +150,12 @@ def _get_current_subscription():
 
 @login_required
 def subscription_page(request):
+    profile = StaffProfile.objects.filter(user_id=request.user.pk).first()
+    if not request.user.is_superuser and (
+        not profile or profile.role != StaffProfile.Role.ADMIN
+    ):
+        raise PermissionDenied
+
     subscription = _get_current_subscription()
     if subscription is None:
         return HttpResponse("Subscription workspace not found.", status=404)

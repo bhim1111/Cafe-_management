@@ -1,7 +1,7 @@
 {% extends "cafe/base.html" %}
 {% block title %}Cash closing · {{ cafe_brand.name }}{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">DAILY RECONCILIATION</p><h1>Cash closing</h1><p class="muted">{{ business_date|date:"l, d F Y" }} · Kathmandu business date</p></div><a href="{% url 'reports' %}" class="btn btn-outline-coffee">View reports</a></div>
+<div class="page-heading"><div><p class="eyebrow">DAILY RECONCILIATION</p><h1>Cash closing</h1><p class="muted">{{ business_date|date:"l, d F Y" }} · Kathmandu business date</p></div>{% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' %}<a href="{% url 'reports' %}" class="btn btn-outline-coffee">View reports</a>{% endif %}</div>
 
 {% if closing_is_stale %}<div class="alert alert-warning">Cash sales changed after this closing was saved. Count the drawer again and save an updated closing.</div>{% endif %}
 <div class="row g-3 mb-3">

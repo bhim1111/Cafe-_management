@@ -297,6 +297,14 @@ class AdminOnlyMixin(CafeRoleRequiredMixin):
     allowed_roles = ("admin",)
 
 
+class TransactionStaffRequiredMixin(CafeRoleRequiredMixin):
+    allowed_roles = ("admin", "manager", "cashier")
+
+
+class KitchenStaffRequiredMixin(CafeRoleRequiredMixin):
+    allowed_roles = ("admin", "manager", "kitchen")
+
+
 class StaffListView(AdminOnlyMixin, TemplateView):
     template_name = "cafe/staff.html"
 
@@ -355,8 +363,9 @@ class StaffActiveUpdateView(AdminOnlyMixin, View):
         return redirect("staff")
 
 
-class AttendanceView(LoginRequiredMixin, TemplateView):
+class AttendanceView(CafeRoleRequiredMixin, TemplateView):
     template_name = "cafe/attendance.html"
+    allowed_roles = ("admin", "manager", "cashier", "kitchen")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -372,7 +381,11 @@ class AttendanceView(LoginRequiredMixin, TemplateView):
             user=self.request.user,
             clock_out__isnull=True,
         ).first()
-        context["on_shift_count"] = StaffAttendance.objects.filter(clock_out__isnull=True).count()
+        context["on_shift_count"] = (
+            StaffAttendance.objects.filter(clock_out__isnull=True).count()
+            if can_view_team
+            else int(context["current_shift"] is not None)
+        )
         context["today_records"] = records.filter(clock_in__date=today)
         context["recent_records"] = records.filter(
             clock_in__date__gte=today - timedelta(days=13)
@@ -411,8 +424,17 @@ class AttendanceView(LoginRequiredMixin, TemplateView):
         return redirect("attendance")
 
 
-class DashboardView(LoginRequiredMixin, TemplateView):
+class DashboardView(ManagerRequiredMixin, TemplateView):
     template_name = "cafe/dashboard.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not request.user.is_superuser:
+            role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+            if role == StaffProfile.Role.CASHIER:
+                return redirect("pos")
+            if role == StaffProfile.Role.KITCHEN:
+                return redirect("kitchen")
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -485,7 +507,7 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
         return context
 
 
-class ProductListView(LoginRequiredMixin, ListView):
+class ProductListView(ManagerRequiredMixin, ListView):
     model = Product
     template_name = "cafe/products.html"
     context_object_name = "products"
@@ -690,7 +712,7 @@ class CategoryArchiveView(ManagerRequiredMixin, View):
         return redirect("categories")
 
 
-class OrderListView(LoginRequiredMixin, ListView):
+class OrderListView(TransactionStaffRequiredMixin, ListView):
     model = Order
     template_name = "cafe/orders.html"
     context_object_name = "orders"
@@ -710,6 +732,8 @@ class OrderListView(LoginRequiredMixin, ListView):
             "manager",
             "cashier",
         }
+        context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
+        context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = Customer.objects.all()
         unpaid_orders = Order.objects.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED)
         context["unpaid_count"] = unpaid_orders.count()
@@ -759,7 +783,7 @@ class OrderListView(LoginRequiredMixin, ListView):
         return queryset
 
 
-class OrderDetailView(LoginRequiredMixin, DetailView):
+class OrderDetailView(TransactionStaffRequiredMixin, DetailView):
     model = Order
     template_name = "cafe/order_detail.html"
     context_object_name = "order"
@@ -777,15 +801,16 @@ class OrderDetailView(LoginRequiredMixin, DetailView):
             "manager",
             "cashier",
         }
+        context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
+        context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = Customer.objects.all()
         return context
 
 
-class OrderEditView(CafeRoleRequiredMixin, UpdateView):
+class OrderEditView(ManagerRequiredMixin, UpdateView):
     model = Order
     form_class = OrderDetailsEditForm
     template_name = "cafe/form.html"
-    allowed_roles = ("admin", "manager", "cashier")
     extra_context = {"page_title": "Edit order details"}
 
     def get_queryset(self):
@@ -841,7 +866,7 @@ class OrderEditView(CafeRoleRequiredMixin, UpdateView):
         return redirect("order-detail", pk=order.pk)
 
 
-class TableListView(LoginRequiredMixin, ListView):
+class TableListView(TransactionStaffRequiredMixin, ListView):
     model = CafeTable
     template_name = "cafe/tables.html"
     context_object_name = "tables"
@@ -853,7 +878,7 @@ class TableListView(LoginRequiredMixin, ListView):
         )
 
 
-class TableQRCodeView(LoginRequiredMixin, View):
+class TableQRCodeView(TransactionStaffRequiredMixin, View):
     def get(self, request, token):
         table = get_object_or_404(CafeTable.objects.filter(is_active=True), qr_token=token)
         menu_url = request.build_absolute_uri(reverse("qr-menu", kwargs={"token": table.qr_token}))
@@ -1114,7 +1139,7 @@ class TableReservationView(CafeRoleRequiredMixin, View):
         return redirect("tables")
 
 
-class KitchenView(LoginRequiredMixin, ListView):
+class KitchenView(KitchenStaffRequiredMixin, ListView):
     template_name = "cafe/kitchen.html"
     context_object_name = "orders"
 
@@ -1127,7 +1152,7 @@ class KitchenView(LoginRequiredMixin, ListView):
         )
 
 
-class InventoryView(LoginRequiredMixin, TemplateView):
+class InventoryView(ManagerRequiredMixin, TemplateView):
     template_name = "cafe/inventory.html"
 
     def get_context_data(self, **kwargs):
@@ -1237,7 +1262,7 @@ class SupplierArchiveView(ManagerRequiredMixin, View):
         return redirect("inventory")
 
 
-class ExpenseListView(LoginRequiredMixin, ListView):
+class ExpenseListView(ManagerRequiredMixin, ListView):
     model = Expense
     template_name = "cafe/expenses.html"
     context_object_name = "expenses"
@@ -1264,7 +1289,7 @@ class ExpenseUpdateView(ManagerRequiredMixin, UpdateView):
     extra_context = {"page_title": "Edit expense"}
 
 
-class CustomerListView(LoginRequiredMixin, ListView):
+class CustomerListView(ManagerRequiredMixin, ListView):
     model = Customer
     template_name = "cafe/customers.html"
     context_object_name = "customers"
@@ -1287,7 +1312,7 @@ class CustomerListView(LoginRequiredMixin, ListView):
         return context
 
 
-class CustomerCreateView(LoginRequiredMixin, CreateView):
+class CustomerCreateView(ManagerRequiredMixin, CreateView):
     model = Customer
     form_class = CustomerForm
     template_name = "cafe/form.html"
@@ -1295,7 +1320,7 @@ class CustomerCreateView(LoginRequiredMixin, CreateView):
     extra_context = {"page_title": "Add customer"}
 
 
-class CustomerUpdateView(LoginRequiredMixin, UpdateView):
+class CustomerUpdateView(ManagerRequiredMixin, UpdateView):
     model = Customer
     form_class = CustomerForm
     template_name = "cafe/form.html"
@@ -1303,7 +1328,7 @@ class CustomerUpdateView(LoginRequiredMixin, UpdateView):
     extra_context = {"page_title": "Edit customer"}
 
 
-class CreditManagementView(LoginRequiredMixin, TemplateView):
+class CreditManagementView(ManagerRequiredMixin, TemplateView):
     template_name = "cafe/credits.html"
 
     def get_context_data(self, **kwargs):
@@ -1326,9 +1351,7 @@ class CreditManagementView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class CreditRepaymentView(CafeRoleRequiredMixin, View):
-    allowed_roles = ("admin", "manager", "cashier")
-
+class CreditRepaymentView(ManagerRequiredMixin, View):
     @transaction.atomic
     def post(self, request, pk):
         customer = get_object_or_404(Customer.objects.select_for_update(), pk=pk)
@@ -1496,7 +1519,7 @@ class DailyCashClosingView(CafeRoleRequiredMixin, View):
         return redirect("cash-closing")
 
 
-class ReportsView(LoginRequiredMixin, TemplateView):
+class ReportsView(ManagerRequiredMixin, TemplateView):
     template_name = "cafe/reports.html"
 
     def get_context_data(self, **kwargs):
@@ -1540,6 +1563,10 @@ def receipt(request, pk):
         from django.contrib.auth.views import redirect_to_login
 
         return redirect_to_login(request.get_full_path())
+    if not request.user.is_superuser:
+        role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+        if role not in TransactionStaffRequiredMixin.allowed_roles:
+            raise PermissionDenied
     order = get_object_or_404(
         Order.objects.select_related("payment", "table", "customer").prefetch_related("items__addons"),
         pk=pk,
@@ -1626,7 +1653,7 @@ class OrderPaymentView(CafeRoleRequiredMixin, View):
         return redirect("order-detail", pk=pk)
 
 
-class StatusUpdateView(LoginRequiredMixin, View):
+class StatusUpdateView(KitchenStaffRequiredMixin, View):
     def post(self, request, pk):
         role = getattr(getattr(request.user, "staffprofile", None), "role", None)
         if not (request.user.is_superuser or role in {"admin", "manager", "kitchen"}):
