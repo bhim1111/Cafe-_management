@@ -2,7 +2,7 @@
 {% block title %}Orders &amp; Billing · {{ cafe_brand.name }}{% endblock %}
 {% block content %}
 <div class="page-heading">
- <div><p class="eyebrow">UNIFIED WORKSPACE</p><h1>Orders &amp; Billing</h1><p class="muted">Select an order, update service and collect payment in one place.</p></div>
+ <div><p class="eyebrow">UNIFIED WORKSPACE</p><h1>Orders &amp; Billing</h1><p class="muted">Find an order, check the amount due, and record payment.</p></div>
  <a class="btn btn-coffee" href="{% url 'pos' %}"><i class="fa-solid fa-plus me-2"></i>New order</a>
 </div>
 
@@ -22,13 +22,21 @@
    <button class="btn btn-coffee" type="submit" aria-label="Search orders"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
    {% if search_term %}<a class="order-search-clear" href="?{% if request.GET.status %}status={{ request.GET.status|urlencode }}&amp;{% endif %}{% if request.GET.payment %}payment={{ request.GET.payment|urlencode }}{% endif %}" aria-label="Clear order search" title="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>{% endif %}
   </form>
-  <div class="filter-tabs">
-   <a href="?{% if request.GET.q %}q={{ request.GET.q|urlencode }}{% endif %}" class="{% if not request.GET.status and not request.GET.payment %}selected{% endif %}">All orders</a>
-   <a href="?payment=unpaid{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.payment == 'unpaid' %}selected{% endif %}">Needs payment</a>
-   <a href="?payment=paid{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.payment == 'paid' %}selected{% endif %}">Paid</a>
-   {% for value,label in status_choices %}
-   <a href="?status={{ value }}{% if request.GET.payment %}&amp;payment={{ request.GET.payment|urlencode }}{% endif %}{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.status == value %}selected{% endif %}">{{ label }}</a>
-   {% endfor %}
+  <div class="billing-filter-row">
+   <div class="filter-tabs billing-payment-tabs" aria-label="Filter by payment">
+    <a href="?{% if request.GET.q %}q={{ request.GET.q|urlencode }}{% endif %}" class="{% if not request.GET.status and not request.GET.payment %}selected{% endif %}">All</a>
+    <a href="?payment=unpaid{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.payment == 'unpaid' %}selected{% endif %}">Needs payment <span>{{ unpaid_count }}</span></a>
+    <a href="?payment=paid{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.payment == 'paid' %}selected{% endif %}">Paid</a>
+   </div>
+   <details class="order-status-filter" {% if request.GET.status %}open{% endif %}>
+    <summary><i class="fa-solid fa-sliders" aria-hidden="true"></i> Status</summary>
+    <div class="order-status-options">
+     <a href="?{% if request.GET.payment %}payment={{ request.GET.payment|urlencode }}&amp;{% endif %}{% if request.GET.q %}q={{ request.GET.q|urlencode }}{% endif %}" class="{% if not request.GET.status %}selected{% endif %}">Any status</a>
+     {% for value,label in status_choices %}
+     <a href="?status={{ value }}{% if request.GET.payment %}&amp;payment={{ request.GET.payment|urlencode }}{% endif %}{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}" class="{% if request.GET.status == value %}selected{% endif %}">{{ label }}</a>
+     {% endfor %}
+    </div>
+   </details>
   </div>
   <div class="queue-list">
    {% for order in orders %}
@@ -84,11 +92,12 @@
     {% endif %}
 
     {% if not selected_order.payment.is_settled and selected_order.status != 'cancelled' and can_record_payment %}
-    <form class="payment-box" method="post" action="{% url 'order-pay' selected_order.pk %}" data-payment-form data-total="{{ selected_order.total }}">
+    <form class="payment-box" method="post" action="{% url 'order-pay' selected_order.pk %}" data-payment-form data-total="{{ selected_order.total }}" data-currency="{{ cafe_brand.currency|escape }}">
      {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
-     <div class="panel-header"><div><h2>Record payment</h2><p>Balance {{ cafe_brand.currency }} {{ selected_order.total|floatformat:2 }}</p></div></div>
+     <div class="panel-header"><div><h2>Collect payment</h2><p>Choose how the customer paid, then save it.</p></div></div>
+     <div class="payment-due"><span>Amount due</span><strong>{{ cafe_brand.currency }} {{ selected_order.total|floatformat:2 }}</strong></div>
      {% if cafe_brand.accept_cash or cafe_brand.accept_card or cafe_brand.accept_digital or cafe_brand.accept_credit %}
-     <label class="form-label" for="paymentMethod">Payment method</label>
+     <label class="form-label" for="paymentMethod">How are they paying?</label>
      <select class="form-select mb-2" id="paymentMethod" name="payment_method" required>
       {% if cafe_brand.accept_cash %}<option value="cash">Cash</option>{% endif %}
       {% if cafe_brand.accept_card %}<option value="card" {% if not cafe_brand.accept_cash %}selected{% endif %}>Card</option>{% endif %}
@@ -100,14 +109,18 @@
      <label class="form-label" for="paymentCustomer">Customer</label>
      <select class="form-select mb-2" id="paymentCustomer" name="customer_id"><option value="">Select customer</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if selected_order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}</option>{% endfor %}</select>
      </div>
-     <label class="partial-credit-toggle"><input type="checkbox" name="allow_partial_credit"><span><strong>Use partial credit</strong><small>Add the remaining balance to customer credit.</small></span></label>
+     <details class="payment-more-options" data-payment-more-options>
+      <summary>Split payment or use customer credit</summary>
+      <label class="partial-credit-toggle"><input type="checkbox" name="allow_partial_credit"><span><strong>Add the remaining balance to customer credit</strong><small>Choose a customer and enter the amount paid today.</small></span></label>
+     </details>
      {% endif %}
      <div class="payment-amount-field">
-      <label class="form-label" for="amountReceived" data-payment-amount-label>Amount collected</label>
-      <input class="form-control mb-3" id="amountReceived" name="amount_received" type="number" min="0" step="0.01" value="{{ selected_order.total }}" required>
-      {% if cafe_brand.accept_credit %}<small class="text-muted">For a partial payment, select the credit option above.</small>{% endif %}
+      <label class="form-label" for="amountReceived" data-payment-amount-label>Cash received</label>
+      <input class="form-control" id="amountReceived" name="amount_received" type="number" min="0" step="0.01" value="{{ selected_order.total }}" required>
+      <div class="payment-change" data-change-preview aria-live="polite" hidden><span>Change to return</span><strong></strong></div>
+      {% if cafe_brand.accept_credit %}<small class="payment-help">Enter less than the total to split a payment with customer credit.</small>{% else %}<small class="payment-help">Enter the cash received. Change is calculated for you.</small>{% endif %}
      </div>
-     <button class="btn btn-coffee w-100">Record payment</button>
+     <button class="btn btn-coffee w-100 payment-submit">Save payment</button>
      {% else %}<p class="text-muted mb-0">Enable a payment method in settings.</p>{% endif %}
     </form>
     {% elif selected_order.payment.is_settled %}

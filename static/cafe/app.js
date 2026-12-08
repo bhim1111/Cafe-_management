@@ -178,39 +178,60 @@
     const creditCustomer = form.querySelector(".payment-credit-customer");
     const partialCredit = form.querySelector('[name="allow_partial_credit"]');
     const partialCreditLabel = partialCredit?.closest(".partial-credit-toggle");
+    const paymentOptions = form.querySelector("[data-payment-more-options]");
     const amountField = amount.closest(".payment-amount-field");
     const amountLabel = form.querySelector("[data-payment-amount-label]");
+    const changePreview = form.querySelector("[data-change-preview]");
+
+    function updateChangePreview() {
+      if (!changePreview) return;
+      const received = Number(amount.value);
+      const total = Number(form.dataset.total);
+      const showChange = method.value === "cash"
+        && Number.isFinite(received)
+        && Number.isFinite(total)
+        && received > total;
+      changePreview.hidden = !showChange;
+      if (showChange) {
+        const currency = form.dataset.currency ? `${form.dataset.currency} ` : "";
+        changePreview.querySelector("strong").textContent = `${currency}${(received - total).toFixed(2)}`;
+      }
+    }
 
     function updatePaymentFields() {
       const isCredit = method.value === "credit";
+      const isCash = method.value === "cash";
       const isPartial = Boolean(partialCredit?.checked && !isCredit);
+      const showAmount = !isCredit && (isCash || isPartial);
       if (creditCustomer) {
         creditCustomer.hidden = !(isCredit || isPartial);
         if (customer) customer.required = isCredit || isPartial;
       }
       if (partialCreditLabel) partialCreditLabel.hidden = isCredit;
+      if (paymentOptions) paymentOptions.hidden = isCredit;
       if (partialCredit && isCredit) partialCredit.checked = false;
       if (isCredit) {
         amount.value = "0";
-        amount.disabled = true;
-      } else {
-        if (amount.disabled) amount.value = form.dataset.total;
-        amount.disabled = false;
+      } else if (amount.disabled) {
+        amount.value = form.dataset.total;
       }
-      if (amountField) amountField.hidden = isCredit;
+      amount.disabled = !showAmount;
+      if (amountField) amountField.hidden = !showAmount;
       if (amountLabel) {
         amountLabel.textContent = isCredit
           ? "Amount charged to customer credit"
           : isPartial
-            ? "Amount collected now"
-            : method.value === "cash"
+            ? "Amount paid today"
+            : isCash
               ? "Cash received"
-              : "Amount collected";
+              : "Amount paid";
       }
+      updateChangePreview();
     }
 
     method.addEventListener("change", updatePaymentFields);
     partialCredit?.addEventListener("change", updatePaymentFields);
+    amount.addEventListener("input", updateChangePreview);
     updatePaymentFields();
   });
 })();

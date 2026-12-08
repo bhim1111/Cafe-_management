@@ -29,22 +29,26 @@
   </div>
   {% if order.payment and not order.payment.is_settled and order.status != 'cancelled' and can_record_payment %}
   <div class="panel-card mb-3">
-   <div class="panel-header"><div><h2>Record payment</h2><p>Collect the balance when the customer is ready to pay.</p></div></div>
+   <div class="panel-header"><div><h2>Collect payment</h2><p>Choose how the customer paid, then save it.</p></div></div>
    {% if cafe_brand.accept_cash or cafe_brand.accept_card or cafe_brand.accept_digital or cafe_brand.accept_credit %}
-   <form method="post" action="{% url 'order-pay' order.pk %}" class="d-grid gap-3" data-payment-form data-total="{{ order.total }}">
+   <form method="post" action="{% url 'order-pay' order.pk %}" class="payment-box" data-payment-form data-total="{{ order.total }}" data-currency="{{ cafe_brand.currency|escape }}">
     {% csrf_token %}
-    <div><label class="form-label" for="paymentMethod">Payment method</label><select class="form-select" id="paymentMethod" name="payment_method" required>
+    <div class="payment-due"><span>Amount due</span><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></div>
+    <div><label class="form-label" for="paymentMethod">How are they paying?</label><select class="form-select" id="paymentMethod" name="payment_method" required>
      {% if cafe_brand.accept_cash %}<option value="cash">Cash</option>{% endif %}
      {% if cafe_brand.accept_card %}<option value="card" {% if not cafe_brand.accept_cash %}selected{% endif %}>Card</option>{% endif %}
      {% if cafe_brand.accept_digital %}<option value="digital" {% if not cafe_brand.accept_cash and not cafe_brand.accept_card %}selected{% endif %}>Digital wallet</option>{% endif %}
      {% if cafe_brand.accept_credit %}<option value="credit" {% if not cafe_brand.accept_cash and not cafe_brand.accept_card and not cafe_brand.accept_digital %}selected{% endif %}>Customer credit</option>{% endif %}
     </select></div>
     {% if cafe_brand.accept_credit %}
-    <div class="payment-credit-customer" hidden><label class="form-label" for="paymentCustomer">Customer</label><select class="form-select" id="paymentCustomer" name="customer_id"><option value="">Select customer for credit</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>{% endfor %}</select></div>
-    <label class="partial-credit-toggle"><input type="checkbox" name="allow_partial_credit"><span><strong>Put the remaining balance on customer credit</strong><small>Enter the amount collected now. The remaining balance will be added to this customer's due.</small></span></label>
+    <div class="payment-credit-customer" hidden><label class="form-label" for="paymentCustomer">Customer</label><select class="form-select" id="paymentCustomer" name="customer_id"><option value="">Select customer</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>{% endfor %}</select></div>
+    <details class="payment-more-options" data-payment-more-options>
+     <summary>Split payment or use customer credit</summary>
+     <label class="partial-credit-toggle"><input type="checkbox" name="allow_partial_credit"><span><strong>Add the remaining balance to customer credit</strong><small>Choose a customer and enter the amount paid today.</small></span></label>
+    </details>
     {% endif %}
-    <div class="payment-amount-field"><label class="form-label" for="amountReceived" data-payment-amount-label>Amount collected now</label><input class="form-control" id="amountReceived" name="amount_received" type="number" min="0" step="0.01" value="{{ order.total }}" required>{% if cafe_brand.accept_credit %}<small class="text-muted">For partial payment, select the credit option above.</small>{% else %}<small class="text-muted">Collect the full balance to record payment.</small>{% endif %}</div>
-    <button class="btn btn-coffee">Record payment</button>
+    <div class="payment-amount-field"><label class="form-label" for="amountReceived" data-payment-amount-label>Cash received</label><input class="form-control" id="amountReceived" name="amount_received" type="number" min="0" step="0.01" value="{{ order.total }}" required><div class="payment-change" data-change-preview aria-live="polite" hidden><span>Change to return</span><strong></strong></div>{% if cafe_brand.accept_credit %}<small class="payment-help">Enter less than the total to split a payment with customer credit.</small>{% else %}<small class="payment-help">Enter the cash received. Change is calculated for you.</small>{% endif %}</div>
+    <button class="btn btn-coffee payment-submit">Save payment</button>
    </form>
    {% else %}<p class="text-muted mb-0">Enable a payment method in settings to collect payment.</p>{% endif %}
   </div>

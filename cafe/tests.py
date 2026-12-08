@@ -237,6 +237,9 @@ class POSWorkflowTests(TestCase):
         self.assertNotContains(unpaid_response, paid_order.number)
         self.assertEqual(unpaid_response.context["selected_order"].pk, unpaid_order.pk)
         self.assertContains(unpaid_response, f"?payment=unpaid&amp;order={unpaid_order.pk}")
+        self.assertContains(unpaid_response, "Amount due")
+        self.assertContains(unpaid_response, "Save payment")
+        self.assertContains(unpaid_response, "Status")
         self.assertContains(paid_response, paid_order.number)
         self.assertNotContains(paid_response, unpaid_order.number)
         self.assertEqual(paid_response.context["selected_order"].pk, paid_order.pk)
@@ -457,6 +460,9 @@ class POSWorkflowTests(TestCase):
         )
         self.client.force_login(self.staff)
         response = self.client.get(reverse("order-detail", args=[order.pk]))
+        self.assertContains(response, "Amount due")
+        self.assertContains(response, "Save payment")
+        self.assertContains(response, "Split payment or use customer credit")
         self.assertContains(response, 'name="allow_partial_credit"')
         self.assertContains(response, 'name="customer_id"')
         self.assertContains(response, customer.name)
@@ -657,12 +663,12 @@ class POSWorkflowTests(TestCase):
         self.login_as_manager()
         detail = self.client.get(reverse("order-detail", args=[order.pk]))
         self.assertContains(detail, "Unpaid")
-        self.assertContains(detail, "Record payment")
+        self.assertContains(detail, "Collect payment")
         kitchen = self.client.get(reverse("kitchen"))
         self.assertContains(kitchen, order.number)
         self.assertContains(kitchen, "Payment due after order")
         orders = self.client.get(reverse("orders"))
-        self.assertContains(orders, "Pay")
+        self.assertContains(orders, "Save payment")
         self.assertContains(orders, "Edit details")
 
     def test_later_payment_settles_unpaid_order_once(self):
@@ -698,6 +704,26 @@ class POSWorkflowTests(TestCase):
                 amount_received="20.00",
                 staff=self.staff,
             )
+
+    def test_later_card_payment_uses_full_balance_without_amount_field(self):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.staff,
+        )
+        self.client.force_login(self.staff)
+        response = self.client.post(
+            reverse("order-pay", args=[order.pk]),
+            {"payment_method": Payment.Method.CARD},
+        )
+
+        self.assertRedirects(response, reverse("order-detail", args=[order.pk]))
+        order.payment.refresh_from_db()
+        self.assertTrue(order.payment.is_settled)
+        self.assertEqual(order.payment.method, Payment.Method.CARD)
+        self.assertEqual(order.payment.paid_amount, order.total)
 
     def test_later_partial_payment_adds_remainder_to_customer_credit(self):
         customer = Customer.objects.create(name="Pay Later Customer")
@@ -873,7 +899,7 @@ class POSWorkflowTests(TestCase):
         self.assertEqual(self.client.get(reverse("order-detail", args=[order.pk])).status_code, 200)
         self.assertEqual(self.client.get(reverse("order-edit", args=[order.pk])).status_code, 403)
         cashier_orders = self.client.get(reverse("orders"))
-        self.assertContains(cashier_orders, "Record payment")
+        self.assertContains(cashier_orders, "Collect payment")
         self.assertNotContains(cashier_orders, "Edit details")
         self.assertNotContains(cashier_orders, "Start preparing")
         self.assertEqual(
