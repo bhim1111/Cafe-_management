@@ -36,7 +36,7 @@ urlpatterns = [
     path("addons/<int:pk>/edit/", views.ProductAddonUpdateView.as_view(), name="addon-edit"),
     path("addons/<int:pk>/archive/", views.ProductAddonArchiveView.as_view(), name="addon-archive"),
     path("staff/", views.StaffListView.as_view(), name="staff"),
-    path("staff/invite/", views.StaffInvitationCreateView.as_view(), name="staff-invite"),
+    path("staff/invite/", views.StaffCreateView.as_view(), name="staff-invite"),
     path(
         "staff/<int:pk>/resend-invitation/",
         views.StaffInvitationResendView.as_view(),

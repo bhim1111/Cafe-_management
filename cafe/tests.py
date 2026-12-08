@@ -1616,22 +1616,24 @@ class StaffInvitationTests(TestCase):
 
     def invitation_data(self):
         return {
+            "username": "rita-cook",
             "first_name": "Rita",
             "last_name": "Cook",
             "email": "rita.cook@example.test",
+            "send_invitation": "on",
             "role": StaffProfile.Role.KITCHEN,
         }
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_admin_can_invite_staff_and_invitee_sets_password(self):
-        self.assertContains(self.client.get(reverse("staff")), "Invite staff")
+        self.assertContains(self.client.get(reverse("staff")), "Add staff")
         self.assertEqual(self.client.get(reverse("staff-invite")).status_code, 200)
         response = self.client.post(reverse("staff-invite"), self.invitation_data())
         self.assertRedirects(response, reverse("staff"), fetch_redirect_response=False)
 
         user = get_user_model().objects.get(email="rita.cook@example.test")
         profile = StaffProfile.all_objects.get(user=user)
-        self.assertEqual(user.username, "ritacook")
+        self.assertEqual(user.username, "rita-cook")
         self.assertEqual(user.get_full_name(), "Rita Cook")
         self.assertEqual(profile.restaurant_id, self.restaurant.pk)
         self.assertEqual(profile.role, StaffProfile.Role.KITCHEN)
@@ -1671,6 +1673,30 @@ class StaffInvitationTests(TestCase):
         self.assertTrue(user.check_password("A-very-safe-password-938!"))
         self.assertEqual(self.client.get(reverse("dashboard"))["Location"], reverse("kitchen"))
         self.assertEqual(self.client.get(invitation_url).status_code, 400)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend")
+    def test_admin_can_create_staff_with_password_without_sending_email(self):
+        data = {
+            "username": "walk-in-cashier",
+            "first_name": "Sam",
+            "email": "",
+            "password1": "A-very-safe-password-938!",
+            "password2": "A-very-safe-password-938!",
+            "role": StaffProfile.Role.CASHIER,
+        }
+        with mock.patch("cafe.views.send_mail") as send_mail_mock:
+            response = self.client.post(reverse("staff-invite"), data)
+
+        self.assertRedirects(response, reverse("staff"), fetch_redirect_response=False)
+        send_mail_mock.assert_not_called()
+        user = get_user_model().objects.get(username="walk-in-cashier")
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.check_password(data["password1"]))
+        self.assertEqual(user.email, "")
+        self.assertEqual(
+            StaffProfile.all_objects.get(user=user).role,
+            StaffProfile.Role.CASHIER,
+        )
 
     def test_non_admin_cannot_create_staff_invites(self):
         manager = get_user_model().objects.create_user(

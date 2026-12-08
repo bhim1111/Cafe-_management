@@ -1,23 +1,62 @@
 {% extends "cafe/base.html" %}
-{% block title %}Invite staff · {{ cafe_brand.name }}{% endblock %}
+{% block title %}Add staff · {{ cafe_brand.name }}{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">TEAM ACCESS</p><h1>Invite staff</h1><p class="muted">We’ll email them a secure link to choose their password.</p></div></div>
+<div class="page-heading"><div><p class="eyebrow">TEAM ACCESS</p><h1>Add staff member</h1><p class="muted">Create their account now, or optionally email a link to set their password.</p></div></div>
 <div class="form-card">
   <form method="post">
     {% csrf_token %}
     {% for field in form %}
+    {% if field.name == "send_invitation" %}
+    <div class="form-check mb-3">
+      {{ field }}
+      <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      <div class="form-text">When selected, the staff member will set their password from an email link.</div>
+    </div>
+    {% elif field.name == "password1" or field.name == "password2" %}
+    <div class="mb-3" data-password-field>
+      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+    </div>
+    {% else %}
     <div class="mb-3">
       <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
       {{ field }}
       {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
       {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
     </div>
+    {% endif %}
     {% endfor %}
     {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
     <div class="d-flex gap-2 mt-4">
-      <button class="btn btn-coffee"><i class="fa-solid fa-paper-plane me-2"></i>Send invitation</button>
+      <button class="btn btn-coffee"><i class="fa-solid fa-user-plus me-2"></i><span id="create-staff-label">Create staff account</span></button>
       <a class="btn btn-light" href="{% url 'staff' %}">Cancel</a>
     </div>
   </form>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const invitationToggle = document.getElementById("id_send_invitation");
+  const emailField = document.getElementById("id_email");
+  const passwordFields = document.querySelectorAll("[data-password-field] input");
+  const submitLabel = document.getElementById("create-staff-label");
+
+  function updateInvitationFields() {
+    const sendingInvitation = invitationToggle.checked;
+    emailField.required = sendingInvitation;
+    submitLabel.textContent = sendingInvitation
+      ? "Create account and send invitation"
+      : "Create staff account";
+    passwordFields.forEach((field) => {
+      field.closest("[data-password-field]").hidden = sendingInvitation;
+      field.disabled = sendingInvitation;
+      field.required = !sendingInvitation;
+    });
+  }
+
+  invitationToggle.addEventListener("change", updateInvitationFields);
+  updateInvitationFields();
+</script>
 {% endblock %}

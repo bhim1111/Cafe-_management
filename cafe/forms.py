@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
@@ -72,10 +73,34 @@ class StaffRoleForm(forms.ModelForm):
         self.fields["role"].widget.attrs["class"] = "form-select"
 
 
-class StaffInvitationForm(forms.Form):
+class StaffAccountForm(forms.Form):
+    username = forms.CharField(max_length=150)
     first_name = forms.CharField(max_length=150, label="First name")
     last_name = forms.CharField(max_length=150, required=False, label="Last name")
-    email = forms.EmailField(max_length=254)
+    email = forms.EmailField(
+        max_length=254,
+        required=False,
+        help_text="Optional for direct account creation; required for email invitations.",
+    )
+    send_invitation = forms.BooleanField(
+        required=False,
+        label="Email an invitation so they can set their password",
+    )
+    password1 = forms.CharField(
+        max_length=128,
+        required=False,
+        label="Password",
+        strip=False,
+        widget=forms.PasswordInput,
+        help_text="Share this password securely with the staff member.",
+    )
+    password2 = forms.CharField(
+        max_length=128,
+        required=False,
+        label="Confirm password",
+        strip=False,
+        widget=forms.PasswordInput,
+    )
     role = forms.ChoiceField(
         choices=StaffProfile.Role.choices,
         initial=StaffProfile.Role.CASHIER,
@@ -83,16 +108,57 @@ class StaffInvitationForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs["class"] = (
-                "form-select" if isinstance(field.widget, forms.Select) else "form-control"
-            )
+        for name, field in self.fields.items():
+            if name == "send_invitation":
+                field.widget.attrs["class"] = "form-check-input"
+            elif isinstance(field.widget, forms.Select):
+                field.widget.attrs["class"] = "form-select"
+            else:
+                field.widget.attrs["class"] = "form-control"
+
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        if get_user_model().objects.filter(username__iexact=username).exists():
+            raise ValidationError("This username is already in use.")
+        return username
 
     def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
-        if get_user_model().objects.filter(email__iexact=email).exists():
+        email = self.cleaned_data.get("email", "").strip().lower()
+        if email and get_user_model().objects.filter(email__iexact=email).exists():
             raise ValidationError("An account with this email already exists.")
         return email
+
+    def clean(self):
+        cleaned_data = super().clean()
+        send_invitation = cleaned_data.get("send_invitation")
+        email = cleaned_data.get("email")
+        password1 = cleaned_data.get("password1")
+        password2 = cleaned_data.get("password2")
+
+        if send_invitation:
+            if not email and "email" not in self.errors:
+                self.add_error("email", "Enter an email address to send the invitation.")
+            return cleaned_data
+
+        if not password1:
+            self.add_error("password1", "Enter a password or choose email invitation.")
+        if not password2:
+            self.add_error("password2", "Confirm the password.")
+        if password1 and password2 and password1 != password2:
+            self.add_error("password2", "The passwords do not match.")
+
+        if password1 and cleaned_data.get("username"):
+            user = get_user_model()(
+                username=cleaned_data["username"],
+                email=email or "",
+                first_name=cleaned_data.get("first_name", ""),
+                last_name=cleaned_data.get("last_name", ""),
+            )
+            try:
+                validate_password(password1, user=user)
+            except ValidationError as error:
+                self.add_error("password1", error)
+        return cleaned_data
 
 
 class ProductForm(BootstrapModelForm):

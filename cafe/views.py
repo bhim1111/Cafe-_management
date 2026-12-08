@@ -44,7 +44,7 @@ from .forms import (
     RecipeForm,
     ProductAddonForm,
     RestaurantSignupForm,
-    StaffInvitationForm,
+    StaffAccountForm,
     StaffRoleForm,
     SupplierForm,
     TableForm,
@@ -196,18 +196,6 @@ def _staff_invitation_user(token, *, lock=False):
     ):
         return None, "This invitation is no longer active. Ask an admin to resend it.", 400
     return (user, profile), "", 200
-
-
-def _unique_staff_username(email):
-    base = slugify(email.partition("@")[0])[:130] or "staff"
-    username = base
-    suffix = 2
-    user_model = get_user_model()
-    while user_model.objects.filter(username__iexact=username).exists():
-        ending = f"-{suffix}"
-        username = f"{base[:150 - len(ending)]}{ending}"
-        suffix += 1
-    return username
 
 
 class RestaurantSignupView(View):
@@ -474,14 +462,14 @@ def _notify_staff_invitation(request, profile):
         messages.success(request, f"Invitation sent to {profile.user.email}.")
 
 
-class StaffInvitationCreateView(AdminOnlyMixin, View):
+class StaffCreateView(AdminOnlyMixin, View):
     template_name = "cafe/staff_invitation_form.html"
 
     def get(self, request):
-        return render(request, self.template_name, {"form": StaffInvitationForm()})
+        return render(request, self.template_name, {"form": StaffAccountForm()})
 
     def post(self, request):
-        form = StaffInvitationForm(request.POST)
+        form = StaffAccountForm(request.POST)
         if not form.is_valid():
             return render(request, self.template_name, {"form": form}, status=400)
 
@@ -493,27 +481,41 @@ class StaffInvitationCreateView(AdminOnlyMixin, View):
             raise Http404("The active restaurant workspace could not be found.")
 
         user_model = get_user_model()
+        username = form.cleaned_data["username"]
         email = form.cleaned_data["email"]
+        send_invitation = form.cleaned_data["send_invitation"]
         with transaction.atomic():
-            if user_model.objects.filter(email__iexact=email).exists():
+            if user_model.objects.filter(username__iexact=username).exists():
+                form.add_error("username", "This username is already in use.")
+                return render(request, self.template_name, {"form": form}, status=400)
+            if email and user_model.objects.filter(email__iexact=email).exists():
                 form.add_error("email", "An account with this email already exists.")
                 return render(request, self.template_name, {"form": form}, status=400)
 
             user = user_model(
-                username=_unique_staff_username(email),
+                username=username,
                 email=email,
                 first_name=form.cleaned_data["first_name"],
                 last_name=form.cleaned_data["last_name"],
-                is_active=False,
+                is_active=not send_invitation,
             )
-            user.set_unusable_password()
+            if send_invitation:
+                user.set_unusable_password()
+            else:
+                user.set_password(form.cleaned_data["password1"])
             user.save()
             profile = StaffProfile.objects.create(
                 user=user,
                 role=form.cleaned_data["role"],
             )
 
-        _notify_staff_invitation(request, profile)
+        if send_invitation:
+            _notify_staff_invitation(request, profile)
+        else:
+            messages.success(
+                request,
+                f"Staff account {user.username} created. Share the password securely with the staff member.",
+            )
         return redirect("staff")
 
 
