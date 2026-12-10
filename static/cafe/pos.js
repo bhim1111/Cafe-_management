@@ -7,6 +7,11 @@
   const money = (amount) => `${currency} ${Number(amount || 0).toFixed(2)}`;
   const cartNode = document.getElementById("cartItems");
   const discountNode = document.getElementById("discountInput");
+  const loyaltyPointsNode = document.getElementById("loyaltyPointsInput");
+  const loyaltyRedemptionRow = document.getElementById("loyaltyRedemptionRow");
+  const loyaltyPointsHint = document.getElementById("loyaltyPointsHint");
+  const loyaltyDiscountRow = document.getElementById("loyaltyDiscountDisplay");
+  const loyaltyDiscountText = document.getElementById("loyaltyDiscountText");
   const orderNotesNode = document.getElementById("orderNotes");
   const customerNode = document.getElementById("customerSelect");
   const clearCartButton = document.getElementById("clearCart");
@@ -30,8 +35,22 @@
   function totals() {
     const subtotal = [...cart.values()].reduce((sum, item) => sum + item.price * item.quantity, 0);
     const discount = Math.min(Math.max(Number(discountNode.value) || 0, 0), subtotal);
-    const tax = (subtotal - discount) * Number(config.taxRate) / 100;
-    return {subtotal, discount, tax, total: subtotal - discount + tax};
+    const pointsPerDiscountUnit = Number(config.loyaltyPointsPerCurrencyDiscount) || 100;
+    const selectedCustomer = customerNode.selectedOptions[0];
+    const availablePoints = Number(selectedCustomer.dataset.loyaltyPoints) || 0;
+    const pointsEntered = Math.max(0, Math.floor(Number(loyaltyPointsNode?.value) || 0));
+    const maximumRedeemable = Math.floor(Math.max(subtotal - discount, 0) * pointsPerDiscountUnit);
+    const loyaltyPointsRedeemed = Math.min(pointsEntered, availablePoints, maximumRedeemable);
+    const loyaltyDiscount = Math.round((loyaltyPointsRedeemed / pointsPerDiscountUnit) * 100) / 100;
+    const tax = (subtotal - discount - loyaltyDiscount) * Number(config.taxRate) / 100;
+    return {
+      subtotal,
+      discount,
+      loyaltyPointsRedeemed,
+      loyaltyDiscount,
+      tax,
+      total: subtotal - discount - loyaltyDiscount + tax,
+    };
   }
 
   function render() {
@@ -51,6 +70,19 @@
     document.getElementById("subtotalText").textContent = money(amounts.subtotal);
     document.getElementById("taxText").textContent = money(amounts.tax);
     document.getElementById("totalText").textContent = money(amounts.total);
+    if (loyaltyRedemptionRow) {
+      const selectedCustomer = customerNode.selectedOptions[0];
+      const availablePoints = Number(selectedCustomer.dataset.loyaltyPoints) || 0;
+      loyaltyRedemptionRow.classList.toggle("d-none", availablePoints === 0);
+      loyaltyPointsNode.value = amounts.loyaltyPointsRedeemed;
+      loyaltyPointsNode.max = Math.min(
+        availablePoints,
+        Math.floor(Math.max(amounts.subtotal - amounts.discount, 0) * Number(config.loyaltyPointsPerCurrencyDiscount || 100)),
+      );
+      loyaltyPointsHint.textContent = `${availablePoints} available · ${money(1)} off per ${config.loyaltyPointsPerCurrencyDiscount} points`;
+      loyaltyDiscountRow.classList.toggle("d-none", amounts.loyaltyDiscount === 0);
+      loyaltyDiscountText.textContent = `−${money(amounts.loyaltyDiscount)}`;
+    }
     mobileCartTotal.textContent = money(amounts.total);
     confirmOrderButton.disabled = !entries.length || submittingOrder;
   }
@@ -184,6 +216,7 @@
           table_id: orderType === "dine_in" ? tableSelect.value : null,
           customer_id: customerNode.value || null,
           discount: amounts.discount.toFixed(2),
+          loyalty_points_to_redeem: amounts.loyaltyPointsRedeemed,
           notes: orderNotesNode.value,
         }),
       });
@@ -207,6 +240,7 @@
   });
   tableSelect.classList.toggle("d-none", orderType !== "dine_in");
   discountNode.addEventListener("input", render);
+  loyaltyPointsNode?.addEventListener("input", render);
   orderNotesNode.addEventListener("input", render);
   customerNode.addEventListener("change", render);
   tableSelect.addEventListener("change", render);

@@ -193,6 +193,18 @@ class CafeSettings(TenantOwnedModel):
     accept_card = models.BooleanField(default=True)
     accept_digital = models.BooleanField(default=True)
     accept_credit = models.BooleanField(default=True)
+    loyalty_points_per_currency = models.PositiveSmallIntegerField(
+        verbose_name="Points earned per currency unit",
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(1000)],
+        help_text="Points earned for each whole currency unit paid.",
+    )
+    loyalty_points_per_currency_discount = models.PositiveSmallIntegerField(
+        verbose_name="Points needed per currency unit of discount",
+        default=100,
+        validators=[MinValueValidator(1), MaxValueValidator(10000)],
+        help_text="Points required for one currency unit of discount.",
+    )
 
     class Meta:
         ordering = ["pk"]
@@ -309,6 +321,7 @@ class Customer(TenantOwnedModel):
         decimal_places=2,
         default=Decimal("0"),
     )
+    loyalty_points = models.BigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -320,6 +333,10 @@ class Customer(TenantOwnedModel):
     @property
     def available_credit(self):
         return max(Decimal("0"), self.credit_limit - self.credit_balance)
+
+    @property
+    def available_loyalty_points(self):
+        return max(0, self.loyalty_points)
 
 
 class CreditTransaction(TenantOwnedModel):
@@ -375,6 +392,9 @@ class Order(TenantOwnedModel):
     notes = models.CharField(max_length=500, blank=True)
     subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
+    loyalty_discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
+    loyalty_points_redeemed = models.PositiveBigIntegerField(default=0)
+    loyalty_points_earned = models.PositiveBigIntegerField(default=0)
     tax = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     total = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     created_at = models.DateTimeField(default=timezone.now, db_index=True)

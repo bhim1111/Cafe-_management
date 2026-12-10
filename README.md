@@ -9,6 +9,7 @@ A Django-based multi-restaurant point of sale and operations dashboard. Restaura
 - Email-verified restaurant onboarding with a 14-day trial, signup throttling and a shared-cache option for multi-worker deployments.
 - One NPR 1,499/month restaurant plan with eSewa checkout, server-side payment verification, idempotent renewals and subscription access controls.
 - Customer credit accounts with limits, outstanding balances, charge history, repayments and receivables reporting.
+- Customer loyalty points earned on paid purchases, redeemable as POS discounts with configurable earn and redemption rates; cancelled orders reverse their reward points.
 - Dedicated credit account management with balance summaries, repayments and signed balance adjustments.
 - Later partial payments can collect cash/card/digital and add the remainder to the selected customer's due without applying the configured credit limit; full credit sales remain limit-checked.
 - Product add-ons with historical receipt names/prices, plus an admin-only staff role and account-status management page.
@@ -42,7 +43,7 @@ Visit `http://127.0.0.1:8000/` and sign in with the superuser created above. Cre
 ## Configure the cafe
 
 1. Create a restaurant workspace from the sign-in page, or sign in to an existing staff account. The workspace creator is its administrator.
-2. Open **Settings** to set cafe name, logo, address, currency, tax rate, receipt footer and available payment methods.
+2. Open **Settings** to set cafe name, logo, address, currency, tax rate, receipt footer, available payment methods, and loyalty earn/redemption rates. By default customers earn 1 point per whole currency unit paid and 100 points redeem for 1 currency unit off.
 3. Create menu categories and products. Product images accept validated image uploads.
    To add many items together, open **Products → Import menu** and drag in a CSV or Excel `.xlsx` file. Include `item` (or `name`) and `price` column headers, plus an optional `category` column. Review the parsed products before confirming the import; matching items already in the category are skipped.
 4. Add tables with an optional display name (for example, Patio or Window) alongside the required table number; blank names continue to display as `Table <number>`. The **Tables** page shows a unique QR code for each table. Guests can scan it to browse the available menu and send orders to the kitchen; payment is collected by staff later. Add ingredients and suppliers, then add product recipes to enable automatic stock deduction.

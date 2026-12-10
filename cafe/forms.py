@@ -284,6 +284,7 @@ class CafeSettingsForm(BootstrapModelForm):
         fields = [
             "name", "logo", "phone", "address", "currency", "tax_rate",
             "receipt_footer", "accept_cash", "accept_card", "accept_digital", "accept_credit",
+            "loyalty_points_per_currency", "loyalty_points_per_currency_discount",
         ]
 
     def clean_logo(self):

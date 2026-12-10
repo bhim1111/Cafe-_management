@@ -266,6 +266,111 @@ class POSWorkflowTests(TestCase):
         self.assertEqual(order.payment.change, Decimal("10.10"))
         self.assertEqual(StockMovement.objects.filter(order=order, kind=StockMovement.Kind.SALE).count(), 1)
 
+    def test_paid_customer_order_awards_loyalty_points(self):
+        customer = Customer.objects.create(name="Loyal Customer")
+
+        order = self.checkout(customer_id=customer.pk)
+
+        customer.refresh_from_db()
+        self.assertEqual(order.loyalty_points_earned, 9)
+        self.assertEqual(customer.loyalty_points, 9)
+
+    def test_redeemed_points_discount_order_and_are_restored_on_cancellation(self):
+        customer = Customer.objects.create(name="Rewards Customer", loyalty_points=100)
+
+        order = self.checkout(customer_id=customer.pk, loyalty_points_to_redeem=100)
+
+        customer.refresh_from_db()
+        self.assertEqual(order.discount, Decimal("2.00"))
+        self.assertEqual(order.loyalty_discount, Decimal("1.00"))
+        self.assertEqual(order.total, Decimal("8.80"))
+        self.assertEqual(order.loyalty_points_redeemed, 100)
+        self.assertEqual(order.loyalty_points_earned, 8)
+        self.assertEqual(customer.loyalty_points, 8)
+
+        change_order_status(order, Order.Status.CANCELLED)
+
+        customer.refresh_from_db()
+        self.assertEqual(customer.loyalty_points, 100)
+
+    def test_cancelling_related_orders_does_not_restore_spent_points_twice(self):
+        customer = Customer.objects.create(name="Cancelled Rewards Customer")
+        earned_order = self.checkout(customer_id=customer.pk)
+        redeemed_order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.staff,
+            customer_id=customer.pk,
+            loyalty_points_to_redeem=earned_order.loyalty_points_earned,
+        )
+
+        change_order_status(earned_order, Order.Status.CANCELLED)
+        self.assertEqual(Customer.objects.get(pk=customer.pk).available_loyalty_points, 0)
+        change_order_status(redeemed_order, Order.Status.CANCELLED)
+
+        customer.refresh_from_db()
+        self.assertEqual(customer.loyalty_points, 0)
+
+    def test_deferred_order_awards_points_when_payment_is_collected(self):
+        customer = Customer.objects.create(name="Pay Later Rewards Customer")
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.staff,
+            customer_id=customer.pk,
+        )
+        self.assertEqual(customer.loyalty_points, 0)
+
+        collect_order_payment(
+            order_id=order.pk,
+            payment_method=Payment.Method.CARD,
+            amount_received="0",
+            staff=self.staff,
+        )
+
+        customer.refresh_from_db()
+        order.refresh_from_db()
+        self.assertEqual(order.loyalty_points_earned, 5)
+        self.assertEqual(customer.loyalty_points, 5)
+
+    def test_redeeming_points_requires_a_customer_with_sufficient_balance(self):
+        with self.assertRaisesMessage(ValidationError, "Select a customer before redeeming loyalty points."):
+            self.checkout(loyalty_points_to_redeem=1)
+
+        customer = Customer.objects.create(name="No Rewards")
+        with self.assertRaisesMessage(ValidationError, "does not have enough loyalty points"):
+            self.checkout(customer_id=customer.pk, loyalty_points_to_redeem=1)
+        self.assertFalse(Order.objects.exists())
+
+    def test_pos_order_endpoint_redeems_selected_customer_points(self):
+        customer = Customer.objects.create(name="POS Rewards Customer", loyalty_points=100)
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("order-create"),
+            data=json.dumps(
+                {
+                    "items": [{"product_id": self.product.pk, "quantity": 1}],
+                    "order_type": "takeaway",
+                    "discount": "0",
+                    "customer_id": customer.pk,
+                    "loyalty_points_to_redeem": 100,
+                }
+            ),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        order = Order.objects.get()
+        customer.refresh_from_db()
+        self.assertEqual(order.total, Decimal("4.40"))
+        self.assertEqual(order.loyalty_points_redeemed, 100)
+        self.assertEqual(customer.loyalty_points, 0)
+
     def test_insufficient_inventory_rolls_back_order_and_payment(self):
         self.ingredient.stock = Decimal("10.000")
         self.ingredient.save()
@@ -769,10 +874,13 @@ class POSWorkflowTests(TestCase):
     def test_pos_requires_authentication_and_renders_for_staff(self):
         self.assertEqual(self.client.get(reverse("pos")).status_code, 302)
         CafeTable.objects.create(number=6, name="Garden", seats=4)
+        Customer.objects.create(name="POS Loyalty Guest", loyalty_points=37)
         self.client.force_login(self.staff)
         response = self.client.get(reverse("pos"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Flat white")
+        self.assertContains(response, "loyaltyPointsPerCurrencyDiscount")
+        self.assertContains(response, "37 points")
         self.assertContains(response, 'type="search"')
         self.assertContains(response, 'aria-label="Search menu by item or category"')
         self.assertContains(response, 'data-category-name="Coffee"')
@@ -1444,6 +1552,8 @@ class PageSmokeTests(TestCase):
                 "tax_rate": "0.00",
                 "receipt_footer": "Thank you for visiting!",
                 "accept_cash": "on",
+                "loyalty_points_per_currency": "1",
+                "loyalty_points_per_currency_discount": "100",
             },
         )
 

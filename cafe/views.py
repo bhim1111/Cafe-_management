@@ -1816,6 +1816,7 @@ class CheckoutView(CafeRoleRequiredMixin, View):
                 staff=request.user,
                 table_id=payload.get("table_id"),
                 customer_id=payload.get("customer_id"),
+                loyalty_points_to_redeem=payload.get("loyalty_points_to_redeem", 0),
                 allow_partial_credit=payload.get("allow_partial_credit", False),
             )
         except (ValueError, TypeError, ValidationError) as exc:
@@ -1849,6 +1850,7 @@ class CreateOrderView(CafeRoleRequiredMixin, View):
                 staff=request.user,
                 table_id=payload.get("table_id"),
                 customer_id=payload.get("customer_id"),
+                loyalty_points_to_redeem=payload.get("loyalty_points_to_redeem", 0),
             )
         except (ValueError, TypeError, ValidationError) as exc:
             message = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Invalid order request."
