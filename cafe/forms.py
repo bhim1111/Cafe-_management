@@ -164,7 +164,10 @@ class StaffAccountForm(forms.Form):
 class ProductForm(BootstrapModelForm):
     class Meta:
         model = Product
-        fields = ["name", "category", "description", "price", "image", "is_available"]
+        fields = ["name", "category", "description", "price", "stock_quantity", "image", "is_available"]
+        help_texts = {
+            "stock_quantity": "Leave blank for products without a tracked stock count.",
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

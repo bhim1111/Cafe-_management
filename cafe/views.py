@@ -716,6 +716,7 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
             categories=Category.objects.filter(is_active=True).prefetch_related("products"),
             products=(
                 Product.objects.filter(is_available=True, category__is_active=True)
+                .filter(Q(stock_quantity__isnull=True) | Q(stock_quantity__gt=0))
                 .select_related("category")
                 .prefetch_related("addons")
             ),
@@ -1137,9 +1138,17 @@ class QRGuestOrderView(View):
                 "addons",
                 queryset=ProductAddon.objects.filter(is_available=True),
             )
-            products = Product.objects.filter(is_available=True).prefetch_related(addon_options)
+            products = (
+                Product.objects.filter(is_available=True)
+                .filter(Q(stock_quantity__isnull=True) | Q(stock_quantity__gt=0))
+                .prefetch_related(addon_options)
+            )
             categories = (
                 Category.objects.filter(is_active=True, products__is_available=True)
+                .filter(
+                    Q(products__stock_quantity__isnull=True)
+                    | Q(products__stock_quantity__gt=0)
+                )
                 .distinct()
                 .prefetch_related(Prefetch("products", queryset=products, to_attr="menu_products"))
             )

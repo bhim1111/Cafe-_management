@@ -221,9 +221,21 @@ def create_paid_order(
     if len(product_quantities) != len(cart):
         raise ValidationError("Cart contains duplicate product rows. Combine quantities or remove duplicates.")
 
-    products = list(Product.objects.filter(pk__in=product_quantities, is_available=True).select_related("category"))
+    products = list(
+        Product.objects.filter(pk__in=product_quantities, is_available=True)
+        .select_related("category")
+        .select_for_update()
+        .order_by("pk")
+    )
     if len(products) != len(product_quantities):
         raise ValidationError("One or more products are unavailable. Refresh the POS and try again.")
+    for product in products:
+        quantity = product_quantities[product.pk]
+        if product.stock_quantity is not None and product.stock_quantity < quantity:
+            raise ValidationError(
+                f"Not enough {product.name} in stock "
+                f"({product.stock_quantity} available)."
+            )
 
     addon_totals = {}
     addon_objects = {}
@@ -374,8 +386,12 @@ def create_paid_order(
                 (product.price + addon_totals[product.pk])
                 * product_quantities[product.pk]
             ),
+            stock_deducted=product.stock_quantity is not None,
         )
         order_items[product.pk] = order_item
+        if product.stock_quantity is not None:
+            product.stock_quantity -= product_quantities[product.pk]
+            product.save(update_fields=["stock_quantity"])
     OrderItemAddon.objects.bulk_create(
         [
             OrderItemAddon(
@@ -595,6 +611,20 @@ def change_order_status(order, new_status):
     if new_status not in transitions.get(order.status, set()):
         raise ValidationError(f"Cannot change {order.get_status_display()} to that status.")
     if new_status == Order.Status.CANCELLED:
+        stock_items = list(
+            order.items.filter(stock_deducted=True).values("product_id", "quantity")
+        )
+        products = {
+            product.pk: product
+            for product in Product.objects.filter(
+                pk__in=[item["product_id"] for item in stock_items]
+            ).select_for_update()
+        }
+        for item in stock_items:
+            product = products[item["product_id"]]
+            if product.stock_quantity is not None:
+                product.stock_quantity += item["quantity"]
+                product.save(update_fields=["stock_quantity"])
         usages = list(order.ingredient_usages.select_related("ingredient"))
         ingredients = {
             ingredient.pk: ingredient

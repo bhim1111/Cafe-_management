@@ -101,12 +101,19 @@ class POSWorkflowTests(TestCase):
             price=Decimal("3.00"),
             is_available=False,
         )
+        out_of_stock = Product.objects.create(
+            category=self.category,
+            name="Sold out drink",
+            price=Decimal("3.00"),
+            stock_quantity=0,
+        )
 
         response = self.client.get(reverse("qr-menu", kwargs={"token": table.qr_token}))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.product.name)
         self.assertNotContains(response, unavailable.name)
+        self.assertNotContains(response, out_of_stock.name)
         self.assertContains(response, table.display_name)
         self.assertContains(response, 'id="guestMenuSearch"')
         self.assertContains(response, 'aria-controls="guestMenuItems"')
@@ -265,6 +272,50 @@ class POSWorkflowTests(TestCase):
         self.assertEqual(order.payment.amount_received, Decimal("20.00"))
         self.assertEqual(order.payment.change, Decimal("10.10"))
         self.assertEqual(StockMovement.objects.filter(order=order, kind=StockMovement.Kind.SALE).count(), 1)
+
+    def test_checkout_deducts_finished_product_stock_and_cancellation_restores_it(self):
+        self.product.stock_quantity = 3
+        self.product.save(update_fields=["stock_quantity"])
+
+        order = self.checkout()
+
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock_quantity, 1)
+        self.assertTrue(order.items.get().stock_deducted)
+        change_order_status(order, Order.Status.PREPARING)
+        change_order_status(order, Order.Status.CANCELLED)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock_quantity, 3)
+
+    def test_checkout_rejects_more_finished_product_units_than_stock(self):
+        self.product.stock_quantity = 1
+        self.product.save(update_fields=["stock_quantity"])
+
+        with self.assertRaisesMessage(ValidationError, "Not enough Flat white in stock (1 available)."):
+            self.checkout()
+
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock_quantity, 1)
+        self.assertFalse(Order.objects.exists())
+
+    def test_pos_hides_out_of_stock_finished_products(self):
+        out_of_stock = Product.objects.create(
+            category=self.category,
+            name="Sold out drink",
+            price=Decimal("3.00"),
+            stock_quantity=0,
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("pos"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.product.name)
+        self.assertNotContains(response, out_of_stock.name)
+        self.login_as_manager()
+        products_response = self.client.get(reverse("products"))
+        self.assertContains(products_response, "Stock on hand")
+        self.assertContains(products_response, "Out of stock")
 
     def test_paid_customer_order_awards_loyalty_points(self):
         customer = Customer.objects.create(name="Loyal Customer")
