@@ -317,6 +317,18 @@ class POSWorkflowTests(TestCase):
         self.assertContains(products_response, "Stock on hand")
         self.assertContains(products_response, "Out of stock")
 
+    def test_recipe_form_shows_products_and_ingredients_for_current_restaurant(self):
+        self.login_as_manager()
+
+        response = self.client.get(reverse("recipe-add"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'value="{self.product.pk}">{self.product.name}</option>')
+        self.assertContains(
+            response,
+            f'value="{self.ingredient.pk}">{self.ingredient.name} ({self.ingredient.stock} {self.ingredient.unit})</option>',
+        )
+
     def test_paid_customer_order_awards_loyalty_points(self):
         customer = Customer.objects.create(name="Loyal Customer")
 

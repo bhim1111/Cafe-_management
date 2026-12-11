@@ -251,6 +251,11 @@ class RecipeForm(BootstrapModelForm):
         model = Recipe
         fields = ["product", "ingredient", "quantity"]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["product"].queryset = Product.objects.all()
+        self.fields["ingredient"].queryset = Ingredient.objects.all()
+
 
 class SupplierForm(BootstrapModelForm):
     class Meta:
