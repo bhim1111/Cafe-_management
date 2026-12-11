@@ -2,6 +2,8 @@
 
 A Django-based multi-restaurant point of sale and operations dashboard. Restaurants have isolated menus, orders, staff, inventory, customers, and settings. SQLite is the default database; uploaded product and cafe images use the configured media storage.
 
+The interface uses the Baker's Street brand palette: deep burgundy and warm ivory.
+
 ## Features
 
 - Staff login with Admin, Manager, Cashier and Kitchen roles. User accounts and permissions are managed by an administrator.

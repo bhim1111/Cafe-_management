@@ -1227,8 +1227,8 @@ class QRGuestManifestView(View):
                 "start_url": menu_path,
                 "scope": menu_path,
                 "display": "standalone",
-                "background_color": "#f7f8f6",
-                "theme_color": "#e96b2c",
+                "background_color": "#f5f5db",
+                "theme_color": "#630132",
                 "icons": _cafe_pwa_icons(),
             }
         )
@@ -1271,8 +1271,8 @@ class POSManifestView(View):
                 "start_url": start_url,
                 "scope": "/",
                 "display": "standalone",
-                "background_color": "#f7f8f6",
-                "theme_color": "#e96b2c",
+                "background_color": "#f5f5db",
+                "theme_color": "#630132",
                 "icons": _cafe_pwa_icons(),
             }
         )
