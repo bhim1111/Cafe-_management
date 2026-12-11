@@ -329,6 +329,30 @@ class POSWorkflowTests(TestCase):
             f'value="{self.ingredient.pk}">{self.ingredient.name} ({self.ingredient.stock} {self.ingredient.unit})</option>',
         )
 
+    def test_ingredient_active_checkbox_renders_checked_and_unchecked_states(self):
+        self.login_as_manager()
+        edit_url = reverse("ingredient-edit", kwargs={"pk": self.ingredient.pk})
+
+        response = self.client.get(edit_url)
+        content = response.content.decode()
+        self.assertRegex(
+            content,
+            r'<input[^>]*type="checkbox"[^>]*name="is_active"[^>]*class="form-check-input"[^>]*checked',
+        )
+
+        self.ingredient.is_active = False
+        self.ingredient.save(update_fields=["is_active"])
+        response = self.client.get(edit_url)
+        content = response.content.decode()
+        self.assertRegex(
+            content,
+            r'<input[^>]*type="checkbox"[^>]*name="is_active"[^>]*class="form-check-input"',
+        )
+        self.assertNotRegex(
+            content,
+            r'<input[^>]*type="checkbox"[^>]*name="is_active"[^>]*class="form-check-input"[^>]*checked',
+        )
+
     def test_paid_customer_order_awards_loyalty_points(self):
         customer = Customer.objects.create(name="Loyal Customer")
 
