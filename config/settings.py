@@ -10,6 +10,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Security
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 
+if not DEBUG and not os.environ.get("DATABASE_URL"):
+    raise ImproperlyConfigured(
+        "DATABASE_URL must be configured when DJANGO_DEBUG is disabled."
+    )
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     if DEBUG:
@@ -93,7 +98,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Database
 DATABASES = {
     "default": dj_database_url.config(
-        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        default="postgresql:///cafe_pos" if DEBUG else "",
         conn_max_age=600,
     )
 }
