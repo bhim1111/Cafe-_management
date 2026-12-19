@@ -151,21 +151,32 @@ def _get_current_subscription():
 @login_required
 def subscription_page(request):
     profile = StaffProfile.objects.filter(user_id=request.user.pk).first()
-    if not request.user.is_superuser and (
-        not profile or profile.role != StaffProfile.Role.ADMIN
-    ):
+    can_manage_subscription = request.user.is_superuser or (
+        profile is not None and profile.role == StaffProfile.Role.ADMIN
+    )
+    if not can_manage_subscription and profile is None:
         raise PermissionDenied
 
     subscription = _get_current_subscription()
     if subscription is None:
+        if not can_manage_subscription:
+            raise PermissionDenied
         return HttpResponse("Subscription workspace not found.", status=404)
-    payments = SubscriptionPayment.objects.filter(subscription=subscription)[:10]
+    if not can_manage_subscription and subscription.has_access:
+        raise PermissionDenied
+
+    payments = (
+        SubscriptionPayment.objects.filter(subscription=subscription)[:10]
+        if can_manage_subscription
+        else SubscriptionPayment.objects.none()
+    )
     return render(
         request,
         "cafe/subscription.html",
         {
             "subscription": subscription,
             "payments": payments,
+            "can_manage_subscription": can_manage_subscription,
             "monthly_price": settings.SUBSCRIPTION_PRICE,
             "currency": settings.SUBSCRIPTION_CURRENCY,
             "gateway_configured": bool(settings.ESEWA_PRODUCT_CODE and settings.ESEWA_SECRET_KEY),

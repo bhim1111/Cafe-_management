@@ -21,12 +21,14 @@
         <p class="muted">Your trial has ended. Subscribe to restore access to your workspace.</p>
       {% endif %}
       <p class="small muted">Payments are one-time eSewa payments. Renewal is manual; this plan does not automatically charge your eSewa account.</p>
-      {% if user.is_superuser or staff_role == "admin" %}
+      {% if can_manage_subscription %}
         {% if gateway_configured %}
           <form method="post" action="{% url 'subscription-checkout' %}">{% csrf_token %}<button class="btn btn-coffee">Pay with eSewa</button></form>
         {% else %}
           <div class="alert alert-warning mb-0">eSewa checkout is unavailable until the merchant credentials are configured.</div>
         {% endif %}
+      {% else %}
+        <div class="alert alert-info mb-0">Ask a restaurant admin to renew the subscription and restore workspace access.</div>
       {% endif %}
     </div>
   </div>
@@ -37,6 +39,7 @@
     </div>
   </div>
 </div>
+{% if can_manage_subscription %}
 <div class="card border-0 shadow-sm p-4 mt-4">
   <h2 class="h5">Recent payments</h2>
   {% if payments %}
@@ -45,4 +48,5 @@
     </tbody></table></div>
   {% else %}<p class="muted mb-0">No subscription payments yet.</p>{% endif %}
 </div>
+{% endif %}
 {% endblock %}

@@ -2080,6 +2080,35 @@ class SubscriptionFlowTests(TestCase):
         self.assertRedirects(dashboard, reverse("subscription"))
         self.assertEqual(self.client.get(reverse("subscription")).status_code, 200)
 
+    def test_staff_can_see_expired_subscription_notice_but_not_billing_details(self):
+        manager = get_user_model().objects.create_user(
+            username="billing-manager",
+            password="long-safe-password",
+        )
+        StaffProfile.objects.create(user=manager, role=StaffProfile.Role.MANAGER)
+        SubscriptionPayment.objects.create(
+            subscription=self.subscription,
+            transaction_uuid="manager-must-not-see-this",
+            amount=Decimal("1499.00"),
+        )
+        self.subscription.status = RestaurantSubscription.Status.TRIAL
+        self.subscription.trial_ends_at = timezone.now() - timedelta(minutes=1)
+        self.subscription.save(update_fields=["status", "trial_ends_at", "updated_at"])
+        self.client.force_login(manager)
+
+        dashboard = self.client.get(reverse("dashboard"))
+        self.assertRedirects(dashboard, reverse("subscription"))
+
+        page = self.client.get(reverse("subscription"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Ask a restaurant admin to renew")
+        self.assertNotContains(page, "Pay with eSewa")
+        self.assertNotContains(page, "Recent payments")
+        self.assertNotContains(page, "manager-must-not-see-this")
+        self.assertEqual(self.client.post(reverse("subscription-checkout")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("pos-manifest")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("pos-service-worker")).status_code, 200)
+
     @override_settings(
         ESEWA_PRODUCT_CODE="EPAYTEST",
         ESEWA_SECRET_KEY="test-secret",

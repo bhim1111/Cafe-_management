@@ -37,6 +37,8 @@ class SubscriptionAccessMiddleware:
         "/resend-verification/",
         "/staff/invitations/accept/",
         "/subscription/",
+        "/manifest.webmanifest",
+        "/service-worker.js",
         "/static/",
         "/media/",
     )
