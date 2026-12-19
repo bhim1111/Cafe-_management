@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import smtplib
 from datetime import timedelta
 from decimal import Decimal
@@ -14,7 +15,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core import mail
 from django.core.mail import EmailMessage
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
@@ -1389,6 +1390,27 @@ class PageSmokeTests(TestCase):
         self.assertContains(response, '<meta name="viewport" content="width=device-width, initial-scale=1">')
         self.assertContains(response, 'id="sidebarBackdrop"')
         self.assertContains(response, 'aria-controls="sidebar" aria-expanded="false"')
+
+    def test_login_csrf_rejects_missing_token_and_accepts_rendered_token(self):
+        client = Client(enforce_csrf_checks=True)
+        login_page = client.get(reverse("login"))
+        match = re.search(rb'name="csrfmiddlewaretoken" value="([^"]+)"', login_page.content)
+        self.assertIsNotNone(match)
+        self.assertIn("csrftoken", client.cookies)
+
+        rejected = client.post(reverse("login"), {"username": "", "password": ""})
+        self.assertEqual(rejected.status_code, 403)
+
+        accepted = client.post(
+            reverse("login"),
+            {
+                "csrfmiddlewaretoken": match.group(1).decode(),
+                "username": "",
+                "password": "",
+            },
+        )
+        self.assertEqual(accepted.status_code, 200)
+        self.assertNotContains(accepted, "CSRF verification failed")
 
     @override_settings(
         STORAGES={
