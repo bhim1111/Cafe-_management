@@ -102,6 +102,7 @@ DATABASES = {
         conn_max_age=600,
     )
 }
+DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
