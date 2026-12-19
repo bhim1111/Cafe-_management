@@ -32,6 +32,24 @@
 })();
 
 (() => {
+  const form = document.getElementById("loginForm");
+  const submitButton = document.getElementById("loginSubmit");
+  if (!form || !submitButton) return;
+
+  let submitted = false;
+  form.addEventListener("submit", (event) => {
+    if (submitted) {
+      event.preventDefault();
+      return;
+    }
+
+    submitted = true;
+    submitButton.disabled = true;
+    submitButton.textContent = "Signing in...";
+  });
+})();
+
+(() => {
   const form = document.getElementById("guestOrderForm");
   if (!form) return;
 

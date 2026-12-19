@@ -1417,6 +1417,8 @@ class PageSmokeTests(TestCase):
         login_page = self.client.get(reverse("login"))
         self.assertContains(login_page, f'<link rel="manifest" href="{manifest_url}">')
         self.assertContains(login_page, 'id="posInstallGuide"')
+        self.assertContains(login_page, 'id="loginForm"')
+        self.assertContains(login_page, 'id="loginSubmit"')
 
     def test_menu_import_requires_review_then_adds_products_and_categories(self):
         response = self.client.post(
