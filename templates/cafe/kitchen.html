@@ -1,11 +1,12 @@
 {% extends "cafe/base.html" %}
 {% block title %}Kitchen display · {{ cafe_brand.name }}{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">LIVE SERVICE</p><h1>Kitchen display</h1><p class="muted">Incoming tickets sorted by oldest first.</p></div><div class="kitchen-live"><span></span> Live queue</div></div>
+<div class="page-heading"><div><p class="eyebrow">LIVE SERVICE</p><h1>Kitchen display</h1><p class="muted">Today's tickets, newest first. The board starts fresh each day.</p></div><div class="kitchen-live"><span></span> Live queue</div></div>
+{% if earlier_open_count %}<div class="alert alert-warning d-flex align-items-center gap-2 py-2"><i class="fa-solid fa-clock-rotate-left"></i><span>{{ earlier_open_count }} unfinished order{{ earlier_open_count|pluralize }} from earlier days {{ earlier_open_count|pluralize:"is,are" }} not shown here. {% if staff_role != 'kitchen' %}<a class="text-link fw-semibold" href="{% url 'orders' %}?status=active">Review in Orders</a>{% else %}Ask a manager to complete or cancel {{ earlier_open_count|pluralize:"it,them" }}.{% endif %}</span></div>{% endif %}
 <div class="row g-3">
  {% for order in orders %}
  <div class="col-md-6 col-xxl-4"><article class="ticket-card">
-  <header class="ticket-head"><div><span class="ticket-number">{{ order.number }}</span><span class="ticket-time">{{ order.created_at|date:"g:i A" }}</span></div><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></header>
+  <header class="ticket-head"><div><span class="ticket-number">{{ order.number }}</span>{% if forloop.first %} <span class="badge bg-danger ms-1">Latest</span>{% endif %}<span class="ticket-time">{{ order.created_at|date:"g:i A" }}</span></div><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></header>
   <div class="ticket-type"><i class="fa-solid fa-{% if order.order_type == 'dine_in' %}chair{% elif order.order_type == 'delivery' %}motorcycle{% else %}bag-shopping{% endif %}"></i> {{ order.get_order_type_display }}{% if order.table %} · {{ order.table }}{% endif %}</div>
   {% if not order.payment.is_settled %}<div class="text-danger small fw-semibold mb-2">Payment due after order</div>{% endif %}
   <div class="ticket-items">{% for item in order.items.all %}<div><b>{{ item.quantity }}×</b><span>{{ item.product_name }}{% for addon in item.addons.all %}<small class="d-block">+ {{ addon.addon_name }}</small>{% endfor %}</span></div>{% endfor %}</div>

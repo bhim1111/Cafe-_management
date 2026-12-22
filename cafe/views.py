@@ -1498,12 +1498,26 @@ class KitchenView(KitchenStaffRequiredMixin, ListView):
     context_object_name = "orders"
 
     def get_queryset(self):
+        # The kitchen board starts fresh every day (cafe's local date) and shows
+        # the newest ticket first. Open orders from earlier days stay available
+        # on the Orders page.
         return (
-            Order.objects.filter(status__in=Order.OPEN_STATUSES)
+            Order.objects.filter(
+                status__in=Order.OPEN_STATUSES,
+                created_at__date=timezone.localdate(),
+            )
             .select_related("table", "payment")
             .prefetch_related("items__addons")
-            .order_by("created_at")
+            .order_by("-created_at", "-pk")
         )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["earlier_open_count"] = Order.objects.filter(
+            status__in=Order.OPEN_STATUSES,
+            created_at__date__lt=timezone.localdate(),
+        ).count()
+        return context
 
 
 class InventoryView(ManagerRequiredMixin, TemplateView):

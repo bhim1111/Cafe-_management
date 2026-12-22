@@ -3142,3 +3142,45 @@ class HRPayrollTests(TestCase):
                 response = self.client.get(reverse("payroll"), {"month": value})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.context["month"], self.month)
+
+
+class KitchenDisplayTests(TestCase):
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant,
+            defaults={"trial_ends_at": timezone.now() + timedelta(days=14)},
+        )
+        self.cook = get_user_model().objects.create_user(username="kds-cook", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cook, role=StaffProfile.Role.KITCHEN)
+        self.client.force_login(self.cook)
+        category = Category.objects.create(name="Kitchen")
+        self.product = Product.objects.create(category=category, name="Momo", price=Decimal("200"))
+
+    def order(self, created_at):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cook,
+        )
+        Order.objects.filter(pk=order.pk).update(created_at=created_at)
+        return Order.objects.get(pk=order.pk)
+
+    def test_newest_order_first_and_board_resets_each_day(self):
+        now = timezone.localtime()
+        start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        yesterday = self.order(start_of_day - timedelta(minutes=5))
+        older_today = self.order(start_of_day + timedelta(seconds=1))
+        newest_today = self.order(now)
+
+        response = self.client.get(reverse("kitchen"))
+
+        self.assertEqual(list(response.context["orders"]), [newest_today, older_today])
+        self.assertNotContains(response, yesterday.number)
+        self.assertEqual(response.context["earlier_open_count"], 1)
+        self.assertContains(response, "1 unfinished order from earlier days is not shown here")
