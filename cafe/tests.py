@@ -28,6 +28,7 @@ from .models import (
     Customer,
     CreditTransaction,
     DailyCashClosing,
+    Expense,
     Ingredient,
     Order,
     OrderItem,
@@ -2595,3 +2596,51 @@ class LoginRateLimitTests(TestCase):
         for username in ("Barista", " barista ", "BARISTA"):
             self.login(username=username)
         self.assertEqual(self.login().status_code, 429)
+
+
+class DashboardMetricLinkTests(TestCase):
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        self.user = get_user_model().objects.create_superuser(
+            username="metrics-admin", email="metrics@example.test", password="long-safe-password"
+        )
+        self.client.force_login(self.user)
+
+    def test_metric_cards_link_to_matching_pages(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, f'href="{reverse("reports")}?period=today"', count=2)
+        self.assertContains(response, f'href="{reverse("orders")}?date=today"')
+        self.assertContains(response, f'href="{reverse("expenses")}?date=today"')
+
+    def test_orders_date_filter_shows_only_today_and_keeps_filter_in_links(self):
+        category = Category.objects.create(name="Snacks")
+        product = Product.objects.create(category=category, name="Momo", price=Decimal("5.00"))
+        today_order = create_paid_order(
+            cart=[{"product_id": product.pk, "quantity": 1}], order_type="takeaway", payment_method="card",
+            amount_received="0", discount="0", notes="", staff=self.user,
+        )
+        old_order = create_paid_order(
+            cart=[{"product_id": product.pk, "quantity": 1}], order_type="takeaway", payment_method="card",
+            amount_received="0", discount="0", notes="", staff=self.user,
+        )
+        Order.objects.filter(pk=old_order.pk).update(created_at=timezone.now() - timedelta(days=3))
+
+        response = self.client.get(reverse("orders") + "?date=today")
+        self.assertEqual([order.pk for order in response.context["orders"]], [today_order.pk])
+        self.assertContains(response, "payment=unpaid&amp;date=today")
+        self.assertContains(response, '<input type="hidden" name="date" value="today">')
+        self.assertEqual(len(self.client.get(reverse("orders")).context["orders"]), 2)
+
+    def test_expenses_date_filter_shows_today_with_total(self):
+        Expense.objects.create(category="Milk", description="Today", amount=Decimal("12.50"))
+        Expense.objects.create(
+            category="Rent", description="Earlier", amount=Decimal("500.00"),
+            spent_at=timezone.localdate() - timedelta(days=2),
+        )
+        response = self.client.get(reverse("expenses") + "?date=today")
+        self.assertEqual([expense.description for expense in response.context["expenses"]], ["Today"])
+        self.assertEqual(response.context["filtered_total"], Decimal("12.50"))
+        self.assertEqual(len(self.client.get(reverse("expenses")).context["expenses"]), 2)

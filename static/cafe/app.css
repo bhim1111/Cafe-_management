@@ -448,3 +448,12 @@ body{background:#fbfaef;color:var(--ink)}
 .pos-mobile-cart-bar>a:hover{background:#480024}
 .pos-install-actions .icon-btn{border-color:#d8b8c8;background:#fbf6f1;color:#630132}
 .payment-choices label{background:#f5f4e8}
+
+/* Clickable dashboard metric cards */
+.metric-link{color:inherit;text-decoration:none;cursor:pointer;transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}
+.metric-link:hover{color:inherit;transform:translateY(-2px);border-color:#d8b8c8;box-shadow:0 14px 32px rgba(99,1,50,.1)}
+.metric-link:focus-visible{outline:3px solid rgba(99,1,50,.35);outline-offset:3px}
+.metric-link .metric-go{position:absolute;top:20px;right:20px;font-size:12px;color:#630132;opacity:0;transform:translateX(-4px);transition:opacity .16s ease,transform .16s ease}
+.metric-link:hover .metric-go,.metric-link:focus-visible .metric-go{opacity:1;transform:none}
+@media (hover:none){.metric-link .metric-go{opacity:.55;transform:none}}
+@media (prefers-reduced-motion:reduce){.metric-link,.metric-link .metric-go{transition:none}.metric-link:hover{transform:none}}

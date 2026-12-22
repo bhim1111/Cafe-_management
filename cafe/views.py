@@ -983,6 +983,7 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         filter_query.pop("page", None)
         context["filter_query"] = filter_query.urlencode()
         context["search_term"] = self.request.GET.get("q", "").strip()[:120]
+        context["date_filter"] = "today" if self.request.GET.get("date") == "today" else ""
         context["status_choices"] = Order.Status.choices
         role = getattr(getattr(self.request.user, "staffprofile", None), "role", None)
         context["can_record_payment"] = self.request.user.is_superuser or role in {
@@ -1030,6 +1031,8 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
             queryset = queryset.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED)
         elif payment_status == "paid":
             queryset = queryset.filter(payment__is_settled=True)
+        if self.request.GET.get("date") == "today":
+            queryset = queryset.filter(created_at__date=timezone.localdate())
         search_term = self.request.GET.get("q", "").strip()[:120]
         if search_term:
             search_filter = (
@@ -1536,6 +1539,18 @@ class ExpenseListView(ManagerRequiredMixin, ListView):
     template_name = "cafe/expenses.html"
     context_object_name = "expenses"
     paginate_by = 30
+
+    def get_queryset(self):
+        queryset = Expense.objects.select_related("created_by")
+        if self.request.GET.get("date") == "today":
+            queryset = queryset.filter(spent_at=timezone.localdate())
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["date_filter"] = "today" if self.request.GET.get("date") == "today" else ""
+        context["filtered_total"] = self.get_queryset().aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        return context
 
 
 class ExpenseCreateView(ManagerRequiredMixin, CreateView):
