@@ -187,10 +187,11 @@
 })();
 
 (() => {
+  // Collect-payment form: works with method radio buttons or a <select>.
   document.querySelectorAll("[data-payment-form]").forEach((form) => {
-    const method = form.querySelector('[name="payment_method"]');
+    const methodField = form.elements.namedItem("payment_method");
     const amount = form.querySelector('[name="amount_received"]');
-    if (!method || !amount) return;
+    if (!methodField || !amount) return;
 
     const customer = form.querySelector('[name="customer_id"]');
     const creditCustomer = form.querySelector(".payment-credit-customer");
@@ -200,25 +201,55 @@
     const amountField = amount.closest(".payment-amount-field");
     const amountLabel = form.querySelector("[data-payment-amount-label]");
     const changePreview = form.querySelector("[data-change-preview]");
+    const quickCash = form.querySelector("[data-quick-cash]");
+    const total = Number(form.dataset.total);
+    const currency = form.dataset.currency ? `${form.dataset.currency} ` : "";
+
+    const method = () => methodField.value;
+
+    function quickCashAmounts() {
+      if (!Number.isFinite(total) || total <= 0) return [];
+      const amounts = [total];
+      [100, 500, 1000].forEach((step) => {
+        const rounded = Math.ceil(total / step) * step;
+        if (rounded > total && !amounts.includes(rounded)) amounts.push(rounded);
+      });
+      return amounts.slice(0, 4);
+    }
+
+    if (quickCash) {
+      quickCashAmounts().forEach((value, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "quick-cash-btn";
+        button.textContent = index === 0 ? "Exact" : value.toLocaleString();
+        button.setAttribute("aria-label", index === 0 ? `Exact amount ${value.toFixed(2)}` : `Received ${value}`);
+        button.addEventListener("click", () => {
+          amount.value = value.toFixed(2);
+          updateChangePreview();
+          amount.focus();
+        });
+        quickCash.appendChild(button);
+      });
+    }
 
     function updateChangePreview() {
       if (!changePreview) return;
       const received = Number(amount.value);
-      const total = Number(form.dataset.total);
-      const showChange = method.value === "cash"
+      const showChange = method() === "cash"
+        && !partialCredit?.checked
         && Number.isFinite(received)
         && Number.isFinite(total)
         && received > total;
       changePreview.hidden = !showChange;
       if (showChange) {
-        const currency = form.dataset.currency ? `${form.dataset.currency} ` : "";
         changePreview.querySelector("strong").textContent = `${currency}${(received - total).toFixed(2)}`;
       }
     }
 
     function updatePaymentFields() {
-      const isCredit = method.value === "credit";
-      const isCash = method.value === "cash";
+      const isCredit = method() === "credit";
+      const isCash = method() === "cash";
       const isPartial = Boolean(partialCredit?.checked && !isCredit);
       const showAmount = !isCredit && (isCash || isPartial);
       if (creditCustomer) {
@@ -235,23 +266,26 @@
       }
       amount.disabled = !showAmount;
       if (amountField) amountField.hidden = !showAmount;
+      if (quickCash) quickCash.hidden = !(isCash && !isPartial);
       if (amountLabel) {
-        amountLabel.textContent = isCredit
-          ? "Amount charged to customer credit"
-          : isPartial
-            ? "Amount paid today"
-            : isCash
-              ? "Cash received"
-              : "Amount paid";
+        amountLabel.textContent = isPartial ? "Amount paid today" : isCash ? "Cash received" : "Amount paid";
       }
       updateChangePreview();
     }
 
-    method.addEventListener("change", updatePaymentFields);
-    partialCredit?.addEventListener("change", updatePaymentFields);
+    form.addEventListener("change", (event) => {
+      if (event.target.name === "payment_method" || event.target === partialCredit) updatePaymentFields();
+    });
     amount.addEventListener("input", updateChangePreview);
     updatePaymentFields();
   });
+
+  // On phones the bill sits below the order list: bring it into view after choosing an order.
+  const workspace = document.getElementById("billWorkspace");
+  if (workspace && new URLSearchParams(window.location.search).has("order")
+      && window.matchMedia("(max-width: 850px)").matches) {
+    workspace.scrollIntoView({block: "start"});
+  }
 })();
 
 (() => {

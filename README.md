@@ -13,7 +13,7 @@ The interface uses the Baker's Street brand palette: deep burgundy and warm ivor
 - Customer credit accounts with limits, outstanding balances, charge history, repayments and receivables reporting.
 - Customer loyalty points earned on paid purchases, redeemable as POS discounts with configurable earn and redemption rates; cancelled orders reverse their reward points.
 - Dedicated credit account management with balance summaries, repayments and signed balance adjustments.
-- Later partial payments can collect cash/card/digital and add the remainder to the selected customer's due without applying the configured credit limit; full credit sales remain limit-checked.
+- Partial payments can collect cash/card/digital and put the remainder on the selected customer's credit account; like full credit sales, this requires a credit-enabled customer and stays within their credit limit.
 - Product add-ons with historical receipt names/prices, plus an admin-only staff role and account-status management page.
 - Staff attendance clock-in/clock-out with shift history; managers and admins can view the restaurant team while other staff see only their own records.
 - Drag-and-drop CSV/XLSX menu import with a preview/review step and duplicate-item skipping.

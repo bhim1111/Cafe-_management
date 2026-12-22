@@ -1,5 +1,6 @@
 import json
 import logging
+import secrets
 import smtplib
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -15,7 +16,7 @@ from django.contrib.auth.views import LoginView
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, F, IntegerField, Prefetch, Q, Sum, When
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -231,6 +232,27 @@ def _staff_invitation_user(token, *, lock=False):
     return (user, profile), "", 200
 
 
+def _create_restaurant_with_unique_slug(name):
+    """Create an inactive restaurant, retrying if a concurrent signup takes the slug first."""
+    base_slug = (slugify(name) or "restaurant")[:120]
+    for attempt in range(20):
+        slug = base_slug
+        suffix = 2
+        while Restaurant.objects.filter(slug=slug).exists():
+            slug = f"{base_slug}-{suffix}"
+            suffix += 1
+        if attempt >= 10:
+            slug = f"{base_slug}-{secrets.token_hex(3)}"
+        try:
+            with transaction.atomic():
+                return Restaurant.objects.create(name=name, slug=slug, is_active=False)
+        except IntegrityError:
+            if Restaurant.objects.filter(slug=slug).exists():
+                continue
+            raise
+    raise IntegrityError("Could not allocate a unique restaurant slug.")
+
+
 class RestaurantSignupView(View):
     template_name = "cafe/signup.html"
 
@@ -253,13 +275,7 @@ class RestaurantSignupView(View):
             user.is_active = False
             user.save()
             name = form.cleaned_data["restaurant_name"].strip()
-            base_slug = slugify(name) or "restaurant"
-            slug = base_slug
-            suffix = 2
-            while Restaurant.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{suffix}"
-                suffix += 1
-            restaurant = Restaurant.objects.create(name=name, slug=slug, is_active=False)
+            restaurant = _create_restaurant_with_unique_slug(name)
             with restaurant_context(restaurant.pk):
                 CafeSettings.objects.create(restaurant=restaurant, name=name)
                 StaffProfile.all_objects.create(
@@ -603,6 +619,12 @@ class StaffActiveUpdateView(AdminOnlyMixin, View):
         profile = get_object_or_404(StaffProfile.objects.select_related("user"), pk=pk)
         if profile.user == request.user:
             messages.error(request, "You cannot deactivate your own account.")
+            return redirect("staff")
+        if not profile.user.is_active and not profile.user.has_usable_password():
+            messages.error(
+                request,
+                "This invitation has not been accepted yet. Resend the invite instead of activating it.",
+            )
             return redirect("staff")
         profile.user.is_active = not profile.user.is_active
         profile.user.save(update_fields=["is_active"])
@@ -982,6 +1004,10 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         filter_query.pop("order", None)
         filter_query.pop("page", None)
         context["filter_query"] = filter_query.urlencode()
+        context["order_tabs"] = self.order_tabs()
+        clear_search = filter_query.copy()
+        clear_search.pop("q", None)
+        context["clear_search_query"] = clear_search.urlencode()
         context["search_term"] = self.request.GET.get("q", "").strip()[:120]
         context["date_filter"] = "today" if self.request.GET.get("date") == "today" else ""
         context["status_choices"] = Order.Status.choices
@@ -1015,22 +1041,60 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         if selected_order is None:
             selected_order = visible_orders.first()
         context["selected_order"] = selected_order
+        context["status_steps"] = self.status_steps(selected_order)
         return context
 
-    def get_queryset(self):
-        queryset = (
-            Order.objects.select_related("table", "customer", "staff", "payment")
-            .prefetch_related("items__addons")
-            .order_by("-created_at")
+    # Tabs shown above the order queue: (key, label, query parameters).
+    TABS = (
+        ("all", "All", {}),
+        ("active", "Active", {"status": "active"}),
+        ("unpaid", "Needs payment", {"payment": "unpaid"}),
+        ("paid", "Paid", {"payment": "paid"}),
+        ("cancelled", "Cancelled", {"status": "cancelled"}),
+    )
+
+    def current_tab(self):
+        params = self.request.GET
+        for key, _label, query in self.TABS[1:]:
+            if all(params.get(name) == value for name, value in query.items()):
+                return key
+        return "all"
+
+    def order_tabs(self):
+        """Tabs with counts; each link keeps the current search and date filter."""
+        base = self.filtered_by_search_and_date(Order.objects.all())
+        counts = base.aggregate(
+            all=Count("pk"),
+            active=Count("pk", filter=Q(status__in=Order.OPEN_STATUSES)),
+            unpaid=Count("pk", filter=Q(payment__is_settled=False) & ~Q(status=Order.Status.CANCELLED)),
+            paid=Count("pk", filter=Q(payment__is_settled=True) & ~Q(status=Order.Status.CANCELLED)),
+            cancelled=Count("pk", filter=Q(status=Order.Status.CANCELLED)),
         )
-        status = self.request.GET.get("status")
-        if status in Order.Status.values:
-            queryset = queryset.filter(status=status)
-        payment_status = self.request.GET.get("payment")
-        if payment_status == "unpaid":
-            queryset = queryset.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED)
-        elif payment_status == "paid":
-            queryset = queryset.filter(payment__is_settled=True)
+        current = self.current_tab()
+        tabs = []
+        for key, label, query in self.TABS:
+            params = self.request.GET.copy()
+            for name in ("status", "payment", "order", "page"):
+                params.pop(name, None)
+            params.update(query)
+            tabs.append({"key": key, "label": label, "count": counts[key], "query": params.urlencode(), "selected": key == current})
+        return tabs
+
+    @staticmethod
+    def status_steps(order):
+        if order is None or order.status == Order.Status.CANCELLED:
+            return []
+        flow = [Order.Status.PENDING, Order.Status.PREPARING, Order.Status.READY, Order.Status.COMPLETED]
+        position = flow.index(order.status)
+        return [
+            {
+                "label": Order.Status(status).label,
+                "state": "done" if index < position else "current" if index == position else "todo",
+            }
+            for index, status in enumerate(flow)
+        ]
+
+    def filtered_by_search_and_date(self, queryset):
         if self.request.GET.get("date") == "today":
             queryset = queryset.filter(created_at__date=timezone.localdate())
         search_term = self.request.GET.get("q", "").strip()[:120]
@@ -1045,6 +1109,24 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
                 search_filter |= Q(table__number=int(search_term))
             queryset = queryset.filter(search_filter)
         return queryset
+
+    def get_queryset(self):
+        queryset = (
+            Order.objects.select_related("table", "customer", "staff", "payment")
+            .prefetch_related("items__addons")
+            .order_by("-created_at")
+        )
+        status = self.request.GET.get("status")
+        if status == "active":
+            queryset = queryset.filter(status__in=Order.OPEN_STATUSES)
+        elif status in Order.Status.values:
+            queryset = queryset.filter(status=status)
+        payment_status = self.request.GET.get("payment")
+        if payment_status == "unpaid":
+            queryset = queryset.filter(payment__is_settled=False).exclude(status=Order.Status.CANCELLED)
+        elif payment_status == "paid":
+            queryset = queryset.filter(payment__is_settled=True).exclude(status=Order.Status.CANCELLED)
+        return self.filtered_by_search_and_date(queryset)
 
 
 class OrderDetailView(TransactionStaffRequiredMixin, DetailView):

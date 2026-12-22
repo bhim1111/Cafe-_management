@@ -1,0 +1,1 @@
+<form method="post" action="{% url 'order-status' order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="{{ target }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-coffee btn-sm"><i class="fa-solid fa-arrow-right me-1" aria-hidden="true"></i>{{ label }}</button></form>

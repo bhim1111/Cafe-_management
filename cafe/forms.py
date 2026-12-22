@@ -292,6 +292,17 @@ class OrderDetailsEditForm(BootstrapModelForm):
                 self.add_error("table", "That table already has an active order.")
         else:
             cleaned_data["table"] = None
+        customer = cleaned_data.get("customer")
+        if (
+            self.instance.loyalty_points_redeemed
+            and "customer" not in self.errors
+            and getattr(customer, "pk", None) != self.instance.customer_id
+        ):
+            self.add_error(
+                "customer",
+                "This order used the customer's loyalty points, so its customer cannot be changed. "
+                "Cancel it and create a new order instead.",
+            )
         return cleaned_data
 
 

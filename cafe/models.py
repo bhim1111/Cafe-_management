@@ -418,6 +418,44 @@ class Order(TenantOwnedModel):
     def __str__(self):
         return self.number
 
+    @property
+    def short_number(self):
+        """Last six characters of the order number: easy to read aloud and still searchable."""
+        return self.number[-6:]
+
+    @property
+    def display_name(self):
+        """How staff recognise the order: its table, else its customer, else its service type."""
+        if self.table_id:
+            return self.table.display_name
+        if self.customer_id:
+            return self.customer.name
+        return self.get_order_type_display()
+
+    @property
+    def payment_state(self):
+        """One of cancelled, unpaid, credit, part_credit or paid, for badges and filters."""
+        if self.status == self.Status.CANCELLED:
+            return "cancelled"
+        payment = getattr(self, "payment", None)
+        if payment is None or not payment.is_settled:
+            return "unpaid"
+        if payment.credit_due and payment.credit_due >= payment.amount:
+            return "credit"
+        if payment.credit_due:
+            return "part_credit"
+        return "paid"
+
+    @property
+    def payment_state_label(self):
+        return {
+            "cancelled": "Cancelled",
+            "unpaid": "Unpaid",
+            "credit": "On credit",
+            "part_credit": "Part credit",
+            "paid": "Paid",
+        }[self.payment_state]
+
 
 class OrderItem(TenantOwnedModel):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="items")

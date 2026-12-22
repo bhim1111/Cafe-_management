@@ -321,6 +321,8 @@ def create_paid_order(
     elif allow_partial_credit:
         if not customer:
             raise ValidationError("Select a customer before putting the remaining amount on credit.")
+        if not customer.allows_credit:
+            raise ValidationError(f"{customer.name} is not enabled for customer credit.")
         if received <= 0 or received >= total:
             raise ValidationError("Amount paid now must be greater than zero and less than the total.")
         paid_amount = received
@@ -329,7 +331,7 @@ def create_paid_order(
         received = total
     elif received < total:
         raise ValidationError("Amount received must cover the total due.")
-    if customer and credit_due and payment_method == Payment.Method.CREDIT:
+    if customer and credit_due:
         available_credit = max(
             Decimal("0"),
             money(customer.credit_limit - customer.credit_balance),
@@ -439,9 +441,8 @@ def create_paid_order(
         paid_at=timezone.now(),
     )
     if credit_due:
-        customer.allows_credit = True
         customer.credit_balance = money(customer.credit_balance + credit_due)
-        customer.save(update_fields=["allows_credit", "credit_balance"])
+        customer.save(update_fields=["credit_balance"])
         CreditTransaction.objects.create(
             customer=customer,
             kind=CreditTransaction.Kind.CHARGE,
@@ -528,6 +529,10 @@ def collect_order_payment(
             raise ValidationError("The selected customer does not exist.") from exc
     elif order.customer_id:
         customer = Customer.objects.select_for_update().get(pk=order.customer_id)
+    if order.loyalty_points_redeemed and customer and customer.pk != order.customer_id:
+        raise ValidationError(
+            "This order used another customer's loyalty points, so its customer cannot be changed."
+        )
     if (payment_method == Payment.Method.CREDIT or allow_partial_credit) and not customer:
         raise ValidationError("Select a customer before adding the balance to customer credit.")
     try:
@@ -549,10 +554,15 @@ def collect_order_payment(
         paid_amount = Decimal("0")
         credit_due = payment.amount
     elif allow_partial_credit:
+        if not customer.allows_credit:
+            raise ValidationError(f"{customer.name} is not enabled for customer credit.")
         if received <= 0 or received >= payment.amount:
             raise ValidationError("Amount paid now must be greater than zero and less than the total.")
         paid_amount = received
         credit_due = money(payment.amount - paid_amount)
+        available_credit = max(Decimal("0"), money(customer.credit_limit - customer.credit_balance))
+        if credit_due > available_credit:
+            raise ValidationError(f"{customer.name} has {available_credit} of credit available.")
     elif payment_method == Payment.Method.CASH and received < payment.amount:
         raise ValidationError("Cash received must cover the amount due.")
     elif payment_method != Payment.Method.CASH:
@@ -583,10 +593,8 @@ def collect_order_payment(
             order.customer = customer
             order.save(update_fields=["customer"])
     if credit_due:
-        if allow_partial_credit:
-            customer.allows_credit = True
         customer.credit_balance = money(customer.credit_balance + credit_due)
-        customer.save(update_fields=["allows_credit", "credit_balance"])
+        customer.save(update_fields=["credit_balance"])
         CreditTransaction.objects.create(
             customer=customer,
             kind=CreditTransaction.Kind.CHARGE,

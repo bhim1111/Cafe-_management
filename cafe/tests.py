@@ -542,24 +542,29 @@ class POSWorkflowTests(TestCase):
         charge = CreditTransaction.objects.get(customer=customer, order=order)
         self.assertEqual(charge.amount, Decimal("5.90"))
 
-    def test_partial_payment_requires_customer_but_bypasses_credit_limit(self):
+    def test_partial_payment_requires_credit_customer_within_limit(self):
         with self.assertRaisesMessage(ValidationError, "Select a customer"):
             self.checkout(amount_received="4.00", allow_partial_credit=True)
 
-        customer = Customer.objects.create(
-            name="No-credit Customer",
-            credit_limit=Decimal("0"),
+        no_credit = Customer.objects.create(name="No-credit Customer", credit_limit=Decimal("100"))
+        with self.assertRaisesMessage(ValidationError, "not enabled for customer credit"):
+            self.checkout(amount_received="4.00", customer_id=no_credit.pk, allow_partial_credit=True)
+        no_credit.refresh_from_db()
+        self.assertFalse(no_credit.allows_credit)
+        self.assertEqual(no_credit.credit_balance, Decimal("0"))
+
+        low_limit = Customer.objects.create(
+            name="Low-limit Customer", allows_credit=True, credit_limit=Decimal("5.00")
         )
-        order = self.checkout(
-            amount_received="4.00",
-            customer_id=customer.pk,
-            allow_partial_credit=True,
-        )
-        customer.refresh_from_db()
-        self.assertTrue(customer.allows_credit)
-        self.assertEqual(customer.credit_limit, Decimal("0"))
-        self.assertEqual(customer.credit_balance, Decimal("5.90"))
-        self.assertEqual(order.payment.credit_due, Decimal("5.90"))
+        with self.assertRaisesMessage(ValidationError, "5.00 of credit available"):
+            self.checkout(amount_received="4.00", customer_id=low_limit.pk, allow_partial_credit=True)
+        low_limit.refresh_from_db()
+        self.assertEqual(low_limit.credit_balance, Decimal("0"))
+
+        order = self.checkout(amount_received="5.00", customer_id=low_limit.pk, allow_partial_credit=True)
+        low_limit.refresh_from_db()
+        self.assertEqual(low_limit.credit_balance, Decimal("4.90"))
+        self.assertEqual(order.payment.credit_due, Decimal("4.90"))
 
     def test_partial_payment_rejects_zero_or_full_tender(self):
         customer = Customer.objects.create(
@@ -920,7 +925,9 @@ class POSWorkflowTests(TestCase):
         self.assertEqual(order.payment.paid_amount, order.total)
 
     def test_later_partial_payment_adds_remainder_to_customer_credit(self):
-        customer = Customer.objects.create(name="Pay Later Customer")
+        customer = Customer.objects.create(
+            name="Pay Later Customer", allows_credit=True, credit_limit=Decimal("50.00")
+        )
         order = create_order_for_later_payment(
             cart=[{"product_id": self.product.pk, "quantity": 2}],
             order_type=Order.Type.TAKEAWAY,
@@ -942,7 +949,39 @@ class POSWorkflowTests(TestCase):
         self.assertEqual(order.payment.paid_amount, Decimal("4.00"))
         self.assertEqual(order.payment.credit_due, Decimal("5.90"))
         self.assertEqual(customer.credit_balance, Decimal("5.90"))
-        self.assertTrue(customer.allows_credit)
+
+    def test_later_partial_payment_respects_credit_switch_and_limit(self):
+        def later_order():
+            return create_order_for_later_payment(
+                cart=[{"product_id": self.product.pk, "quantity": 2}],
+                order_type=Order.Type.TAKEAWAY,
+                discount="1.00",
+                notes="",
+                staff=self.staff,
+            )
+
+        no_credit = Customer.objects.create(name="Cash Only", credit_limit=Decimal("100"))
+        limited = Customer.objects.create(
+            name="Limited", allows_credit=True, credit_limit=Decimal("10.00"), credit_balance=Decimal("6.00")
+        )
+        for customer, message in ((no_credit, "not enabled for customer credit"), (limited, "4.00 of credit available")):
+            with self.subTest(customer=customer.name):
+                order = later_order()
+                with self.assertRaisesMessage(ValidationError, message):
+                    collect_order_payment(
+                        order_id=order.pk,
+                        payment_method=Payment.Method.CASH,
+                        amount_received="4.00",
+                        customer_id=customer.pk,
+                        allow_partial_credit=True,
+                        staff=self.staff,
+                    )
+                order.payment.refresh_from_db()
+                self.assertFalse(order.payment.is_settled)
+        no_credit.refresh_from_db()
+        limited.refresh_from_db()
+        self.assertFalse(no_credit.allows_credit)
+        self.assertEqual(limited.credit_balance, Decimal("6.00"))
 
     def test_unpaid_order_is_not_counted_as_revenue(self):
         create_order_for_later_payment(
@@ -2433,6 +2472,134 @@ class BugRegressionTests(TestCase):
         self.assertEqual([product.name for product in response.context["popular_products"]], ["Best", "Second"])
 
 
+class SecondAuditFixTests(TestCase):
+    """Regression tests for audit bugs 10, 11 and 13 (bug 5 lives in POSWorkflowTests)."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        self.admin = get_user_model().objects.create_user(username="audit-admin", password="long-safe-password")
+        StaffProfile.objects.create(user=self.admin, role=StaffProfile.Role.ADMIN)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant,
+            defaults={"trial_ends_at": timezone.now() + timedelta(days=14)},
+        )
+        self.client.force_login(self.admin)
+        category = Category.objects.create(name="Bakery")
+        self.product = Product.objects.create(category=category, name="Croissant", price=Decimal("150.00"))
+
+    def test_pending_invitation_cannot_be_activated(self):
+        invited = get_user_model().objects.create_user(username="invited", email="i@example.com", is_active=False)
+        invited.set_unusable_password()
+        invited.save()
+        profile = StaffProfile.objects.create(user=invited, role=StaffProfile.Role.CASHIER)
+
+        response = self.client.post(reverse("staff-active", args=[profile.pk]), follow=True)
+
+        invited.refresh_from_db()
+        self.assertFalse(invited.is_active)
+        self.assertContains(response, "has not been accepted yet")
+
+    def test_inactive_staff_with_password_can_still_be_reactivated(self):
+        user = get_user_model().objects.create_user(username="paused", password="long-safe-password", is_active=False)
+        profile = StaffProfile.objects.create(user=user, role=StaffProfile.Role.CASHIER)
+        self.client.post(reverse("staff-active", args=[profile.pk]))
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+
+    def unpaid_order_with_redeemed_points(self, customer):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.admin,
+            customer_id=customer.pk,
+        )
+        Order.objects.filter(pk=order.pk).update(loyalty_points_redeemed=50)
+        return Order.objects.get(pk=order.pk)
+
+    def test_order_with_redeemed_points_keeps_its_customer_on_edit(self):
+        owner = Customer.objects.create(name="Points Owner")
+        other = Customer.objects.create(name="Someone Else")
+        order = self.unpaid_order_with_redeemed_points(owner)
+
+        response = self.client.post(
+            reverse("order-edit", args=[order.pk]),
+            {"order_type": Order.Type.TAKEAWAY, "customer": other.pk, "notes": ""},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("customer", response.context["form"].errors)
+        order.refresh_from_db()
+        self.assertEqual(order.customer_id, owner.pk)
+
+        response = self.client.post(
+            reverse("order-edit", args=[order.pk]),
+            {"order_type": Order.Type.TAKEAWAY, "customer": owner.pk, "notes": "No sugar"},
+        )
+        self.assertEqual(response.status_code, 302)
+
+    def test_order_without_redeemed_points_can_change_customer(self):
+        owner = Customer.objects.create(name="First")
+        other = Customer.objects.create(name="Second")
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.admin,
+            customer_id=owner.pk,
+        )
+        response = self.client.post(
+            reverse("order-edit", args=[order.pk]),
+            {"order_type": Order.Type.TAKEAWAY, "customer": other.pk, "notes": ""},
+        )
+        self.assertEqual(response.status_code, 302)
+        order.refresh_from_db()
+        self.assertEqual(order.customer_id, other.pk)
+
+    def test_payment_cannot_move_redeemed_points_order_to_another_customer(self):
+        owner = Customer.objects.create(name="Points Owner")
+        other = Customer.objects.create(name="Someone Else", allows_credit=True, credit_limit=Decimal("1000"))
+        order = self.unpaid_order_with_redeemed_points(owner)
+
+        with self.assertRaisesMessage(ValidationError, "customer cannot be changed"):
+            collect_order_payment(
+                order_id=order.pk,
+                payment_method=Payment.Method.CREDIT,
+                amount_received="0",
+                customer_id=other.pk,
+                staff=self.admin,
+            )
+        order.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(order.customer_id, owner.pk)
+        self.assertEqual(other.credit_balance, Decimal("0"))
+
+    def test_signup_slug_collision_from_concurrent_signup_retries(self):
+        from . import views
+
+        Restaurant.objects.create(name="Race Cafe", slug="race-cafe")
+        real_filter = Restaurant.objects.filter
+        calls = {"n": 0}
+
+        def racing_filter(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                # The other signup has not committed yet when we look.
+                return Restaurant.objects.none()
+            return real_filter(*args, **kwargs)
+
+        with mock.patch.object(Restaurant.objects, "filter", side_effect=racing_filter):
+            restaurant = views._create_restaurant_with_unique_slug("Race Cafe")
+
+        self.assertEqual(restaurant.slug, "race-cafe-2")
+        self.assertFalse(restaurant.is_active)
+
+
 class CSRFProtectionTests(TestCase):
     """Every state-changing endpoint must reject POSTs that lack a CSRF token."""
 
@@ -2630,7 +2797,7 @@ class DashboardMetricLinkTests(TestCase):
 
         response = self.client.get(reverse("orders") + "?date=today")
         self.assertEqual([order.pk for order in response.context["orders"]], [today_order.pk])
-        self.assertContains(response, "payment=unpaid&amp;date=today")
+        self.assertContains(response, "date=today&amp;payment=unpaid")
         self.assertContains(response, '<input type="hidden" name="date" value="today">')
         self.assertEqual(len(self.client.get(reverse("orders")).context["orders"]), 2)
 
@@ -2644,3 +2811,102 @@ class DashboardMetricLinkTests(TestCase):
         self.assertEqual([expense.description for expense in response.context["expenses"]], ["Today"])
         self.assertEqual(response.context["filtered_total"], Decimal("12.50"))
         self.assertEqual(len(self.client.get(reverse("expenses")).context["expenses"]), 2)
+
+
+class OrdersBillingLayoutTests(TestCase):
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        self.user = get_user_model().objects.create_superuser(
+            username="billing-admin", email="billing@example.test", password="long-safe-password"
+        )
+        self.client.force_login(self.user)
+        category = Category.objects.create(name="Drinks")
+        self.product = Product.objects.create(category=category, name="Lassi", price=Decimal("100.00"))
+        self.table = CafeTable.objects.create(number=7, name="Patio")
+        self.customer = Customer.objects.create(name="Ram Thapa")
+
+        self.unpaid = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}], order_type="dine_in",
+            discount="0", notes="", staff=self.user, table_id=self.table.pk,
+        )
+        self.paid = create_paid_order(
+            cart=[{"product_id": self.product.pk, "quantity": 2}], order_type="takeaway", payment_method="card",
+            amount_received="0", discount="0", notes="", staff=self.user, customer_id=self.customer.pk,
+        )
+        for status in ("preparing", "ready", "completed"):
+            change_order_status(self.paid, status)
+        self.cancelled_paid = create_paid_order(
+            cart=[{"product_id": self.product.pk, "quantity": 1}], order_type="takeaway", payment_method="cash",
+            amount_received="200", discount="0", notes="", staff=self.user,
+        )
+        change_order_status(self.cancelled_paid, "cancelled")
+
+    def tab_counts(self, response):
+        return {tab["key"]: tab["count"] for tab in response.context["order_tabs"]}
+
+    def test_tabs_show_counts_and_filter_orders(self):
+        response = self.client.get(reverse("orders"))
+        self.assertEqual(self.tab_counts(response), {"all": 3, "active": 1, "unpaid": 1, "paid": 1, "cancelled": 1})
+
+        expectations = {
+            "status=active": [self.unpaid.pk],
+            "payment=unpaid": [self.unpaid.pk],
+            "payment=paid": [self.paid.pk],
+            "status=cancelled": [self.cancelled_paid.pk],
+        }
+        for query, expected in expectations.items():
+            with self.subTest(query=query):
+                listed = self.client.get(reverse("orders") + "?" + query).context["orders"]
+                self.assertEqual([order.pk for order in listed], expected)
+
+    def test_selected_tab_and_links_keep_search_and_date(self):
+        response = self.client.get(reverse("orders"), {"payment": "unpaid", "q": "Patio", "date": "today"})
+        tabs = {tab["key"]: tab for tab in response.context["order_tabs"]}
+        self.assertTrue(tabs["unpaid"]["selected"])
+        self.assertIn("q=Patio", tabs["paid"]["query"])
+        self.assertIn("date=today", tabs["paid"]["query"])
+        self.assertNotIn("payment=unpaid", tabs["paid"]["query"])
+        self.assertNotIn("q=", response.context["clear_search_query"])
+
+    def test_queue_labels_orders_by_table_or_customer_and_never_calls_cancelled_unpaid(self):
+        response = self.client.get(reverse("orders"))
+        self.assertContains(response, "Patio")
+        self.assertContains(response, "Ram Thapa")
+        self.assertContains(response, f"#{self.unpaid.short_number}")
+        self.assertContains(response, 'pay-badge pay-cancelled">Cancelled')
+        self.assertEqual(Order.objects.get(pk=self.cancelled_paid.pk).payment_state, "cancelled")
+        self.assertEqual(Order.objects.get(pk=self.paid.pk).payment_state, "paid")
+
+    def test_progress_steps_mark_current_status(self):
+        response = self.client.get(reverse("orders"), {"order": self.unpaid.pk})
+        states = [step["state"] for step in response.context["status_steps"]]
+        self.assertEqual(states, ["current", "todo", "todo", "todo"])
+        self.assertContains(response, "Start preparing")
+        self.assertContains(response, "Cancel order")
+
+        cancelled = self.client.get(reverse("orders"), {"order": self.cancelled_paid.pk})
+        self.assertEqual(cancelled.context["status_steps"], [])
+        self.assertNotContains(cancelled, "Save payment")
+
+    def test_payment_form_uses_method_buttons_on_both_pages(self):
+        for url in (reverse("orders") + f"?order={self.unpaid.pk}", reverse("order-detail", args=[self.unpaid.pk])):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertContains(response, 'type="radio" name="payment_method" value="cash"')
+                self.assertContains(response, "data-quick-cash")
+                self.assertContains(response, "Save payment")
+
+    def test_waiter_sees_awaiting_payment_instead_of_form(self):
+        waiter = get_user_model().objects.create_user(username="waiter-billing", password="long-safe-password")
+        StaffProfile.objects.create(user=waiter, role=StaffProfile.Role.WAITER)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        self.client.force_login(waiter)
+        response = self.client.get(reverse("orders"), {"order": self.unpaid.pk})
+        self.assertContains(response, "Awaiting payment")
+        self.assertNotContains(response, "Save payment")
+        self.assertNotContains(response, "Cancel order")

@@ -1,136 +1,128 @@
 {% extends "cafe/base.html" %}
 {% block title %}Orders &amp; Billing · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> Orders &amp; Billing{% endblock %}
 {% block content %}
-<div class="page-heading">
- <div><p class="eyebrow">UNIFIED WORKSPACE</p><h1>Orders &amp; Billing</h1><p class="muted">Find an order, check the amount due, and record payment.</p></div>
- <a class="btn btn-coffee" href="{% url 'pos' %}"><i class="fa-solid fa-plus me-2"></i>New order</a>
+<div class="page-heading compact-heading">
+ <div><p class="eyebrow">ORDERS &amp; BILLING</p><h1>Orders &amp; Billing</h1><p class="muted">Pick an order, follow its progress, and take payment.</p></div>
 </div>
 
 <div class="billing-summary">
- <div><span class="summary-icon"><i class="fa-solid fa-clock"></i></span><div><small>Open orders</small><strong>{{ open_count }}</strong></div></div>
- <div><span class="summary-icon unpaid"><i class="fa-solid fa-wallet"></i></span><div><small>Unpaid orders</small><strong>{{ unpaid_count }}</strong><small class="summary-subtext">{{ cafe_brand.currency }} {{ unpaid_total|floatformat:2 }} awaiting payment</small></div></div>
- <div><span class="summary-icon paid"><i class="fa-solid fa-coins"></i></span><div><small>Today's sales</small><strong>{{ cafe_brand.currency }} {{ today_sales|floatformat:2 }}</strong></div></div>
+ <a href="?status=active"><span class="summary-icon"><i class="fa-solid fa-fire-burner" aria-hidden="true"></i></span><div><small>Active orders</small><strong>{{ open_count }}</strong><small class="summary-subtext">In the kitchen or waiting to serve</small></div></a>
+ <a href="?payment=unpaid"><span class="summary-icon unpaid"><i class="fa-solid fa-wallet" aria-hidden="true"></i></span><div><small>Needs payment</small><strong>{{ unpaid_count }}</strong><small class="summary-subtext">{{ cafe_brand.currency }} {{ unpaid_total|floatformat:2 }} to collect</small></div></a>
+ <a href="?payment=paid&amp;date=today"><span class="summary-icon paid"><i class="fa-solid fa-coins" aria-hidden="true"></i></span><div><small>Today's sales</small><strong>{{ cafe_brand.currency }} {{ today_sales|floatformat:2 }}</strong><small class="summary-subtext">Paid today, excluding cancelled</small></div></a>
 </div>
 
 <div class="billing-board">
- <section class="order-queue panel-card">
-  <div class="panel-header"><div><h2>Order queue</h2><p>{{ page_obj.paginator.count }} orders{% if date_filter %} · created today · <a class="text-link" href="{% url 'orders' %}">Show all</a>{% endif %}</p></div></div>
+ <section class="order-queue panel-card" aria-label="Order list">
   <form method="get" class="order-search" role="search">
    {% if request.GET.status %}<input type="hidden" name="status" value="{{ request.GET.status }}">{% endif %}
    {% if request.GET.payment %}<input type="hidden" name="payment" value="{{ request.GET.payment }}">{% endif %}
    {% if date_filter %}<input type="hidden" name="date" value="{{ date_filter }}">{% endif %}
-   <label class="order-search-input"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="{{ search_term }}" maxlength="120" placeholder="Order number, customer, or table" aria-label="Search orders by number, customer, phone, or table"></label>
-   <button class="btn btn-coffee" type="submit" aria-label="Search orders"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
-   {% if search_term %}<a class="order-search-clear" href="?{% if request.GET.status %}status={{ request.GET.status|urlencode }}&amp;{% endif %}{% if request.GET.payment %}payment={{ request.GET.payment|urlencode }}{% endif %}{% if date_filter %}&amp;date={{ date_filter }}{% endif %}" aria-label="Clear order search" title="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>{% endif %}
+   <label class="order-search-input"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="{{ search_term }}" maxlength="120" placeholder="Search order no., customer, phone or table" aria-label="Search orders by number, customer, phone, or table"></label>
+   {% if search_term %}<a class="order-search-clear" href="?{{ clear_search_query }}" aria-label="Clear order search" title="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>{% endif %}
   </form>
-  <div class="billing-filter-row">
-   <div class="filter-tabs billing-payment-tabs" aria-label="Filter by payment">
-    <a href="?{% if request.GET.q %}q={{ request.GET.q|urlencode }}{% endif %}{% if date_filter %}&amp;date={{ date_filter }}{% endif %}" class="{% if not request.GET.status and not request.GET.payment %}selected{% endif %}">All</a>
-    <a href="?payment=unpaid{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}{% if date_filter %}&amp;date={{ date_filter }}{% endif %}" class="{% if request.GET.payment == 'unpaid' %}selected{% endif %}">Needs payment <span>{{ unpaid_count }}</span></a>
-    <a href="?payment=paid{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}{% if date_filter %}&amp;date={{ date_filter }}{% endif %}" class="{% if request.GET.payment == 'paid' %}selected{% endif %}">Paid</a>
-   </div>
-   <details class="order-status-filter" {% if request.GET.status %}open{% endif %}>
-    <summary><i class="fa-solid fa-sliders" aria-hidden="true"></i> Status</summary>
-    <div class="order-status-options">
-     <a href="?{% if request.GET.payment %}payment={{ request.GET.payment|urlencode }}&amp;{% endif %}{% if request.GET.q %}q={{ request.GET.q|urlencode }}{% endif %}{% if date_filter %}&amp;date={{ date_filter }}{% endif %}" class="{% if not request.GET.status %}selected{% endif %}">Any status</a>
-     {% for value,label in status_choices %}
-     <a href="?status={{ value }}{% if request.GET.payment %}&amp;payment={{ request.GET.payment|urlencode }}{% endif %}{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}{% if date_filter %}&amp;date={{ date_filter }}{% endif %}" class="{% if request.GET.status == value %}selected{% endif %}">{{ label }}</a>
-     {% endfor %}
-    </div>
-   </details>
-  </div>
+
+  <nav class="order-tabs" aria-label="Filter orders">
+   {% for tab in order_tabs %}<a href="?{{ tab.query }}" class="order-tab{% if tab.selected %} selected{% endif %}{% if tab.key == 'unpaid' and tab.count %} attention{% endif %}" {% if tab.selected %}aria-current="page"{% endif %}>{{ tab.label }} <span>{{ tab.count }}</span></a>{% endfor %}
+  </nav>
+  {% if date_filter or search_term %}<p class="queue-filter-note">{{ page_obj.paginator.count }} order{{ page_obj.paginator.count|pluralize }}{% if date_filter %} created today{% endif %}{% if search_term %} matching “{{ search_term }}”{% endif %} · <a class="text-link" href="{% url 'orders' %}">Show all</a></p>{% endif %}
+
   <div class="queue-list">
    {% for order in orders %}
-   <a class="queue-card {% if selected_order.pk == order.pk %}selected{% endif %}" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}order={{ order.pk }}">
-    <div class="queue-card-top"><strong>{{ order.number }}</strong><span class="status status-{{ order.status }}">{{ order.get_status_display }}</span></div>
-    <div class="queue-meta"><span><i class="fa-solid {% if order.order_type == 'dine_in' %}fa-chair{% elif order.order_type == 'delivery' %}fa-motorcycle{% else %}fa-bag-shopping{% endif %}"></i>{% if order.customer %}{{ order.customer.name }}{% elif order.table %}{{ order.table.display_name }}{% else %}Walk-in{% endif %}</span><small>{{ order.created_at|date:"g:i A" }}</small></div>
-    <div class="queue-card-bottom"><span>{% if order.payment.is_settled %}<b class="paid-copy">Paid</b>{% else %}<b class="unpaid-copy">Unpaid</b>{% endif %}</span><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></div>
+   <a class="queue-card state-{{ order.payment_state }}{% if selected_order.pk == order.pk %} selected{% endif %}" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}order={{ order.pk }}" {% if selected_order.pk == order.pk %}aria-current="true"{% endif %}>
+    <div class="queue-card-top">
+     <strong class="queue-title"><i class="fa-solid {% if order.order_type == 'dine_in' %}fa-chair{% elif order.order_type == 'delivery' %}fa-motorcycle{% else %}fa-bag-shopping{% endif %}" aria-hidden="true"></i>{{ order.display_name }}</strong>
+     <strong class="queue-amount">{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong>
+    </div>
+    <div class="queue-card-bottom">
+     <small class="queue-ref" title="{{ order.number }}">#{{ order.short_number }} · {{ order.created_at|date:"g:i A" }}</small>
+     <span class="queue-badges">{% if order.status != 'cancelled' %}<span class="status status-{{ order.status }}">{{ order.get_status_display }}</span>{% endif %}<span class="pay-badge pay-{{ order.payment_state }}">{{ order.payment_state_label }}</span></span>
+    </div>
    </a>
    {% empty %}
-   <div class="empty-state">No orders match this search or filter.</div>
+   <div class="empty-state"><i class="fa-solid fa-receipt d-block mb-2" aria-hidden="true"></i>No orders here yet.</div>
    {% endfor %}
   </div>
-  {% if is_paginated %}<div class="pagination-wrap">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status|urlencode }}{% endif %}{% if request.GET.payment %}&amp;payment={{ request.GET.payment|urlencode }}{% endif %}{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}{% if date_filter %}&amp;date={{ date_filter }}{% endif %}">←</a>{% endif %}<span>{{ page_obj.number }}/{{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&amp;status={{ request.GET.status|urlencode }}{% endif %}{% if request.GET.payment %}&amp;payment={{ request.GET.payment|urlencode }}{% endif %}{% if request.GET.q %}&amp;q={{ request.GET.q|urlencode }}{% endif %}{% if date_filter %}&amp;date={{ date_filter }}{% endif %}">→</a>{% endif %}</div>{% endif %}
+  {% if is_paginated %}<div class="pagination-wrap">{% if page_obj.has_previous %}<a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}" aria-label="Previous page">←</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}" aria-label="Next page">→</a>{% endif %}</div>{% endif %}
  </section>
 
- <section class="billing-workspace panel-card">
+ <section class="billing-workspace panel-card" id="billWorkspace" aria-label="Selected order">
   {% if selected_order %}
-  <div class="workspace-header">
-   <div><p class="eyebrow">SELECTED ORDER</p><h2>{{ selected_order.number }}</h2><small>{{ selected_order.created_at|date:"d M Y · g:i A" }}</small></div>
-   <div class="workspace-actions">{% if not selected_order.payment.is_settled and selected_order.status == 'pending' and can_edit_order %}<a class="btn btn-sm btn-light" href="{% url 'order-edit' selected_order.pk %}">Edit details</a>{% endif %}<span class="status status-{{ selected_order.status }}">{{ selected_order.get_status_display }}</span><a class="btn btn-sm btn-light" href="{% url 'receipt' selected_order.pk %}" title="Print receipt"><i class="fa-solid fa-print"></i></a></div>
+  <header class="workspace-header">
+   <div>
+    <h2>{{ selected_order.display_name }}</h2>
+    <p class="workspace-meta">
+     <span title="{{ selected_order.number }}">#{{ selected_order.short_number }}</span>
+     <span>{{ selected_order.get_order_type_display }}</span>
+     {% if selected_order.table and selected_order.customer %}<span>{{ selected_order.customer.name }}</span>{% endif %}
+     <span>{{ selected_order.created_at|date:"d M · g:i A" }}</span>
+     {% if selected_order.staff %}<span>By {{ selected_order.staff.get_full_name|default:selected_order.staff.get_username }}</span>{% endif %}
+    </p>
+   </div>
+   <div class="workspace-actions">
+    {% if not selected_order.payment.is_settled and selected_order.status == 'pending' and can_edit_order %}<a class="btn btn-sm btn-light" href="{% url 'order-edit' selected_order.pk %}"><i class="fa-solid fa-pen me-1" aria-hidden="true"></i>Edit details</a>{% endif %}
+    <a class="btn btn-sm btn-light" href="{% url 'receipt' selected_order.pk %}"><i class="fa-solid fa-print me-1" aria-hidden="true"></i>Receipt</a>
+    <a class="btn btn-sm btn-light" href="{% url 'order-detail' selected_order.pk %}" title="Open full order page" aria-label="Open full order page"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></a>
+   </div>
+  </header>
+
+  {% if selected_order.notes %}<div class="order-note"><i class="fa-regular fa-note-sticky" aria-hidden="true"></i>{{ selected_order.notes }}</div>{% endif %}
+
+  <div class="status-strip">
+   {% if status_steps %}
+   <ol class="status-steps" aria-label="Status">
+    {% for step in status_steps %}<li class="step-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}><span class="step-dot">{% if step.state == 'done' %}<i class="fa-solid fa-check" aria-hidden="true"></i>{% else %}{{ forloop.counter }}{% endif %}</span>{{ step.label }}</li>{% endfor %}
+   </ol>
+   {% else %}
+   <p class="cancelled-note"><i class="fa-solid fa-ban" aria-hidden="true"></i>Status: this order was cancelled. Stock and customer balances were restored.</p>
+   {% endif %}
+   {% if can_update_status and selected_order.status != 'cancelled' and selected_order.status != 'completed' %}
+   <div class="status-actions">
+    {% if selected_order.status == 'pending' %}{% include "cafe/includes/status_button.html" with order=selected_order target="preparing" label="Start preparing" %}
+    {% elif selected_order.status == 'preparing' %}{% include "cafe/includes/status_button.html" with order=selected_order target="ready" label="Mark ready" %}
+    {% elif selected_order.status == 'ready' %}{% include "cafe/includes/status_button.html" with order=selected_order target="completed" label="Complete order" %}{% endif %}
+    <form method="post" action="{% url 'order-status' selected_order.pk %}" onsubmit="return confirm('Cancel order #{{ selected_order.short_number }}? Stock and customer balances will be restored.');">{% csrf_token %}<input type="hidden" name="status" value="cancelled"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-sm btn-link text-danger">Cancel order</button></form>
+   </div>
+   {% endif %}
   </div>
 
   <div class="workspace-grid">
    <div class="workspace-items">
-    <div class="panel-header"><div><h2>Order items</h2><p>{{ selected_order.items.count }} line items</p></div></div>
+    <h3 class="section-title">Bill <small>{{ selected_order.items.all|length }} item{{ selected_order.items.all|length|pluralize }}</small></h3>
     <div class="billing-items">
      {% for item in selected_order.items.all %}
-     <div class="billing-item"><div><strong>{{ item.quantity }} × {{ item.product_name }}</strong>{% for addon in item.addons.all %}<small>+ {{ addon.addon_name }}</small>{% endfor %}</div><strong>{{ cafe_brand.currency }} {{ item.line_total|floatformat:2 }}</strong></div>
+     <div class="billing-item"><span class="item-qty">{{ item.quantity }}×</span><div><strong>{{ item.product_name }}</strong>{% for addon in item.addons.all %}<small>+ {{ addon.addon_name }}</small>{% endfor %}<small>{{ cafe_brand.currency }} {{ item.unit_price|floatformat:2 }} each</small></div><strong class="item-total">{{ cafe_brand.currency }} {{ item.line_total|floatformat:2 }}</strong></div>
      {% endfor %}
     </div>
     <div class="order-totals">
      <div><span>Subtotal</span><strong>{{ cafe_brand.currency }} {{ selected_order.subtotal|floatformat:2 }}</strong></div>
-     <div><span>Discount</span><strong>− {{ cafe_brand.currency }} {{ selected_order.discount|floatformat:2 }}</strong></div>
+     {% if selected_order.discount %}<div><span>Discount{% if selected_order.loyalty_points_redeemed %} (incl. {{ selected_order.loyalty_points_redeemed }} points){% endif %}</span><strong>− {{ cafe_brand.currency }} {{ selected_order.discount|floatformat:2 }}</strong></div>{% endif %}
      <div><span>Tax</span><strong>{{ cafe_brand.currency }} {{ selected_order.tax|floatformat:2 }}</strong></div>
-     <div class="grand-total"><span>Total due</span><strong>{{ cafe_brand.currency }} {{ selected_order.total|floatformat:2 }}</strong></div>
+     <div class="grand-total"><span>Total</span><strong>{{ cafe_brand.currency }} {{ selected_order.total|floatformat:2 }}</strong></div>
     </div>
    </div>
 
    <aside class="workspace-payment">
-    <div class="detail-list compact-detail">
-     <div><span>Customer</span><strong>{{ selected_order.customer|default:"Walk-in" }}</strong></div>
-     <div><span>Table</span><strong>{{ selected_order.table|default:"—" }}</strong></div>
-     <div><span>Service</span><strong>{{ selected_order.get_order_type_display }}</strong></div>
-     {% if selected_order.notes %}<div><span>Note</span><strong>{{ selected_order.notes }}</strong></div>{% endif %}
-    </div>
-
-    {% if selected_order.status != 'cancelled' %}
-    {% if can_update_status %}<div class="service-actions">
-     {% if selected_order.status == 'pending' %}<form method="post" action="{% url 'order-status' selected_order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="preparing"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-coffee">Start preparing</button></form>
-     {% elif selected_order.status == 'preparing' %}<form method="post" action="{% url 'order-status' selected_order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="ready"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-coffee">Mark ready</button></form>
-     {% elif selected_order.status == 'ready' %}<form method="post" action="{% url 'order-status' selected_order.pk %}">{% csrf_token %}<input type="hidden" name="status" value="completed"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn btn-coffee">Complete order</button></form>{% endif %}
-    </div>{% endif %}
-    {% endif %}
-
-    {% if not selected_order.payment.is_settled and selected_order.status != 'cancelled' and can_record_payment %}
-    <form class="payment-box" method="post" action="{% url 'order-pay' selected_order.pk %}" data-payment-form data-total="{{ selected_order.total }}" data-currency="{{ cafe_brand.currency|escape }}">
-     {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
-     <div class="panel-header"><div><h2>Collect payment</h2><p>Choose how the customer paid, then save it.</p></div></div>
-     <div class="payment-due"><span>Amount due</span><strong>{{ cafe_brand.currency }} {{ selected_order.total|floatformat:2 }}</strong></div>
-     {% if cafe_brand.accept_cash or cafe_brand.accept_card or cafe_brand.accept_digital or cafe_brand.accept_credit %}
-     <label class="form-label" for="paymentMethod">How are they paying?</label>
-     <select class="form-select mb-2" id="paymentMethod" name="payment_method" required>
-      {% if cafe_brand.accept_cash %}<option value="cash">Cash</option>{% endif %}
-      {% if cafe_brand.accept_card %}<option value="card" {% if not cafe_brand.accept_cash %}selected{% endif %}>Card</option>{% endif %}
-      {% if cafe_brand.accept_digital %}<option value="digital" {% if not cafe_brand.accept_cash and not cafe_brand.accept_card %}selected{% endif %}>Digital wallet</option>{% endif %}
-      {% if cafe_brand.accept_credit %}<option value="credit" {% if not cafe_brand.accept_cash and not cafe_brand.accept_card and not cafe_brand.accept_digital %}selected{% endif %}>Customer credit</option>{% endif %}
-     </select>
-     {% if cafe_brand.accept_credit %}
-     <div class="payment-credit-customer" hidden>
-     <label class="form-label" for="paymentCustomer">Customer</label>
-     <select class="form-select mb-2" id="paymentCustomer" name="customer_id"><option value="">Select customer</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if selected_order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}</option>{% endfor %}</select>
-     </div>
-     <details class="payment-more-options" data-payment-more-options>
-      <summary>Split payment or use customer credit</summary>
-      <label class="partial-credit-toggle"><input type="checkbox" name="allow_partial_credit"><span><strong>Add the remaining balance to customer credit</strong><small>Choose a customer and enter the amount paid today.</small></span></label>
-     </details>
-     {% endif %}
-     <div class="payment-amount-field">
-      <label class="form-label" for="amountReceived" data-payment-amount-label>Cash received</label>
-      <input class="form-control" id="amountReceived" name="amount_received" type="number" min="0" step="0.01" value="{{ selected_order.total }}" required>
-      <div class="payment-change" data-change-preview aria-live="polite" hidden><span>Change to return</span><strong></strong></div>
-      {% if cafe_brand.accept_credit %}<small class="payment-help">Enter less than the total to split a payment with customer credit.</small>{% else %}<small class="payment-help">Enter the cash received. Change is calculated for you.</small>{% endif %}
-     </div>
-     <button class="btn btn-coffee w-100 payment-submit">Save payment</button>
-     {% else %}<p class="text-muted mb-0">Enable a payment method in settings.</p>{% endif %}
-    </form>
+    {% if selected_order.status == 'cancelled' %}
+    <div class="payment-state payment-state-cancelled"><i class="fa-solid fa-ban" aria-hidden="true"></i><div><strong>Cancelled</strong><span>No payment is due for this order.</span></div></div>
     {% elif selected_order.payment.is_settled %}
-    <div class="payment-complete"><i class="fa-solid fa-circle-check"></i><div><strong>Payment complete</strong><span>{{ selected_order.payment.get_method_display }} · {{ cafe_brand.currency }} {{ selected_order.payment.paid_amount|floatformat:2 }}</span></div></div>
+    <div class="payment-state payment-state-{{ selected_order.payment_state }}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><div><strong>Payment complete</strong><span>{{ selected_order.payment.paid_at|date:"d M · g:i A" }}</span></div></div>
+    <div class="detail-list compact-detail payment-summary">
+     <div><span>Method</span><strong>{{ selected_order.payment.get_method_display }}</strong></div>
+     <div><span>Paid now</span><strong>{{ cafe_brand.currency }} {{ selected_order.payment.paid_amount|floatformat:2 }}</strong></div>
+     {% if selected_order.payment.credit_due %}<div><span>Added to {{ selected_order.customer.name|default:"customer" }}'s credit</span><strong>{{ cafe_brand.currency }} {{ selected_order.payment.credit_due|floatformat:2 }}</strong></div>{% endif %}
+     {% if selected_order.payment.method == 'cash' %}<div><span>Cash received</span><strong>{{ cafe_brand.currency }} {{ selected_order.payment.amount_received|floatformat:2 }}</strong></div><div><span>Change given</span><strong>{{ cafe_brand.currency }} {{ selected_order.payment.change|floatformat:2 }}</strong></div>{% endif %}
+     {% if selected_order.loyalty_points_earned %}<div><span>Points earned</span><strong>{{ selected_order.loyalty_points_earned }}</strong></div>{% endif %}
+    </div>
+    {% elif can_record_payment %}
+    {% include "cafe/includes/payment_form.html" with order=selected_order next_url=request.get_full_path %}
+    {% else %}
+    <div class="payment-state payment-state-unpaid"><i class="fa-solid fa-wallet" aria-hidden="true"></i><div><strong>Awaiting payment</strong><span>A cashier or manager will collect {{ cafe_brand.currency }} {{ selected_order.total|floatformat:2 }}.</span></div></div>
     {% endif %}
    </aside>
   </div>
   {% else %}
-  <div class="empty-state success-empty"><i class="fa-solid fa-receipt"></i><strong>No order selected</strong></div>
+  <div class="empty-state workspace-empty"><i class="fa-solid fa-hand-pointer d-block mb-2" aria-hidden="true"></i><strong>Choose an order</strong><span>Select an order from the list to see its bill and take payment.</span></div>
   {% endif %}
  </section>
 </div>
