@@ -1,0 +1,40 @@
+{% extends "cafe/base.html" %}
+{% block title %}HR · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> HR{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">PEOPLE</p><h1>HR · Employees</h1><p class="muted">Keep each employee's job, contact and pay details in one place.</p></div>
+  <div class="d-flex gap-2 flex-wrap"><a class="btn btn-light" href="{% url 'payroll' %}"><i class="fa-solid fa-money-check-dollar me-2"></i>Payroll</a><a class="btn btn-coffee" href="{% url 'employee-add' %}"><i class="fa-solid fa-user-plus me-2"></i>Add employee</a></div>
+</div>
+
+<div class="hr-summary">
+  <div><span class="summary-icon paid"><i class="fa-solid fa-user-check"></i></span><div><small>Current employees</small><strong>{{ active_count }}</strong></div></div>
+  <div><span class="summary-icon"><i class="fa-solid fa-sack-dollar"></i></span><div><small>Monthly salaries (fixed)</small><strong>{{ cafe_brand.currency }} {{ monthly_salaries|floatformat:2 }}</strong></div></div>
+  <a href="{% url 'payroll' %}"><span class="summary-icon"><i class="fa-solid fa-calendar-check"></i></span><div><small>{{ current_month|date:"F" }} payroll</small><strong>{{ paid_this_month|length }} of {{ active_count }} paid</strong></div></a>
+</div>
+
+<nav class="order-tabs mb-3" aria-label="Employee filter">
+  <a href="{% url 'hr' %}" class="order-tab{% if not show_all %} selected{% endif %}"{% if not show_all %} aria-current="page"{% endif %}>Current <span>{{ active_count }}</span></a>
+  <a href="?show=all" class="order-tab{% if show_all %} selected{% endif %}"{% if show_all %} aria-current="page"{% endif %}>All <span>{{ active_count|add:former_count }}</span></a>
+</nav>
+
+<section class="panel-card"><div class="table-responsive"><table class="table data-table">
+  <thead><tr><th>Employee</th><th>Position</th><th>Phone</th><th>Joined</th><th>Pay</th><th>Staff login</th><th>{{ current_month|date:"M" }} salary</th><th></th></tr></thead>
+  <tbody>
+  {% for employee in employees %}
+    <tr>
+      <td><strong>{{ employee.full_name }}</strong>{% if not employee.is_active %} <span class="status status-cancelled">Left</span>{% endif %}</td>
+      <td>{{ employee.position|default:"—" }}</td>
+      <td>{{ employee.phone|default:"—" }}</td>
+      <td>{{ employee.joined_on|date:"d M Y" }}</td>
+      <td>{{ cafe_brand.currency }} {{ employee.pay_rate|floatformat:2 }} <small class="muted">{{ employee.pay_rate_label }}</small></td>
+      <td>{% if employee.user %}{{ employee.user.get_username }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if employee.pk in paid_this_month %}<span class="status status-ready">Paid</span>{% elif employee.is_active %}<span class="status status-pending">Not paid</span>{% else %}—{% endif %}</td>
+      <td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'employee-edit' employee.pk %}">Edit</a></td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="8" class="empty-state">No employees yet. Add your team to start running payroll.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></section>
+{% endblock %}

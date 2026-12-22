@@ -656,3 +656,132 @@ class Expense(TenantOwnedModel):
 
     def __str__(self):
         return f"{self.category}: {self.amount}"
+
+
+class Employee(TenantOwnedModel):
+    """An HR record for anyone the cafe pays, with or without a staff login."""
+
+    class PayType(models.TextChoices):
+        MONTHLY = "monthly", "Monthly salary"
+        DAILY = "daily", "Daily wage"
+        HOURLY = "hourly", "Hourly wage"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="employee_records",
+        verbose_name="staff login",
+        help_text="Link a staff login so daily and hourly pay can be worked out from attendance.",
+    )
+    full_name = models.CharField(max_length=120)
+    position = models.CharField(max_length=80, blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    joined_on = models.DateField(default=timezone.localdate)
+    pay_type = models.CharField(max_length=10, choices=PayType.choices, default=PayType.MONTHLY)
+    pay_rate = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0"))],
+        help_text="Monthly salary, or the wage per day or per hour.",
+    )
+    bank_account = models.CharField(max_length=120, blank=True, help_text="Optional: bank name and account number.")
+    is_active = models.BooleanField(default=True, verbose_name="currently employed")
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_active", "full_name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["restaurant", "user"],
+                condition=models.Q(user__isnull=False),
+                name="unique_employee_per_staff_login",
+            )
+        ]
+
+    @property
+    def pay_rate_label(self):
+        return {
+            self.PayType.MONTHLY: "per month",
+            self.PayType.DAILY: "per day",
+            self.PayType.HOURLY: "per hour",
+        }[self.pay_type]
+
+    def __str__(self):
+        return self.full_name
+
+
+class Payslip(TenantOwnedModel):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PAID = "paid", "Paid"
+
+    class Method(models.TextChoices):
+        CASH = "cash", "Cash"
+        BANK = "bank", "Bank transfer"
+        DIGITAL = "digital", "Digital wallet"
+
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="payslips")
+    period_start = models.DateField(help_text="First day of the pay month.")
+    pay_type = models.CharField(max_length=10, choices=Employee.PayType.choices)
+    pay_rate = models.DecimalField(max_digits=10, decimal_places=2)
+    days_worked = models.PositiveIntegerField(default=0)
+    hours_worked = models.DecimalField(max_digits=7, decimal_places=2, default=Decimal("0"))
+    base_pay = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
+    allowances = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0"))],
+        help_text="Bonus, overtime, tips or other additions.",
+    )
+    deductions = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0"))],
+        help_text="Salary advance, unpaid leave, SSF/tax or other deductions.",
+    )
+    net_pay = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
+    note = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.DRAFT)
+    payment_method = models.CharField(max_length=10, choices=Method.choices, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    paid_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payslips_paid",
+    )
+    expense = models.OneToOneField(
+        "Expense",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payslip",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-period_start", "employee__full_name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["restaurant", "employee", "period_start"],
+                name="unique_payslip_per_employee_month",
+            )
+        ]
+
+    @property
+    def is_paid(self):
+        return self.status == self.Status.PAID
+
+    @property
+    def gross_pay(self):
+        return self.base_pay + self.allowances
+
+    def __str__(self):
+        return f"{self.employee} · {self.period_start:%B %Y}"

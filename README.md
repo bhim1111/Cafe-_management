@@ -15,6 +15,7 @@ The interface uses the Baker's Street brand palette: deep burgundy and warm ivor
 - Dedicated credit account management with balance summaries, repayments and signed balance adjustments.
 - Partial payments can collect cash/card/digital and put the remainder on the selected customer's credit account; like full credit sales, this requires a credit-enabled customer and stays within their credit limit.
 - Product add-ons with historical receipt names/prices, plus an admin-only staff role and account-status management page.
+- Basic HR and payroll for admins and managers: employee records (position, contact, join date, bank details, optional staff login) with monthly, daily or hourly pay; monthly draft payslips worked out from the pay rate and completed attendance shifts; allowances and deductions (advances, leave, SSF/tax entered manually); printable payslips; and paying a payslip records it under Expenses as "Salaries & wages" so profit reports include it.
 - Staff attendance clock-in/clock-out with shift history; managers and admins can view the restaurant team while other staff see only their own records.
 - Drag-and-drop CSV/XLSX menu import with a preview/review step and duplicate-item skipping.
 - POS cart with product/category search, dine-in/takeaway/delivery, discounts, tax, customer selection and an order review before saving; saved orders reach the kitchen immediately and can be paid later from order details.

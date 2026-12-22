@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import billing
-from . import views
+from . import hr_views, views
 
 urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
@@ -45,6 +45,13 @@ urlpatterns = [
     path("staff/<int:pk>/role/", views.StaffRoleUpdateView.as_view(), name="staff-role"),
     path("staff/<int:pk>/active/", views.StaffActiveUpdateView.as_view(), name="staff-active"),
     path("attendance/", views.AttendanceView.as_view(), name="attendance"),
+    path("hr/", hr_views.EmployeeListView.as_view(), name="hr"),
+    path("hr/add/", hr_views.EmployeeCreateView.as_view(), name="employee-add"),
+    path("hr/<int:pk>/edit/", hr_views.EmployeeUpdateView.as_view(), name="employee-edit"),
+    path("payroll/", hr_views.PayrollView.as_view(), name="payroll"),
+    path("payroll/payslip/<int:pk>/", hr_views.PayslipDetailView.as_view(), name="payslip"),
+    path("payroll/payslip/<int:pk>/edit/", hr_views.PayslipUpdateView.as_view(), name="payslip-edit"),
+    path("payroll/payslip/<int:pk>/action/", hr_views.PayslipActionView.as_view(), name="payslip-action"),
     path("categories/", views.CategoryListView.as_view(), name="categories"),
     path("categories/add/", views.CategoryCreateView.as_view(), name="category-add"),
     path("categories/<int:pk>/edit/", views.CategoryUpdateView.as_view(), name="category-edit"),

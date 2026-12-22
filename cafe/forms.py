@@ -12,6 +12,8 @@ from django.db.models import Q
 
 from .tenant_context import get_current_restaurant_id, restaurant_context_is_unset
 from .models import (
+    Employee,
+    Payslip,
     CafeSettings,
     CafeTable,
     Category,
@@ -529,3 +531,78 @@ class EmailAddressForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["email"].widget.attrs["class"] = "form-control"
+
+
+class EmployeeForm(BootstrapModelForm):
+    class Meta:
+        model = Employee
+        fields = [
+            "full_name",
+            "position",
+            "phone",
+            "address",
+            "joined_on",
+            "user",
+            "pay_type",
+            "pay_rate",
+            "bank_account",
+            "is_active",
+            "notes",
+        ]
+        widgets = {
+            "joined_on": forms.DateInput(attrs={"type": "date"}),
+            "pay_rate": forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+            "notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        staff_users = get_user_model().objects.filter(
+            pk__in=StaffProfile.objects.values("user_id")
+        ).order_by("username")
+        self.fields["user"].queryset = staff_users
+        self.fields["user"].label_from_instance = lambda user: (
+            f"{user.get_full_name()} ({user.get_username()})" if user.get_full_name() else user.get_username()
+        )
+        self.fields["user"].empty_label = "No staff login"
+
+    def clean_user(self):
+        user = self.cleaned_data.get("user")
+        if user and Employee.objects.filter(user=user).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("This staff login is already linked to another employee.")
+        return user
+
+    def validate_constraints(self):
+        # clean_user() reports duplicate logins with a friendly message.
+        if "user" in self.errors:
+            return
+        super().validate_constraints()
+
+
+class PayslipForm(BootstrapModelForm):
+    class Meta:
+        model = Payslip
+        fields = ["days_worked", "hours_worked", "base_pay", "allowances", "deductions", "note"]
+        widgets = {
+            "hours_worked": forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+            "base_pay": forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+            "allowances": forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+            "deductions": forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+        }
+        help_texts = {
+            "days_worked": "Taken from attendance. Change it if a shift was missed on the time clock.",
+            "hours_worked": "Taken from attendance.",
+            "base_pay": "Worked out from the pay rate. If you only change days or hours, this is recalculated for you.",
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+        base = cleaned_data.get("base_pay")
+        if base is not None and base < 0:
+            self.add_error("base_pay", "Base pay cannot be negative.")
+        hours = cleaned_data.get("hours_worked")
+        if hours is not None and hours < 0:
+            self.add_error("hours_worked", "Hours cannot be negative.")
+        # Deductions are checked against gross pay in the view, after base pay
+        # may have been recalculated from corrected days or hours.
+        return cleaned_data

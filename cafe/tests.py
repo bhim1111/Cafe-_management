@@ -22,6 +22,8 @@ from openpyxl import Workbook
 from PIL import Image
 
 from .models import (
+    Employee,
+    Payslip,
     CafeSettings,
     CafeTable,
     Category,
@@ -2910,3 +2912,233 @@ class OrdersBillingLayoutTests(TestCase):
         self.assertContains(response, "Awaiting payment")
         self.assertNotContains(response, "Save payment")
         self.assertNotContains(response, "Cancel order")
+
+
+class HRPayrollTests(TestCase):
+    def setUp(self):
+        from datetime import datetime
+
+        self.datetime = datetime
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant,
+            defaults={"trial_ends_at": timezone.now() + timedelta(days=14)},
+        )
+        self.manager = get_user_model().objects.create_user(username="hr-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = get_user_model().objects.create_user(username="hr-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        self.client.force_login(self.manager)
+        self.month = timezone.localdate().replace(day=1)
+
+    def shift(self, user, day, hours):
+        tz = timezone.get_current_timezone()
+        start = timezone.make_aware(self.datetime(self.month.year, self.month.month, day, 9, 0), tz)
+        return StaffAttendance.objects.create(user=user, clock_in=start, clock_out=start + timedelta(hours=hours))
+
+    def employee(self, **overrides):
+        data = {
+            "full_name": "Sita Rai",
+            "pay_type": Employee.PayType.MONTHLY,
+            "pay_rate": Decimal("25000"),
+            "joined_on": self.month - timedelta(days=60),
+        }
+        data.update(overrides)
+        return Employee.objects.create(**data)
+
+    def test_only_managers_and_admins_can_open_hr_and_payroll(self):
+        self.client.force_login(self.cashier)
+        for name in ("hr", "employee-add", "payroll"):
+            with self.subTest(name=name):
+                self.assertEqual(self.client.get(reverse(name)).status_code, 403)
+        self.client.force_login(self.manager)
+        for name in ("hr", "employee-add", "payroll"):
+            with self.subTest(name=name):
+                self.assertEqual(self.client.get(reverse(name)).status_code, 200)
+
+    def test_add_employee_linked_to_staff_login(self):
+        response = self.client.post(
+            reverse("employee-add"),
+            {
+                "full_name": "Hari Thapa",
+                "position": "Barista",
+                "phone": "9800000000",
+                "address": "",
+                "joined_on": "2026-01-15",
+                "user": self.cashier.pk,
+                "pay_type": Employee.PayType.HOURLY,
+                "pay_rate": "150",
+                "bank_account": "",
+                "is_active": "on",
+                "notes": "",
+            },
+        )
+        self.assertRedirects(response, reverse("hr"))
+        employee = Employee.objects.get(full_name="Hari Thapa")
+        self.assertEqual(employee.user, self.cashier)
+        self.assertEqual(employee.restaurant, self.restaurant)
+
+        duplicate = self.client.post(
+            reverse("employee-add"),
+            {
+                "full_name": "Someone Else",
+                "joined_on": "2026-01-15",
+                "user": self.cashier.pk,
+                "pay_type": Employee.PayType.MONTHLY,
+                "pay_rate": "1000",
+                "is_active": "on",
+            },
+        )
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertIn("already linked", duplicate.context["form"].errors["user"][0])
+
+    def test_staff_login_choices_are_limited_to_this_restaurant(self):
+        other = Restaurant.objects.create(name="Other HR", slug="other-hr")
+        outsider = get_user_model().objects.create_user(username="outsider", password="long-safe-password")
+        with restaurant_context(other.pk):
+            StaffProfile.objects.create(user=outsider, role=StaffProfile.Role.CASHIER)
+        form = self.client.get(reverse("employee-add")).context["form"]
+        choices = list(form.fields["user"].queryset)
+        self.assertIn(self.cashier, choices)
+        self.assertNotIn(outsider, choices)
+
+    def test_generate_payslips_uses_pay_type_and_attendance(self):
+        monthly = self.employee(full_name="Monthly", pay_rate=Decimal("25000"))
+        daily = self.employee(
+            full_name="Daily", user=self.cashier, pay_type=Employee.PayType.DAILY, pay_rate=Decimal("800")
+        )
+        hourly = self.employee(
+            full_name="Hourly", user=self.manager, pay_type=Employee.PayType.HOURLY, pay_rate=Decimal("150")
+        )
+        self.employee(full_name="Former", is_active=False)
+        self.employee(full_name="Joins next month", joined_on=self.month + timedelta(days=40))
+        self.shift(self.cashier, 1, 8)
+        self.shift(self.cashier, 2, 6)
+        self.shift(self.manager, 1, 7.5)
+        self.shift(self.manager, 3, 2)
+        StaffAttendance.objects.create(user=self.manager)  # open shift is not counted yet
+
+        response = self.client.post(reverse("payroll"), {"action": "generate", "month": f"{self.month:%Y-%m}"})
+        self.assertRedirects(response, f"{reverse('payroll')}?month={self.month:%Y-%m}")
+
+        slips = {slip.employee.full_name: slip for slip in Payslip.objects.select_related("employee")}
+        self.assertEqual(set(slips), {"Monthly", "Daily", "Hourly"})
+        self.assertEqual(slips["Monthly"].net_pay, Decimal("25000.00"))
+        self.assertEqual(slips["Daily"].days_worked, 2)
+        self.assertEqual(slips["Daily"].net_pay, Decimal("1600.00"))
+        self.assertEqual(slips["Hourly"].hours_worked, Decimal("9.50"))
+        self.assertEqual(slips["Hourly"].net_pay, Decimal("1425.00"))
+
+        self.client.post(reverse("payroll"), {"action": "generate", "month": f"{self.month:%Y-%m}"})
+        self.assertEqual(Payslip.objects.count(), 3)
+        page = self.client.get(reverse("payroll"), {"month": f"{self.month:%Y-%m}"})
+        self.assertEqual(page.context["totals"]["net"], Decimal("28025.00"))
+        self.assertContains(page, "Mark paid")
+        self.assertEqual(monthly.payslips.count(), 1)
+        self.assertEqual(daily.payslips.count(), 1)
+        self.assertEqual(hourly.payslips.count(), 1)
+
+    def test_adjust_payslip_and_reject_excess_deductions(self):
+        employee = self.employee()
+        self.client.post(reverse("payroll"), {"action": "generate", "month": f"{self.month:%Y-%m}"})
+        slip = employee.payslips.get()
+        data = {"days_worked": 26, "hours_worked": "0", "base_pay": "25000", "note": "Festival bonus"}
+
+        bad = self.client.post(reverse("payslip-edit", args=[slip.pk]), {**data, "allowances": "0", "deductions": "30000"})
+        self.assertEqual(bad.status_code, 200)
+        self.assertIn("deductions", bad.context["form"].errors)
+
+        good = self.client.post(
+            reverse("payslip-edit", args=[slip.pk]), {**data, "allowances": "2500", "deductions": "5000"}
+        )
+        self.assertEqual(good.status_code, 302)
+        slip.refresh_from_db()
+        self.assertEqual(slip.net_pay, Decimal("22500.00"))
+        self.assertEqual(slip.note, "Festival bonus")
+
+    def test_mark_paid_records_salary_expense_and_undo_removes_it(self):
+        employee = self.employee()
+        self.client.post(reverse("payroll"), {"action": "generate", "month": f"{self.month:%Y-%m}"})
+        slip = employee.payslips.get()
+
+        self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "pay", "method": "bank"})
+        slip.refresh_from_db()
+        self.assertTrue(slip.is_paid)
+        self.assertEqual(slip.payment_method, Payslip.Method.BANK)
+        self.assertEqual(slip.paid_by, self.manager)
+        self.assertEqual(slip.expense.amount, Decimal("25000.00"))
+        self.assertEqual(slip.expense.category, "Salaries & wages")
+
+        again = self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "pay", "method": "cash"}, follow=True)
+        self.assertContains(again, "already paid")
+        self.assertEqual(Expense.objects.count(), 1)
+        edit = self.client.get(reverse("payslip-edit", args=[slip.pk]))
+        self.assertEqual(edit.status_code, 302)
+        self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "delete"})
+        self.assertTrue(Payslip.objects.filter(pk=slip.pk).exists())
+        self.assertEqual(self.client.get(reverse("payslip", args=[slip.pk])).status_code, 200)
+
+        self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "undo"})
+        slip.refresh_from_db()
+        self.assertFalse(slip.is_paid)
+        self.assertIsNone(slip.expense)
+        self.assertEqual(Expense.objects.count(), 0)
+
+        self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "delete"})
+        self.assertFalse(Payslip.objects.filter(pk=slip.pk).exists())
+
+    def test_recalculate_uses_new_rate_and_keeps_adjustments(self):
+        employee = self.employee(user=self.cashier, pay_type=Employee.PayType.DAILY, pay_rate=Decimal("800"))
+        self.client.post(reverse("payroll"), {"action": "generate", "month": f"{self.month:%Y-%m}"})
+        slip = employee.payslips.get()
+        Payslip.objects.filter(pk=slip.pk).update(allowances=Decimal("100"))
+        self.shift(self.cashier, 4, 8)
+        Employee.objects.filter(pk=employee.pk).update(pay_rate=Decimal("900"))
+
+        self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "recalculate"})
+        slip.refresh_from_db()
+        self.assertEqual(slip.days_worked, 1)
+        self.assertEqual(slip.pay_rate, Decimal("900.00"))
+        self.assertEqual(slip.net_pay, Decimal("1000.00"))
+
+    def test_adjusting_days_recalculates_base_pay_for_staff_without_login(self):
+        employee = self.employee(full_name="Maya", pay_type=Employee.PayType.DAILY, pay_rate=Decimal("900"))
+        self.client.post(reverse("payroll"), {"action": "generate", "month": f"{self.month:%Y-%m}"})
+        slip = employee.payslips.get()
+        self.assertEqual(slip.net_pay, Decimal("0.00"))
+        page = self.client.get(reverse("payroll"), {"month": f"{self.month:%Y-%m}"})
+        self.assertContains(page, "No staff login")
+
+        response = self.client.post(
+            reverse("payslip-edit", args=[slip.pk]),
+            {"days_worked": 20, "hours_worked": "0", "base_pay": "0.00", "allowances": "0", "deductions": "500", "note": ""},
+        )
+        self.assertEqual(response.status_code, 302)
+        slip.refresh_from_db()
+        self.assertEqual(slip.base_pay, Decimal("18000.00"))
+        self.assertEqual(slip.net_pay, Decimal("17500.00"))
+
+    def test_payslips_of_another_restaurant_are_not_reachable(self):
+        other = Restaurant.objects.create(name="Other Payroll", slug="other-payroll")
+        with restaurant_context(other.pk):
+            outsider = Employee.objects.create(full_name="Outsider", pay_rate=Decimal("1000"))
+            slip = Payslip.objects.create(
+                employee=outsider, period_start=self.month, pay_type="monthly", pay_rate=Decimal("1000")
+            )
+        self.assertEqual(self.client.get(reverse("payslip", args=[slip.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("employee-edit", args=[outsider.pk])).status_code, 404)
+        self.assertEqual(
+            self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "pay", "method": "cash"}).status_code,
+            404,
+        )
+        self.assertNotContains(self.client.get(reverse("payroll")), "Outsider")
+
+    def test_bad_month_parameter_falls_back_to_current_month(self):
+        for value in ("abc", "2026-13", "1-1-1", ""):
+            with self.subTest(value=value):
+                response = self.client.get(reverse("payroll"), {"month": value})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["month"], self.month)
