@@ -205,7 +205,7 @@
       const amounts = totals();
       const response = await fetch(config.createOrderUrl, {
         method: "POST",
-        headers: {"Content-Type": "application/json", "X-CSRFToken": getCookie("csrftoken")},
+        headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
         body: JSON.stringify({
           items: [...cart.values()].map(({productId, quantity, addons}) => ({
             product_id: productId,
@@ -244,6 +244,12 @@
   orderNotesNode.addEventListener("input", render);
   customerNode.addEventListener("change", render);
   tableSelect.addEventListener("change", render);
+
+  function csrfToken() {
+    // Prefer the token rendered into the page; fall back to the cookie.
+    const field = document.querySelector("input[name=csrfmiddlewaretoken]");
+    return (field && field.value) || getCookie("csrftoken");
+  }
 
   function getCookie(name) {
     const cookie = document.cookie.split("; ").find((row) => row.startsWith(`${name}=`));

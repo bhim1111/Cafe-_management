@@ -5,7 +5,7 @@ from . import billing
 from . import views
 
 urlpatterns = [
-    path("login/", auth_views.LoginView.as_view(template_name="cafe/login.html"), name="login"),
+    path("login/", views.RateLimitedLoginView.as_view(), name="login"),
     path("signup/", views.RestaurantSignupView.as_view(), name="signup"),
     path("signup/pending/", views.SignupPendingView.as_view(), name="signup-pending"),
     path("verify-email/<str:token>/", views.EmailVerificationView.as_view(), name="verify-email"),

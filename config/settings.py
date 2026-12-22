@@ -175,6 +175,22 @@ if REDIS_URL:
         }
     }
 
+# Client IP detection for rate limiting (see cafe/ratelimit.py).
+# Render sits behind Cloudflare, which sets True-Client-IP to the real visitor
+# address; REMOTE_ADDR there is a proxy shared by every visitor.
+CLIENT_IP_HEADER = os.environ.get(
+    "CLIENT_IP_HEADER",
+    "True-Client-IP" if RENDER_EXTERNAL_HOSTNAME else "",
+).strip()
+TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
+if TRUSTED_PROXY_COUNT < 0:
+    raise ImproperlyConfigured("TRUSTED_PROXY_COUNT cannot be negative.")
+
+# Sign-in throttling: failed attempts allowed per window before blocking.
+LOGIN_FAILURE_LIMIT_PER_IP = int(os.environ.get("LOGIN_FAILURE_LIMIT_PER_IP", "20"))
+LOGIN_FAILURE_LIMIT_PER_USERNAME = int(os.environ.get("LOGIN_FAILURE_LIMIT_PER_USERNAME", "5"))
+LOGIN_FAILURE_WINDOW_SECONDS = int(os.environ.get("LOGIN_FAILURE_WINDOW_SECONDS", str(15 * 60)))
+
 # Subscription billing
 try:
     SUBSCRIPTION_PRICE = Decimal(os.environ.get("SUBSCRIPTION_PRICE", "1499.00"))

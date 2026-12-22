@@ -1,6 +1,6 @@
 # Hearth & Bean Cafe POS
 
-A Django-based multi-restaurant point of sale and operations dashboard. Restaurants have isolated menus, orders, staff, inventory, customers, and settings. SQLite is the default database; uploaded product and cafe images use the configured media storage.
+A Django-based multi-restaurant point of sale and operations dashboard. Restaurants have isolated menus, orders, staff, inventory, customers, and settings. PostgreSQL is the database (set `DATABASE_URL`; local development with `DJANGO_DEBUG=1` defaults to `postgresql:///cafe_pos`); uploaded product and cafe images use the configured media storage.
 
 The interface uses the Baker's Street brand palette: deep burgundy and warm ivory.
 
@@ -68,6 +68,20 @@ SUBSCRIPTION_CURRENCY=NPR
 ```
 
 Set `ESEWA_TEST_MODE=0` only for production credentials. For Render deployments, verification email can use Resend over HTTPS instead of SMTP. Set `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` to a sender address on a domain verified with Resend. The app selects Resend automatically when that key is present. Alternatively, configure SMTP using `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` (port 587) or `EMAIL_USE_SSL` (port 465), and `DEFAULT_FROM_EMAIL`. Email is optional for building and starting the app; without a configured provider, the verification link is written to application logs and is not delivered to an inbox. Configure SPF/DKIM for the sender domain and check the provider's delivery logs and the recipient's spam folder. Signup throttles are backed by Django's cache. For a multi-worker deployment, configure a shared Redis cache with `REDIS_URL`; the local-memory fallback is per-process.
+
+### Rate limiting and client IPs
+
+Signup, verification resend, QR ordering and sign-in are rate limited per visitor. Behind a proxy the app must know which header holds the real visitor address, or every visitor shares one limit:
+
+```text
+CLIENT_IP_HEADER=True-Client-IP   # default on Render (Cloudflare sets it); leave empty to use REMOTE_ADDR
+TRUSTED_PROXY_COUNT=0             # or: number of your own proxies appending to X-Forwarded-For
+LOGIN_FAILURE_LIMIT_PER_USERNAME=5
+LOGIN_FAILURE_LIMIT_PER_IP=20
+LOGIN_FAILURE_WINDOW_SECONDS=900
+```
+
+Only trust a header that your proxy always overwrites; a header that clients can send directly can be forged. Sign-in blocks a username after 5 failed attempts and an address after 20 failed attempts, for 15 minutes; a successful sign-in clears that username's count. Use a shared Redis cache (`REDIS_URL`) in production so all workers share the counts.
 
 For Resend, add these environment variables in the hosting dashboard (do not commit the API key):
 

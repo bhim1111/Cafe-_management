@@ -7,9 +7,10 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.password_validation import validate_password
-from django.core.exceptions import ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db.models import Q
 
+from .tenant_context import get_current_restaurant_id, restaurant_context_is_unset
 from .models import (
     CafeSettings,
     CafeTable,
@@ -23,6 +24,7 @@ from .models import (
     Recipe,
     StaffProfile,
     Supplier,
+    TenantOwnedModel,
 )
 
 
@@ -64,6 +66,56 @@ class BootstrapModelForm(forms.ModelForm):
                 field.widget.attrs["class"] = "form-check-input"
             else:
                 field.widget.attrs.setdefault("class", "form-control")
+
+    def _is_tenant_model(self):
+        return issubclass(self._meta.model, TenantOwnedModel)
+
+    def _get_validation_exclusions(self):
+        # Tenant-owned models carry per-restaurant unique constraints such as
+        # (restaurant, name). "restaurant" is never a form field, so Django would
+        # skip those constraints and the duplicate would only fail at the
+        # database with an IntegrityError. Fill in the current restaurant and
+        # validate the constraints in the form instead.
+        exclude = super()._get_validation_exclusions()
+        if self._is_tenant_model() and "restaurant" in exclude:
+            if self.instance.restaurant_id is None and not restaurant_context_is_unset():
+                self.instance.restaurant_id = get_current_restaurant_id()
+            if self.instance.restaurant_id is not None:
+                exclude.discard("restaurant")
+        return exclude
+
+    def validate_constraints(self):
+        try:
+            self.instance.validate_constraints(exclude=self._get_validation_exclusions())
+        except ValidationError as exc:
+            self._update_errors(self._attach_tenant_unique_errors(exc))
+
+    def _attach_tenant_unique_errors(self, exc):
+        """Report a (restaurant, field) clash on the field instead of naming the restaurant."""
+        if not self._is_tenant_model() or not hasattr(exc, "error_dict"):
+            return exc
+        error_dict = {}
+        for field_name, errors in exc.error_dict.items():
+            for error in errors:
+                unique_check = (error.params or {}).get("unique_check") or ()
+                other_fields = [name for name in unique_check if name != "restaurant"]
+                if (
+                    field_name == NON_FIELD_ERRORS
+                    and error.code == "unique_together"
+                    and "restaurant" in unique_check
+                    and len(other_fields) == 1
+                    and other_fields[0] in self.fields
+                ):
+                    target = other_fields[0]
+                    label = self._meta.model._meta.get_field(target).verbose_name
+                    error = ValidationError(
+                        f"A {self._meta.model._meta.verbose_name} with this {label} already exists.",
+                        code="unique",
+                    )
+                    error_dict.setdefault(target, []).append(error)
+                else:
+                    error_dict.setdefault(field_name, []).append(error)
+        return ValidationError(error_dict)
 
 
 class StaffRoleForm(forms.ModelForm):
@@ -429,6 +481,9 @@ class MenuImportForm(forms.Form):
             try:
                 price = Decimal(str(raw_price).strip())
             except (InvalidOperation, ValueError):
+                errors.append(f"Row {row_number}: enter a valid numeric price.")
+                continue
+            if not price.is_finite():
                 errors.append(f"Row {row_number}: enter a valid numeric price.")
                 continue
             if price <= 0 or price >= Decimal("100000000"):

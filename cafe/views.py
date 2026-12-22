@@ -1,4 +1,3 @@
-import hashlib
 import json
 import logging
 import smtplib
@@ -12,8 +11,8 @@ from django.contrib.auth import get_user_model, login
 from django.contrib.auth.forms import SetPasswordForm
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.views import LoginView
 from django.core import signing
-from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.db import transaction
@@ -81,6 +80,7 @@ from .services import (
     money,
     record_daily_cash_closing,
 )
+from . import ratelimit
 from .tenant_context import get_current_restaurant_id, restaurant_context
 
 
@@ -92,17 +92,50 @@ logger = logging.getLogger(__name__)
 
 
 def _rate_limited(request, scope, limit, value=None):
-    raw_key = value if value is not None else request.META.get("REMOTE_ADDR", "unknown")
-    digest = hashlib.sha256(raw_key.strip().lower().encode("utf-8")).hexdigest()
-    key = f"cafe-rate:{scope}:{digest}"
-    if cache.add(key, 1, timeout=60 * 60):
-        return False
-    try:
-        count = cache.incr(key)
-    except ValueError:
-        cache.add(key, 1, timeout=60 * 60)
-        count = 1
-    return count > limit
+    return ratelimit.hit(scope, value if value is not None else ratelimit.client_ip(request), limit)
+
+
+class RateLimitedLoginView(LoginView):
+    """Sign-in that blocks repeated failed attempts per client IP and per username.
+
+    Only failures are counted. The per-username limit cannot be dodged by
+    changing IP address; the per-IP limit stops one client trying many
+    usernames. A successful sign-in clears that username's failure count.
+    """
+
+    template_name = "cafe/login.html"
+    blocked_message = "Too many failed sign-in attempts. Please wait 15 minutes and try again."
+
+    def _username(self):
+        return (self.request.POST.get("username") or "").strip().lower()[:150]
+
+    def post(self, request, *args, **kwargs):
+        ip = ratelimit.client_ip(request)
+        username = self._username()
+        if ratelimit.is_blocked("login-ip", ip, settings.LOGIN_FAILURE_LIMIT_PER_IP) or (
+            username and ratelimit.is_blocked("login-user", username, settings.LOGIN_FAILURE_LIMIT_PER_USERNAME)
+        ):
+            logger.warning("Blocked sign-in attempt for username %r from %s after repeated failures.", username, ip)
+            form = self.get_form()
+            return self.render_to_response(
+                self.get_context_data(form=form, login_blocked_message=self.blocked_message),
+                status=429,
+            )
+        return super().post(request, *args, **kwargs)
+
+    def form_invalid(self, form):
+        window = settings.LOGIN_FAILURE_WINDOW_SECONDS
+        ratelimit.hit("login-ip", ratelimit.client_ip(self.request), settings.LOGIN_FAILURE_LIMIT_PER_IP, window)
+        username = self._username()
+        if username:
+            ratelimit.hit("login-user", username, settings.LOGIN_FAILURE_LIMIT_PER_USERNAME, window)
+        return super().form_invalid(form)
+
+    def form_valid(self, form):
+        username = self._username()
+        if username:
+            ratelimit.reset("login-user", username)
+        return super().form_valid(form)
 
 
 def _send_verification_email(request, user, restaurant):
@@ -676,12 +709,14 @@ class DashboardView(ManagerRequiredMixin, TemplateView):
             .order_by("stock_priority", "name")[:6],
             recent_orders=Order.objects.filter(created_at__date=today)
             .select_related("table", "customer")[:7],
-            popular_products=Product.objects.annotate(
+            popular_products=Product.objects.select_related("category").annotate(
                 sold=Sum(
                     "order_items__quantity",
                     filter=~Q(order_items__order__status=Order.Status.CANCELLED),
                 )
-            ).order_by("-sold", "name")[:5],
+            )
+            .filter(sold__gt=0)
+            .order_by(F("sold").desc(nulls_last=True), "name")[:5],
             chart_labels=[(start + timedelta(days=index)).strftime("%a") for index in range(7)],
             chart_sales=[
                 float(
@@ -966,6 +1001,7 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         context["open_count"] = Order.objects.filter(status__in=Order.OPEN_STATUSES).count()
         context["today_sales"] = (
             Order.objects.filter(created_at__date=timezone.localdate(), payment__is_settled=True)
+            .exclude(status=Order.Status.CANCELLED)
             .aggregate(total=Sum("total"))["total"]
             or Decimal("0")
         )
@@ -973,8 +1009,8 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         selected_id = self.request.GET.get("order")
         visible_orders = self.get_queryset()
         selected_order = None
-        if selected_id:
-            selected_order = visible_orders.filter(pk=selected_id).first()
+        if selected_id and selected_id.isdecimal():
+            selected_order = visible_orders.filter(pk=int(selected_id)).first()
         if selected_order is None:
             selected_order = visible_orders.first()
         context["selected_order"] = selected_order
@@ -1060,7 +1096,7 @@ class OrderEditView(ManagerRequiredMixin, UpdateView):
 
     @transaction.atomic
     def form_valid(self, form):
-        order = Order.objects.select_for_update().select_related("payment").get(pk=self.object.pk)
+        order = Order.objects.select_for_update(of=("self",)).select_related("payment").get(pk=self.object.pk)
         if not self.can_edit_order(order):
             form.add_error(None, "Only unpaid pending orders can be edited.")
             self.object = order
@@ -1643,7 +1679,7 @@ class CreditAdjustmentView(ManagerRequiredMixin, View):
         if new_balance < 0:
             messages.error(request, "Credit balance cannot be adjusted below zero.")
             return redirect("credits")
-        if new_balance > customer.credit_limit:
+        if amount > 0 and new_balance > customer.credit_limit:
             messages.error(request, "Credit adjustment would exceed the customer's credit limit.")
             return redirect("credits")
         customer.credit_balance = new_balance
@@ -1907,11 +1943,17 @@ class StatusUpdateView(KitchenStaffRequiredMixin, View):
         if role == "kitchen" and target_status not in {Order.Status.PREPARING, Order.Status.READY}:
             raise PermissionDenied
         try:
-            change_order_status(order, target_status)
+            order = change_order_status(order, target_status)
         except ValidationError as exc:
             messages.error(request, "; ".join(exc.messages))
         else:
             messages.success(request, f"Order {order.number} updated.")
+            if order.credit_refund_due:
+                messages.warning(
+                    request,
+                    f"The customer had already repaid {cafe_currency(request)} {order.credit_refund_due:.2f} "
+                    f"of this order's credit. Refund it and record it as cash paid out at closing.",
+                )
         next_url = request.POST.get("next", "")
         if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
             return redirect(next_url)

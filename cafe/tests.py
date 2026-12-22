@@ -2302,3 +2302,296 @@ class ResendEmailBackendTests(TestCase):
         with mock.patch("cafe.email_backends.urlopen", side_effect=error):
             with self.assertRaisesRegex(OSError, "HTTP 401"):
                 ResendEmailBackend().send_messages([message])
+
+
+class BugRegressionTests(TestCase):
+    """Regression tests for the December 2026 bug audit (bugs 1-4 and 6-8)."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        self.user = get_user_model().objects.create_user(username="audit-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.user, role=StaffProfile.Role.MANAGER)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant,
+            defaults={"trial_ends_at": timezone.now() + timedelta(days=14)},
+        )
+        self.client.force_login(self.user)
+        self.category = Category.objects.create(name="Coffee")
+
+    def sell(self, product, quantity=1, **overrides):
+        data = {
+            "cart": [{"product_id": product.pk, "quantity": quantity}],
+            "order_type": Order.Type.TAKEAWAY,
+            "payment_method": Payment.Method.CARD,
+            "amount_received": "0",
+            "discount": "0",
+            "notes": "",
+            "staff": self.user,
+        }
+        data.update(overrides)
+        return create_paid_order(**data)
+
+    def test_duplicate_tenant_names_show_form_errors_instead_of_crashing(self):
+        CafeTable.objects.create(number=1)
+        Ingredient.objects.create(name="Milk")
+        cases = (
+            ("category-add", {"name": "Coffee", "description": "", "is_active": "on"}, "name"),
+            ("table-add", {"name": "", "number": 1, "seats": 2, "is_active": "on"}, "number"),
+            (
+                "ingredient-add",
+                {"name": "Milk", "unit": "ml", "stock": 0, "reorder_level": 0, "unit_cost": 0, "is_active": "on"},
+                "name",
+            ),
+        )
+        for route, data, field in cases:
+            with self.subTest(route=route):
+                response = self.client.post(reverse(route), data)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(field, response.context["form"].errors)
+                self.assertIn("already exists", response.context["form"].errors[field][0])
+
+    def test_duplicate_name_in_another_restaurant_is_allowed(self):
+        other = Restaurant.objects.create(name="Other", slug="other-audit")
+        with restaurant_context(other.pk):
+            Category.objects.create(name="Tea")
+        response = self.client.post(reverse("category-add"), {"name": "Tea", "description": "", "is_active": "on"})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Category.objects.filter(name="Tea").exists())
+
+    def test_editing_a_record_keeps_its_own_name(self):
+        response = self.client.post(
+            reverse("category-edit", args=[self.category.pk]),
+            {"name": "Coffee", "description": "Updated", "is_active": "on"},
+        )
+        self.assertEqual(response.status_code, 302)
+
+    def test_non_numeric_selected_order_is_ignored(self):
+        response = self.client.get(reverse("orders") + "?order=abc")
+        self.assertEqual(response.status_code, 200)
+
+    def test_menu_import_rejects_non_finite_prices(self):
+        for price in ("NaN", "sNaN", "Infinity"):
+            with self.subTest(price=price):
+                upload = SimpleUploadedFile("menu.csv", f"Item,Price\nTea,{price}\n".encode(), content_type="text/csv")
+                response = self.client.post(reverse("menu-import"), {"menu_file": upload})
+                self.assertEqual(response.status_code, 400)
+
+    def test_credit_adjustment_can_reduce_balance_above_limit(self):
+        customer = Customer.objects.create(
+            name="Over limit", allows_credit=True, credit_limit=Decimal("0"), credit_balance=Decimal("200.00")
+        )
+        self.client.post(reverse("credit-adjustment", args=[customer.pk]), {"amount": "-50", "note": "write-off"})
+        customer.refresh_from_db()
+        self.assertEqual(customer.credit_balance, Decimal("150.00"))
+
+        self.client.post(reverse("credit-adjustment", args=[customer.pk]), {"amount": "10", "note": "increase"})
+        customer.refresh_from_db()
+        self.assertEqual(customer.credit_balance, Decimal("150.00"))
+
+    def test_cancelling_repaid_credit_order_does_not_create_negative_balance(self):
+        product = Product.objects.create(category=self.category, name="Latte", price=Decimal("10.00"))
+        customer = Customer.objects.create(name="Repaid", allows_credit=True, credit_limit=Decimal("100"))
+        order = self.sell(product, payment_method=Payment.Method.CREDIT, customer_id=customer.pk)
+        self.client.post(reverse("credit-repayment", args=[customer.pk]), {"amount": "4", "method": "cash"})
+
+        response = self.client.post(reverse("order-status", args=[order.pk]), {"status": "cancelled"}, follow=True)
+
+        customer.refresh_from_db()
+        self.assertEqual(customer.credit_balance, Decimal("0.00"))
+        reversal = CreditTransaction.objects.get(order=order, kind=CreditTransaction.Kind.CANCELLATION)
+        self.assertEqual(reversal.amount, Decimal("-6.00"))
+        self.assertTrue(any("4.00" in str(message) for message in response.context["messages"]))
+
+    def test_cancelling_unpaid_credit_order_reverses_full_amount(self):
+        product = Product.objects.create(category=self.category, name="Mocha", price=Decimal("10.00"))
+        customer = Customer.objects.create(name="Owing", allows_credit=True, credit_limit=Decimal("100"))
+        order = self.sell(product, payment_method=Payment.Method.CREDIT, customer_id=customer.pk)
+        order = change_order_status(order, Order.Status.CANCELLED)
+        customer.refresh_from_db()
+        self.assertEqual(customer.credit_balance, Decimal("0.00"))
+        self.assertEqual(order.credit_refund_due, Decimal("0"))
+
+    def test_orders_page_today_sales_excludes_cancelled_orders(self):
+        product = Product.objects.create(category=self.category, name="Espresso", price=Decimal("10.00"))
+        self.sell(product)
+        cancelled = self.sell(product)
+        change_order_status(cancelled, Order.Status.CANCELLED)
+        response = self.client.get(reverse("orders"))
+        self.assertEqual(response.context["today_sales"], Decimal("10.00"))
+
+    def test_popular_products_lists_best_sellers_first_and_skips_unsold(self):
+        Product.objects.create(category=self.category, name="Aaa never sold", price=Decimal("5.00"))
+        best = Product.objects.create(category=self.category, name="Best", price=Decimal("5.00"))
+        second = Product.objects.create(category=self.category, name="Second", price=Decimal("5.00"))
+        self.sell(best, quantity=3)
+        self.sell(second, quantity=1)
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual([product.name for product in response.context["popular_products"]], ["Best", "Second"])
+
+
+class CSRFProtectionTests(TestCase):
+    """Every state-changing endpoint must reject POSTs that lack a CSRF token."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        self.user = get_user_model().objects.create_superuser(
+            username="csrf-admin", email="csrf-admin@example.test", password="long-safe-password"
+        )
+
+    def all_cafe_urls(self):
+        import uuid
+        from django.urls import URLPattern, get_resolver
+        from cafe import urls as cafe_urls
+
+        sample = {"int": 1, "uuid": uuid.uuid4(), "str": "token"}
+        for pattern in cafe_urls.urlpatterns:
+            assert isinstance(pattern, URLPattern)
+            converters = pattern.pattern.converters
+            kwargs = {
+                name: sample[{"IntConverter": "int", "UUIDConverter": "uuid"}.get(type(conv).__name__, "str")]
+                for name, conv in converters.items()
+            }
+            yield pattern.name, reverse(pattern.name, kwargs=kwargs)
+
+    def test_every_url_rejects_post_without_csrf_token(self):
+        anonymous = Client(enforce_csrf_checks=True)
+        signed_in = Client(enforce_csrf_checks=True)
+        signed_in.force_login(self.user)
+        for name, url in self.all_cafe_urls():
+            for label, client in (("anonymous", anonymous), ("signed in", signed_in)):
+                with self.subTest(url=name, client=label):
+                    response = client.post(url, {"status": "cancelled", "action": "reserve"})
+                    self.assertEqual(response.status_code, 403)
+
+    def test_csrf_failure_page_is_friendly_and_does_not_leak_details(self):
+        response = Client(enforce_csrf_checks=True).post(reverse("login"), {"username": "x", "password": "y"})
+        self.assertEqual(response.status_code, 403)
+        self.assertContains(response, "Your session needs refreshing", status_code=403)
+        self.assertNotContains(response, "CSRF cookie not set", status_code=403)
+
+    def test_pos_json_order_accepts_header_token_from_rendered_page(self):
+        category = Category.objects.create(name="Tea")
+        product = Product.objects.create(category=category, name="Chai", price=Decimal("3.00"))
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        page = client.get(reverse("pos"))
+        match = re.search(rb'name="csrfmiddlewaretoken" value="([^"]+)"', page.content)
+        self.assertIsNotNone(match)
+        payload = json.dumps(
+            {"items": [{"product_id": product.pk, "quantity": 1}], "order_type": "takeaway", "discount": "0", "notes": ""}
+        )
+
+        rejected = client.post(reverse("order-create"), payload, content_type="application/json")
+        self.assertEqual(rejected.status_code, 403)
+
+        accepted = client.post(
+            reverse("order-create"),
+            payload,
+            content_type="application/json",
+            headers={"X-CSRFToken": match.group(1).decode()},
+        )
+        self.assertEqual(accepted.status_code, 201)
+
+
+class ClientIPTests(TestCase):
+    def request(self, **meta):
+        from django.test import RequestFactory
+
+        return RequestFactory().get("/", REMOTE_ADDR="10.0.0.1", **meta)
+
+    def test_defaults_to_remote_addr(self):
+        from cafe.ratelimit import client_ip
+
+        with override_settings(CLIENT_IP_HEADER="", TRUSTED_PROXY_COUNT=0):
+            self.assertEqual(client_ip(self.request(HTTP_X_FORWARDED_FOR="1.2.3.4")), "10.0.0.1")
+
+    def test_uses_configured_trusted_header(self):
+        from cafe.ratelimit import client_ip
+
+        with override_settings(CLIENT_IP_HEADER="True-Client-IP", TRUSTED_PROXY_COUNT=0):
+            self.assertEqual(client_ip(self.request(HTTP_TRUE_CLIENT_IP="203.0.113.7")), "203.0.113.7")
+            self.assertEqual(client_ip(self.request(HTTP_TRUE_CLIENT_IP="2001:db8::1")), "2001:db8::1")
+            # Garbage or a missing header falls back to REMOTE_ADDR.
+            self.assertEqual(client_ip(self.request(HTTP_TRUE_CLIENT_IP="not-an-ip")), "10.0.0.1")
+            self.assertEqual(client_ip(self.request()), "10.0.0.1")
+
+    def test_forwarded_for_counts_trusted_proxies_from_the_right(self):
+        from cafe.ratelimit import client_ip
+
+        with override_settings(CLIENT_IP_HEADER="", TRUSTED_PROXY_COUNT=1):
+            # The client prepended a fake address; our one proxy appended the real one.
+            request = self.request(HTTP_X_FORWARDED_FOR="6.6.6.6, 198.51.100.9")
+            self.assertEqual(client_ip(request), "198.51.100.9")
+        with override_settings(CLIENT_IP_HEADER="", TRUSTED_PROXY_COUNT=2):
+            request = self.request(HTTP_X_FORWARDED_FOR="6.6.6.6, 198.51.100.9, 10.1.1.1")
+            self.assertEqual(client_ip(request), "198.51.100.9")
+            self.assertEqual(client_ip(self.request(HTTP_X_FORWARDED_FOR="198.51.100.9")), "10.0.0.1")
+
+    @override_settings(CLIENT_IP_HEADER="True-Client-IP", TRUSTED_PROXY_COUNT=0)
+    def test_visitors_behind_the_same_proxy_have_separate_signup_limits(self):
+        cache.clear()
+        for _ in range(6):
+            self.client.post(reverse("signup"), {}, REMOTE_ADDR="10.0.0.1", HTTP_TRUE_CLIENT_IP="203.0.113.1")
+        blocked = self.client.post(reverse("signup"), {}, REMOTE_ADDR="10.0.0.1", HTTP_TRUE_CLIENT_IP="203.0.113.1")
+        other = self.client.post(reverse("signup"), {}, REMOTE_ADDR="10.0.0.1", HTTP_TRUE_CLIENT_IP="203.0.113.2")
+        self.assertEqual(blocked.status_code, 429)
+        self.assertNotEqual(other.status_code, 429)
+
+
+@override_settings(
+    CLIENT_IP_HEADER="",
+    TRUSTED_PROXY_COUNT=0,
+    LOGIN_FAILURE_LIMIT_PER_IP=8,
+    LOGIN_FAILURE_LIMIT_PER_USERNAME=3,
+)
+class LoginRateLimitTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user = get_user_model().objects.create_user(username="barista", password="long-safe-password")
+
+    def login(self, username="barista", password="wrong-password", ip="203.0.113.5"):
+        return self.client.post(
+            reverse("login"), {"username": username, "password": password}, REMOTE_ADDR=ip
+        )
+
+    def test_username_is_blocked_after_repeated_failures_even_from_new_ips(self):
+        for attempt in range(3):
+            self.assertEqual(self.login(ip=f"203.0.113.{attempt + 10}").status_code, 200)
+        blocked = self.login(ip="198.51.100.1")
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, "Too many failed sign-in attempts", status_code=429)
+
+    def test_correct_password_is_refused_while_blocked(self):
+        for _ in range(3):
+            self.login()
+        response = self.login(password="long-safe-password")
+        self.assertEqual(response.status_code, 429)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_ip_is_blocked_after_trying_many_usernames(self):
+        for index in range(8):
+            self.login(username=f"guess-{index}")
+        self.assertEqual(self.login(username="someone-new").status_code, 429)
+        self.assertEqual(self.login(username="someone-new", ip="198.51.100.2").status_code, 200)
+
+    def test_successful_login_clears_username_failures(self):
+        self.login()
+        self.login()
+        response = self.login(password="long-safe-password")
+        self.assertEqual(response.status_code, 302)
+        self.client.logout()
+        for _ in range(2):
+            self.login()
+        self.assertEqual(self.login(password="long-safe-password").status_code, 302)
+
+    def test_username_limit_ignores_case_and_spaces(self):
+        for username in ("Barista", " barista ", "BARISTA"):
+            self.login(username=username)
+        self.assertEqual(self.login().status_code, 429)

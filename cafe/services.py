@@ -608,6 +608,7 @@ def change_order_status(order, new_status):
         Order.Status.READY: {Order.Status.COMPLETED, Order.Status.CANCELLED},
     }
     order = Order.objects.select_for_update().get(pk=order.pk)
+    credit_refund_due = Decimal("0")
     if new_status not in transitions.get(order.status, set()):
         raise ValidationError(f"Cannot change {order.get_status_display()} to that status.")
     if new_status == Order.Status.CANCELLED:
@@ -652,22 +653,30 @@ def change_order_status(order, new_status):
             customer = Customer.objects.select_for_update().get(pk=order.customer_id)
             updated_fields = []
             if order.payment.credit_due > 0:
-                customer.credit_balance = money(customer.credit_balance - order.payment.credit_due)
-                updated_fields.append("credit_balance")
-                CreditTransaction.objects.create(
-                    customer=customer,
-                    kind=CreditTransaction.Kind.CANCELLATION,
-                    amount=-order.payment.credit_due,
-                    balance_after=customer.credit_balance,
-                    order=order,
-                    note=f"Reversed cancelled credit balance {order.number}",
-                )
+                # Only reverse what the customer still owes. If they already
+                # repaid some of this order's credit, that money must be
+                # refunded rather than turned into a negative balance.
+                reversal = min(order.payment.credit_due, max(customer.credit_balance, Decimal("0")))
+                credit_refund_due = money(order.payment.credit_due - reversal)
+                if reversal > 0:
+                    customer.credit_balance = money(customer.credit_balance - reversal)
+                    updated_fields.append("credit_balance")
+                    CreditTransaction.objects.create(
+                        customer=customer,
+                        kind=CreditTransaction.Kind.CANCELLATION,
+                        amount=-reversal,
+                        balance_after=customer.credit_balance,
+                        order=order,
+                        note=f"Reversed cancelled credit balance {order.number}",
+                    )
             if order.loyalty_points_earned or order.loyalty_points_redeemed:
                 customer.loyalty_points += (
                     order.loyalty_points_redeemed - order.loyalty_points_earned
                 )
                 updated_fields.append("loyalty_points")
-            customer.save(update_fields=updated_fields)
+            if updated_fields:
+                customer.save(update_fields=updated_fields)
     order.status = new_status
     order.save(update_fields=["status"])
+    order.credit_refund_due = credit_refund_due
     return order
