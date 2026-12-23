@@ -3594,6 +3594,54 @@ class LoyaltyPortalTests(TestCase):
         self.assertContains(receipt, "Stamps earned: 2")
 
 
+class StampSetupChecklistTests(TestCase):
+    def setUp(self):
+        from cafe import loyalty as loyalty_service
+
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        self.rules = loyalty_service.get_settings()
+        self.rules.stamps_enabled = False
+        self.rules.save()
+        Product.objects.update(earns_stamp=False)
+        Reward.objects.all().delete()
+        admin = get_user_model().objects.create_user(username="stamp-admin", password="long-safe-password")
+        StaffProfile.objects.create(user=admin, role=StaffProfile.Role.ADMIN)
+        self.client.force_login(admin)
+
+    def test_dashboard_lists_missing_steps_until_stamps_are_ready(self):
+        page = self.client.get(reverse("loyalty"))
+        self.assertContains(page, "The stamp card is not working yet")
+        self.assertContains(page, reverse("reward-add"))
+        product = Product.objects.create(category=Category.objects.create(name="Stamp drinks"), name="Stamp Latte", price=Decimal("150"))
+        product.earns_stamp = True
+        product.save()
+        self.rules.stamps_enabled = True
+        self.rules.save()
+        Reward.objects.create(name="Free latte", stamps_required=10).products.add(product)
+        self.assertNotContains(self.client.get(reverse("loyalty")), "The stamp card is not working yet")
+
+    def test_settings_refuse_stamps_on_without_products(self):
+        data = {
+            "is_enabled": "on",
+            "portal_enabled": "on",
+            "earn_spend_amount": "100",
+            "earn_points": "5",
+            "redeem_points": "100",
+            "redeem_value": "50",
+            "min_redeem_points": "100",
+            "stamps_enabled": "on",
+            "stamp_card_size": "10",
+        }
+        response = self.client.post(reverse("loyalty-settings"), data)
+        self.assertContains(response, "Tick at least one product", status_code=400)
+
+
 @override_settings(PORTAL_LOGIN_METHOD="pin", PIN_MAX_FAILURES=5, PIN_MAX_FAILURES_PER_IP=30)
 class PortalPinSignInTests(TestCase):
     """Customer portal sign-in with mobile number + 4-digit PIN (no SMS)."""

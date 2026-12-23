@@ -25,6 +25,7 @@
       <label class="form-label">{{ form.stamp_products.label }}</label>
       <div class="loyalty-product-list">{{ form.stamp_products }}</div>
       <div class="form-text">{{ form.stamp_products.help_text }}</div>
+      {% for error in form.stamp_products.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
     </section>
   </div>
 </div>

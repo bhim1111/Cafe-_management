@@ -763,6 +763,8 @@ class LoyaltySettingsForm(BootstrapModelForm):
         minimum = cleaned.get("min_redeem_points")
         if minimum is not None and minimum < 1:
             self.add_error("min_redeem_points", "Use at least 1.")
+        if cleaned.get("stamps_enabled") and not cleaned.get("stamp_products"):
+            self.add_error("stamp_products", "Tick at least one product that earns a stamp, or switch stamps off.")
         return cleaned
 
     def save(self, commit=True):

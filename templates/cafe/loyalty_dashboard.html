@@ -12,6 +12,11 @@
   <div><span class="summary-icon"><i class="fa-solid fa-star"></i></span><div><small>Points issued / redeemed</small><strong>{{ points_issued }} / {{ points_redeemed }}</strong><small>{{ points_outstanding }} outstanding{% if points_reversed %} · {{ points_reversed }} reversed{% endif %}</small></div></div>
   <div><span class="summary-icon unpaid"><i class="fa-solid fa-gift"></i></span><div><small>Stamps issued / rewards claimed</small><strong>{{ stamps_issued }} / {{ rewards_redeemed }}</strong></div></div>
 </div>
+{% if not stamp_setup.ready %}<section class="alert alert-warning stamp-setup" role="status">
+  <strong><i class="fa-solid fa-stamp me-2"></i>The stamp card is not working yet.</strong> Finish these steps and customers will collect stamps on every paid order:
+  <ol class="stamp-setup-steps">{% for step in stamp_setup.steps %}<li class="{% if step.done %}done{% endif %}"><i class="fa-solid {% if step.done %}fa-circle-check{% else %}fa-circle-xmark{% endif %}"></i> {{ step.text }}{% if not step.done %} <a href="{{ step.url }}">Fix</a>{% endif %}</li>{% endfor %}</ol>
+  <small>Stamps are only given when a customer is selected on the order and the order is paid.</small>
+</section>{% endif %}
 {% if missing_mobile %}<div class="alert alert-warning"><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ missing_mobile }} customer{{ missing_mobile|pluralize }} {{ missing_mobile|pluralize:"has,have" }} a phone number that isn't a unique Nepali mobile (for example a landline, or the same number as another customer), so {{ missing_mobile|pluralize:"they,they" }} can't sign in to the portal. Fix the number on the Customers page.</div>{% endif %}
 <div class="payroll-callout"><div><strong><i class="fa-solid fa-qrcode me-2"></i>Customer portal link</strong><small>Share this link or print it as a QR code at the counter so customers can join and check their rewards.</small></div><code class="user-select-all">{{ portal_url }}</code></div>
 

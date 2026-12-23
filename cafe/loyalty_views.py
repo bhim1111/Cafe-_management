@@ -148,6 +148,27 @@ class POSCustomerPinView(CafeRoleRequiredMixin, View):
 class LoyaltyDashboardView(AdminOnlyMixin, TemplateView):
     template_name = "cafe/loyalty_dashboard.html"
 
+    @staticmethod
+    def stamp_setup(rules):
+        """What still blocks the stamp card from working, in the order an admin should fix it."""
+        stamp_products = Product.objects.filter(earns_stamp=True).count()
+        active_rewards = Reward.objects.filter(is_active=True).count()
+        steps = [
+            {"done": rules.is_enabled, "text": "Loyalty programme switched on", "url": reverse("loyalty-settings")},
+            {"done": rules.stamps_enabled, "text": "Stamps switched on", "url": reverse("loyalty-settings")},
+            {
+                "done": stamp_products > 0,
+                "text": f"Products that earn a stamp ({stamp_products} chosen)",
+                "url": reverse("loyalty-settings"),
+            },
+            {
+                "done": active_rewards > 0,
+                "text": f"An active stamp reward, e.g. 10 stamps = Free Coffee ({active_rewards} active)",
+                "url": reverse("reward-add"),
+            },
+        ]
+        return {"steps": steps, "ready": all(step["done"] for step in steps)}
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         rules = loyalty.get_settings()
@@ -189,6 +210,7 @@ class LoyaltyDashboardView(AdminOnlyMixin, TemplateView):
             .order_by("-lifetime_points_earned", "name")[:10],
             search_results=customers.order_by("name")[:20] if query else None,
             missing_mobile=Customer.objects.filter(mobile__isnull=True).exclude(phone="").count(),
+            stamp_setup=self.stamp_setup(rules),
             query=query,
             recent_points=PointsTransaction.objects.select_related("customer", "order", "created_by")[:15],
             recent_stamps=StampTransaction.objects.select_related("customer", "order")[:10],

@@ -706,3 +706,9 @@ body{background:#fbfaef;color:var(--ink)}
 .pos-customer-card-actions{display:flex;gap:10px;flex:none}
 .pos-customer-pin{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .pos-customer-pin .form-control{flex:1 1 120px;letter-spacing:.3em}
+.stamp-setup-steps{list-style:none;padding:0;margin:8px 0}
+.stamp-setup-steps li{padding:2px 0}
+.stamp-setup-steps li i{color:#b42318;width:18px}
+.stamp-setup-steps li.done{color:#5f6b5f}
+.stamp-setup-steps li.done i{color:#2e7d32}
+.stamp-setup-steps a{font-weight:600;margin-left:6px}
