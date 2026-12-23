@@ -2,11 +2,13 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import billing
-from . import hr_views, loyalty_views, portal_views, views
+from . import hr_views, loyalty_views, owner_views, portal_views, views
 
 urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
     path("signup/", views.RestaurantSignupView.as_view(), name="signup"),
+    path("owner/", owner_views.OwnerDashboardView.as_view(), name="owner-dashboard"),
+    path("owner/cafes/<int:pk>/", owner_views.OwnerCafeView.as_view(), name="owner-cafe"),
     path("signup/pending/", views.SignupPendingView.as_view(), name="signup-pending"),
     path("verify-email/<str:token>/", views.EmailVerificationView.as_view(), name="verify-email"),
     path("resend-verification/", views.EmailVerificationResendView.as_view(), name="resend-verification"),

@@ -1,0 +1,57 @@
+{% extends "cafe/owner/base.html" %}
+{% load humanize %}
+{% block title %}All cafes{% endblock %}
+{% block content %}
+<div class="owner-heading"><div><p class="eyebrow">YOUR BUSINESS</p><h1>All cafes</h1><p class="muted">Every cafe using your POS, their plan status and the money they've paid you.</p></div></div>
+
+<div class="owner-stats">
+  <div class="owner-stat"><small>Money received · {{ this_month_label }}</small><strong>NPR {{ revenue_this_month|floatformat:0|intcomma }}</strong><span>Last month NPR {{ revenue_last_month|floatformat:0|intcomma }}</span></div>
+  <div class="owner-stat"><small>Expected each month</small><strong>NPR {{ expected_monthly|floatformat:0|intcomma }}</strong><span>{{ paying }} paying cafe{{ paying|pluralize }} × NPR {{ price|floatformat:0|intcomma }}</span></div>
+  <div class="owner-stat"><small>Cafes</small><strong>{{ total }}</strong><span>{{ counts.trial|add:counts.trial_ending }} on trial · {{ paying }} paying</span></div>
+  <div class="owner-stat {% if attention %}warn{% endif %}"><small>Need attention</small><strong>{{ attention }}</strong><span>Trial ending, overdue or expired</span></div>
+</div>
+
+<div class="owner-toolbar">
+  <nav class="owner-tabs">
+    <a href="?" class="{% if not state_filter %}active{% endif %}">All <b>{{ total }}</b></a>
+    <a href="?state=attention" class="{% if state_filter == 'attention' %}active{% endif %}">Need attention <b>{{ attention }}</b></a>
+    <a href="?state=paid" class="{% if state_filter == 'paid' %}active{% endif %}">Paid <b>{{ counts.paid }}</b></a>
+    <a href="?state=trial" class="{% if state_filter == 'trial' %}active{% endif %}">Trial <b>{{ counts.trial }}</b></a>
+    <a href="?state=expired" class="{% if state_filter == 'expired' %}active{% endif %}">Expired <b>{{ counts.expired }}</b></a>
+    <a href="?state=suspended" class="{% if state_filter == 'suspended' %}active{% endif %}">Suspended <b>{{ counts.suspended }}</b></a>
+    <a href="?state=unverified" class="{% if state_filter == 'unverified' %}active{% endif %}">Not verified <b>{{ counts.unverified }}</b></a>
+  </nav>
+  <form class="owner-search" method="get">{% if state_filter %}<input type="hidden" name="state" value="{{ state_filter }}">{% endif %}<input class="form-control" type="search" name="q" value="{{ query }}" placeholder="Search cafe, email or username"><button class="btn btn-coffee">Search</button></form>
+</div>
+
+<section class="panel-card p-0">
+  <div class="table-responsive"><table class="table align-middle mb-0 owner-table">
+    <thead><tr><th>Cafe</th><th>Owner</th><th>Status</th><th>Access until</th><th>Last payment</th><th class="text-end">Orders (30 days)</th><th></th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td><a class="fw-semibold" href="{% url 'owner-cafe' row.restaurant.pk %}">{{ row.restaurant.name }}</a><small class="d-block muted">Joined {{ row.restaurant.created_at|date:"d M Y" }}</small></td>
+        <td>{% if row.owner %}{{ row.owner.get_full_name|default:row.owner.username }}<small class="d-block muted">{{ row.owner.email }}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td><span class="badge text-bg-{{ row.tone }}">{{ row.label }}</span></td>
+        <td>{% if row.access_ends %}{{ row.access_ends|date:"d M Y" }}<small class="d-block muted">{% if row.access_ends > now %}in {{ row.access_ends|timeuntil }}{% else %}{{ row.access_ends|timesince }} ago{% endif %}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{{ row.last_paid|date:"d M Y"|default:"—" }}</td>
+        <td class="text-end">{{ row.orders_30d }}</td>
+        <td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'owner-cafe' row.restaurant.pk %}">Manage</a></td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="7" class="text-center muted py-4">No cafes match.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="panel-card mt-4">
+  <div class="panel-header"><div><h2>Latest payments</h2><p>Online and recorded by hand</p></div></div>
+  {% if recent_payments %}
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Date</th><th>Cafe</th><th>Paid by</th><th>Reference</th><th class="text-end">Amount</th></tr></thead>
+    <tbody>{% for payment in recent_payments %}<tr><td>{{ payment.paid_at|date:"d M Y" }}</td><td><a href="{% url 'owner-cafe' payment.restaurant_id %}">{{ payment.restaurant.name }}</a></td><td>{{ payment.get_method_display }}</td><td>{{ payment.gateway_reference|default:"—" }}</td><td class="text-end">NPR {{ payment.amount|floatformat:0|intcomma }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted mb-0">No payments yet. Open a cafe and use <b>Record payment</b> when it pays you.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from .models import (
+    SubscriptionEvent,
     LoyaltySettings,
     OTPVerification,
     PointsTransaction,
@@ -121,3 +122,21 @@ class OTPVerificationAdmin(admin.ModelAdmin):
 
 
 admin.site.register([LoyaltySettings, Reward, RewardRedemption, Refund])
+
+
+@admin.register(SubscriptionEvent)
+class SubscriptionEventAdmin(admin.ModelAdmin):
+    """Read-only history of owner-console changes to cafe subscriptions."""
+
+    list_display = ("created_at", "restaurant", "kind", "note", "created_by")
+    list_filter = ("kind",)
+    search_fields = ("restaurant__name", "note")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

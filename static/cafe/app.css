@@ -712,3 +712,4 @@ body{background:#fbfaef;color:var(--ink)}
 .stamp-setup-steps li.done{color:#5f6b5f}
 .stamp-setup-steps li.done i{color:#2e7d32}
 .stamp-setup-steps a{font-weight:600;margin-left:6px}
+.subscription-pay-manual{background:#fbf6f1;border:1px solid #eadfd6;border-radius:12px;padding:14px 16px;margin-top:8px}

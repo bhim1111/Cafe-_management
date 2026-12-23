@@ -1,0 +1,122 @@
+{% extends "cafe/owner/base.html" %}
+{% load humanize %}
+{% block title %}{{ restaurant.name }}{% endblock %}
+{% block content %}
+<a class="owner-back" href="{% url 'owner-dashboard' %}">← All cafes</a>
+<div class="owner-heading">
+  <div><p class="eyebrow">CAFE</p><h1>{{ restaurant.name }} <span class="badge text-bg-{{ state_label.1 }} align-middle fs-6">{{ state_label.0 }}</span></h1>
+  <p class="muted mb-0">Joined {{ restaurant.created_at|date:"d M Y" }} · workspace <code>{{ restaurant.slug }}</code></p></div>
+  {% if can_open_workspace and restaurant.is_active %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="open"><button class="btn btn-light"><i class="fa-solid fa-arrow-up-right-from-square me-1"></i> Open their workspace</button></form>{% endif %}
+</div>
+
+{% if subscription.is_suspended %}
+<div class="alert alert-dark d-flex justify-content-between align-items-center gap-3">
+  <div><strong>Suspended</strong> since {{ subscription.suspended_at|date:"d M Y" }}: {{ subscription.suspension_reason }}. Their staff see a "workspace suspended" page.</div>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reactivate"><button class="btn btn-light btn-sm">Reactivate</button></form>
+</div>
+{% endif %}
+{% if not restaurant.is_active %}<div class="alert alert-secondary">This cafe signed up but hasn't verified its email yet, so it has no access.</div>{% endif %}
+
+<div class="owner-stats">
+  <div class="owner-stat"><small>{% if subscription.status == "trial" %}Trial ends{% else %}Paid until{% endif %}</small>
+    <strong>{% if subscription.status == "trial" %}{{ subscription.trial_ends_at|date:"d M Y"|default:"—" }}{% else %}{{ subscription.current_period_ends_at|date:"d M Y"|default:"—" }}{% endif %}</strong>
+    <span>{% if subscription and subscription.status != "trial" and subscription.current_period_ends_at %}Works until {{ subscription.access_ends_at|date:"d M Y" }} (incl. 7-day grace){% else %}&nbsp;{% endif %}</span></div>
+  <div class="owner-stat"><small>Paid to you in total</small><strong>NPR {{ stats.paid_total|floatformat:0|intcomma }}</strong><span>{{ payments|length }} payment record{{ payments|length|pluralize }}</span></div>
+  <div class="owner-stat"><small>Orders, last 30 days</small><strong>{{ stats.orders_30d|intcomma }}</strong><span>{{ stats.orders_total|intcomma }} in total</span></div>
+  <div class="owner-stat"><small>Last order</small><strong>{{ stats.last_order|date:"d M"|default:"—" }}</strong><span>{% if stats.last_order %}{{ stats.last_order|timesince }} ago{% else %}No orders yet{% endif %}</span></div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-5">
+    <section class="panel-card owner-action">
+      <h2><i class="fa-solid fa-money-bill-wave me-2"></i>Record payment</h2>
+      <p class="muted small">When this cafe pays you by bank, Khalti, eSewa or cash. Their access is extended from {% if subscription.status == "trial" %}the end of their trial{% else %}their current end date{% endif %} (or today, if it has already passed).</p>
+      {% with form=forms.payment %}
+      <form method="post" novalidate>{% csrf_token %}<input type="hidden" name="action" value="payment">
+        {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+        <div class="row g-2">
+          <div class="col-5">{% include "cafe/includes/field.html" with field=form.months %}</div>
+          <div class="col-7">{% include "cafe/includes/field.html" with field=form.amount %}</div>
+          <div class="col-6">{% include "cafe/includes/field.html" with field=form.method %}</div>
+          <div class="col-6">{% include "cafe/includes/field.html" with field=form.paid_on %}</div>
+        </div>
+        {% include "cafe/includes/field.html" with field=form.reference %}
+        {% include "cafe/includes/field.html" with field=form.note %}
+        <button class="btn btn-coffee w-100">Record payment &amp; extend access</button>
+      </form>
+      {% endwith %}
+    </section>
+
+    {% if subscription.status == "trial" or not subscription %}
+    <section class="panel-card owner-action mt-4">
+      <h2><i class="fa-solid fa-hourglass-half me-2"></i>Extend free trial</h2>
+      {% with form=forms.trial %}
+      <form method="post" novalidate>{% csrf_token %}<input type="hidden" name="action" value="trial">
+        {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+        <div class="row g-2"><div class="col-4">{% include "cafe/includes/field.html" with field=form.days %}</div><div class="col-8">{% include "cafe/includes/field.html" with field=form.note %}</div></div>
+        <button class="btn btn-light w-100">Extend trial</button>
+      </form>
+      {% endwith %}
+    </section>
+    {% endif %}
+
+    <details class="panel-card owner-action mt-4" {% if forms.end_date.errors or forms.suspend.errors %}open{% endif %}>
+      <summary><i class="fa-solid fa-screwdriver-wrench me-2"></i>Corrections &amp; suspension</summary>
+      {% with form=forms.end_date %}
+      <form method="post" novalidate class="mt-3">{% csrf_token %}<input type="hidden" name="action" value="end_date">
+        <h3 class="h6">Set the end date by hand</h3>
+        {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+        <div class="row g-2"><div class="col-5">{% include "cafe/includes/field.html" with field=form.ends_on %}</div><div class="col-7">{% include "cafe/includes/field.html" with field=form.note %}</div></div>
+        <button class="btn btn-light w-100">Save end date</button>
+      </form>
+      {% endwith %}
+      {% if not subscription.is_suspended %}
+      {% with form=forms.suspend %}
+      <form method="post" novalidate class="mt-4" onsubmit="return confirm('Suspend {{ restaurant.name|escapejs }}? Their staff will be locked out until you reactivate.');">{% csrf_token %}<input type="hidden" name="action" value="suspend">
+        <h3 class="h6">Suspend this cafe</h3>
+        {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+        {% include "cafe/includes/field.html" with field=form.reason %}
+        <button class="btn btn-outline-danger w-100">Suspend</button>
+      </form>
+      {% endwith %}
+      {% endif %}
+    </details>
+  </div>
+
+  <div class="col-xl-7">
+    <section class="panel-card">
+      <div class="panel-header"><div><h2>Payments</h2><p>Newest first</p></div></div>
+      {% if forms.void.non_field_errors %}<div class="alert alert-danger">{{ forms.void.non_field_errors|join:" " }}</div>{% endif %}
+      {% if payments %}
+      <div class="table-responsive"><table class="table align-middle mb-0">
+        <thead><tr><th>Paid</th><th>By</th><th>Covers</th><th class="text-end">Amount</th><th>Status</th><th></th></tr></thead>
+        <tbody>{% for payment in payments %}
+          <tr class="{% if payment.status == 'void' %}text-decoration-line-through muted{% endif %}">
+            <td>{{ payment.paid_at|default:payment.created_at|date:"d M Y" }}<small class="d-block muted">{% if payment.recorded_by %}by {{ payment.recorded_by.username }}{% else %}online{% endif %}</small></td>
+            <td>{{ payment.get_method_display }}{% if payment.gateway_reference %}<small class="d-block muted">{{ payment.gateway_reference }}</small>{% endif %}</td>
+            <td>{% if payment.period_end %}{{ payment.period_start|date:"d M" }} – {{ payment.period_end|date:"d M Y" }}{% else %}—{% endif %}</td>
+            <td class="text-end">NPR {{ payment.amount|floatformat:0|intcomma }}</td>
+            <td><span class="badge text-bg-{% if payment.status == 'complete' %}success{% elif payment.status == 'pending' %}secondary{% else %}light{% endif %}">{{ payment.get_status_display }}</span></td>
+            <td class="text-end">{% if payment.pk == voidable_id %}
+              <form method="post" class="owner-void" novalidate onsubmit="return this.reason.value.trim() ? confirm('Void this payment and take back its time?') : (alert('Type a reason first.'), false);">{% csrf_token %}<input type="hidden" name="action" value="void"><input type="hidden" name="payment_id" value="{{ payment.pk }}"><input class="form-control form-control-sm" name="reason" placeholder="Reason" maxlength="200"><button class="btn btn-sm btn-outline-danger">Void</button></form>
+            {% endif %}</td>
+          </tr>
+          {% if payment.note %}<tr class="owner-note-row"><td colspan="6"><small class="muted">{{ payment.note }}</small></td></tr>{% endif %}
+        {% endfor %}</tbody>
+      </table></div>
+      {% else %}<p class="muted mb-0">No payments yet.</p>{% endif %}
+    </section>
+
+    <section class="panel-card mt-4">
+      <div class="panel-header"><div><h2>Staff</h2><p>Who to contact</p></div></div>
+      <ul class="owner-staff">{% for profile in staff %}<li><b>{{ profile.user.get_full_name|default:profile.user.username }}</b> <span class="badge text-bg-light">{{ profile.get_role_display }}</span>{% if profile.user.email %} · <a href="mailto:{{ profile.user.email }}">{{ profile.user.email }}</a>{% endif %}{% if not profile.user.is_active %} · <span class="muted">inactive</span>{% endif %}</li>{% empty %}<li class="muted">No staff.</li>{% endfor %}</ul>
+      <p class="small muted mb-0">Customer portal: <code class="user-select-all">{{ portal_url }}</code></p>
+    </section>
+
+    <section class="panel-card mt-4">
+      <div class="panel-header"><div><h2>History</h2><p>Every change you made to this cafe's plan</p></div></div>
+      <ul class="owner-events">{% for event in events %}<li><span class="muted">{{ event.created_at|date:"d M Y, H:i" }}</span> <b>{{ event.get_kind_display }}</b> — {{ event.note }}{% if event.created_by %} <span class="muted">({{ event.created_by.username }})</span>{% endif %}</li>{% empty %}<li class="muted">Nothing yet.</li>{% endfor %}</ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

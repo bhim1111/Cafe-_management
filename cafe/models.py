@@ -117,8 +117,12 @@ class RestaurantSubscription(TenantOwnedModel):
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.TRIAL)
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     current_period_ends_at = models.DateTimeField(null=True, blank=True)
+    suspended_at = models.DateTimeField(null=True, blank=True)
+    suspension_reason = models.CharField(max_length=200, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    GRACE_DAYS = 7
 
     class Meta:
         constraints = [
@@ -126,7 +130,24 @@ class RestaurantSubscription(TenantOwnedModel):
         ]
 
     @property
+    def is_suspended(self):
+        return self.suspended_at is not None
+
+    @property
+    def access_ends_at(self):
+        """When the workspace stops working (trial end, or paid period end + grace)."""
+        if self.status == self.Status.TRIAL:
+            return self.trial_ends_at
+        if self.status == self.Status.CANCELLED:
+            return self.current_period_ends_at
+        if self.current_period_ends_at:
+            return self.current_period_ends_at + timedelta(days=self.GRACE_DAYS)
+        return None
+
+    @property
     def has_access(self):
+        if self.suspended_at:
+            return False
         now = timezone.now()
         if self.status == self.Status.TRIAL:
             return bool(self.trial_ends_at and now < self.trial_ends_at)
@@ -135,7 +156,7 @@ class RestaurantSubscription(TenantOwnedModel):
         return bool(
             self.status in {self.Status.ACTIVE, self.Status.PAST_DUE}
             and self.current_period_ends_at
-            and now < self.current_period_ends_at + timedelta(days=7)
+            and now < self.current_period_ends_at + timedelta(days=self.GRACE_DAYS)
         )
 
 
@@ -144,6 +165,15 @@ class SubscriptionPayment(TenantOwnedModel):
         PENDING = "pending", "Pending"
         COMPLETE = "complete", "Complete"
         FAILED = "failed", "Failed"
+        VOID = "void", "Voided"
+
+    class Method(models.TextChoices):
+        ESEWA_ONLINE = "esewa", "eSewa (online checkout)"
+        BANK = "bank", "Bank transfer"
+        KHALTI = "khalti", "Khalti"
+        ESEWA_MANUAL = "esewa_manual", "eSewa (sent manually)"
+        CASH = "cash", "Cash"
+        OTHER = "other", "Other"
 
     subscription = models.ForeignKey(
         RestaurantSubscription,
@@ -155,8 +185,41 @@ class SubscriptionPayment(TenantOwnedModel):
     currency = models.CharField(max_length=8, default="NPR")
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
     gateway_reference = models.CharField(max_length=80, blank=True)
+    method = models.CharField(max_length=16, choices=Method.choices, default=Method.ESEWA_ONLINE)
+    months = models.PositiveSmallIntegerField(default=1)
+    period_start = models.DateTimeField(null=True, blank=True)
+    period_end = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def is_manual(self):
+        return self.method != self.Method.ESEWA_ONLINE
+
+
+class SubscriptionEvent(models.Model):
+    """Platform-owner audit log of subscription changes (not tenant-scoped: only owners read it)."""
+
+    class Kind(models.TextChoices):
+        PAYMENT = "payment", "Payment recorded"
+        PAYMENT_VOID = "payment_void", "Payment voided"
+        TRIAL_EXTENDED = "trial_extended", "Trial extended"
+        END_DATE_SET = "end_date_set", "Access end date changed"
+        SUSPENDED = "suspended", "Suspended"
+        REACTIVATED = "reactivated", "Reactivated"
+
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name="subscription_events")
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    note = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]

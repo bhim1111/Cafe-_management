@@ -22,6 +22,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from .models import RestaurantSubscription, StaffProfile, SubscriptionPayment
+from .platform_owner import next_period_start
 from .tenant_context import get_current_restaurant_id, restaurant_context
 
 
@@ -122,22 +123,20 @@ def _activate_payment(payment_id, payload, restaurant_id):
             pk=payment.subscription_id
         )
         now = timezone.now()
-        start = now
-        if subscription.current_period_ends_at and subscription.current_period_ends_at > start:
-            start = subscription.current_period_ends_at
-        if subscription.status == RestaurantSubscription.Status.TRIAL:
-            if subscription.trial_ends_at and subscription.trial_ends_at > start:
-                start = subscription.trial_ends_at
+        start = next_period_start(subscription, now)
+        end = _add_calendar_month(start)
 
         payment.status = SubscriptionPayment.Status.COMPLETE
         payment.gateway_reference = str(
             payload.get("transaction_code") or payload.get("ref_id") or ""
         )[:80]
         payment.paid_at = now
-        payment.save(update_fields=["status", "gateway_reference", "paid_at"])
+        payment.period_start = start
+        payment.period_end = end
+        payment.save(update_fields=["status", "gateway_reference", "paid_at", "period_start", "period_end"])
 
         subscription.status = RestaurantSubscription.Status.ACTIVE
-        subscription.current_period_ends_at = _add_calendar_month(start)
+        subscription.current_period_ends_at = end
         subscription.save(update_fields=["status", "current_period_ends_at", "updated_at"])
 
 
@@ -180,6 +179,7 @@ def subscription_page(request):
             "monthly_price": settings.SUBSCRIPTION_PRICE,
             "currency": settings.SUBSCRIPTION_CURRENCY,
             "gateway_configured": bool(settings.ESEWA_PRODUCT_CODE and settings.ESEWA_SECRET_KEY),
+            "manual_payment_instructions": getattr(settings, "SUBSCRIPTION_PAYMENT_INSTRUCTIONS", ""),
         },
     )
 

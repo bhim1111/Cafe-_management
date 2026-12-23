@@ -49,6 +49,7 @@ from .models import (
     StaffAttendance,
     StaffProfile,
     StockMovement,
+    SubscriptionEvent,
     SubscriptionPayment,
 )
 from .billing import _signature, _verify_transaction_status
@@ -3592,6 +3593,166 @@ class LoyaltyPortalTests(TestCase):
         self.assertContains(receipt, "Rewards club")
         self.assertContains(receipt, "Points earned: 20")
         self.assertContains(receipt, "Stamps earned: 2")
+
+
+class OwnerConsoleTests(TestCase):
+    """Platform owner console: cafe list, manual payments, trials, suspension and permissions."""
+
+    def setUp(self):
+        cache.clear()
+        user_model = get_user_model()
+        self.owner = user_model.objects.create_superuser(username="platform-owner", password="long-safe-password")
+        self.cafe = Restaurant.objects.create(name="Owner Test Cafe", slug="owner-test-cafe")
+        self.other = Restaurant.objects.create(name="Second Cafe", slug="second-cafe")
+        self.trial_end = timezone.now() + timedelta(days=5)
+        with restaurant_context(self.cafe.pk):
+            self.subscription = RestaurantSubscription.objects.create(
+                status=RestaurantSubscription.Status.TRIAL, trial_ends_at=self.trial_end
+            )
+            self.cafe_admin = user_model.objects.create_user(
+                username="owner-test-admin", password="long-safe-password", email="admin@ownertest.example"
+            )
+            StaffProfile.objects.create(user=self.cafe_admin, role=StaffProfile.Role.ADMIN)
+        with restaurant_context(self.other.pk):
+            RestaurantSubscription.objects.create(
+                status=RestaurantSubscription.Status.TRIAL, trial_ends_at=timezone.now() - timedelta(days=1)
+            )
+
+    def cafe_url(self):
+        return reverse("owner-cafe", args=[self.cafe.pk])
+
+    def record(self, months=1, amount="1499", method="bank", **extra):
+        data = {
+            "action": "payment",
+            "months": months,
+            "amount": amount,
+            "method": method,
+            "reference": extra.get("reference", "TXN-1"),
+            "paid_on": timezone.localdate().isoformat(),
+            "note": "",
+        }
+        return self.client.post(self.cafe_url(), data)
+
+    def subscription_now(self):
+        return RestaurantSubscription.all_objects.get(restaurant=self.cafe)
+
+    def test_only_superusers_can_open_the_owner_console(self):
+        self.assertRedirects(self.client.get(reverse("owner-dashboard")), f"{reverse('login')}?next=/owner/", fetch_redirect_response=False)
+        self.client.force_login(self.cafe_admin)
+        self.assertEqual(self.client.get(reverse("owner-dashboard")).status_code, 403)
+        self.assertEqual(self.client.post(self.cafe_url(), {"action": "reactivate"}).status_code, 403)
+
+    def test_dashboard_lists_cafes_with_their_state(self):
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner-dashboard"))
+        self.assertContains(page, "Owner Test Cafe")
+        self.assertContains(page, "admin@ownertest.example")
+        self.assertContains(page, "Second Cafe")
+        self.assertEqual(page.context["counts"]["expired"], 1)
+        expired_only = self.client.get(reverse("owner-dashboard"), {"state": "expired"})
+        self.assertNotContains(expired_only, "Owner Test Cafe")
+        self.assertContains(expired_only, "Second Cafe")
+
+    def test_payment_during_trial_starts_after_the_trial_and_is_logged(self):
+        self.client.force_login(self.owner)
+        response = self.record(months=2, amount="2998", method="khalti", reference="KH-55")
+        self.assertRedirects(response, self.cafe_url())
+        subscription = self.subscription_now()
+        self.assertEqual(subscription.status, RestaurantSubscription.Status.ACTIVE)
+        payment = SubscriptionPayment.all_objects.get(restaurant=self.cafe)
+        self.assertEqual(payment.method, "khalti")
+        self.assertEqual(payment.period_start, self.trial_end)
+        self.assertEqual(subscription.current_period_ends_at, payment.period_end)
+        self.assertGreater(payment.period_end, self.trial_end + timedelta(days=58))
+        self.assertEqual(payment.recorded_by, self.owner)
+        self.assertTrue(SubscriptionEvent.objects.filter(restaurant=self.cafe, kind="payment").exists())
+        dashboard = self.client.get(reverse("owner-dashboard"))
+        self.assertEqual(dashboard.context["revenue_this_month"], Decimal("2998.00"))
+
+    def test_payment_for_an_expired_cafe_starts_today_and_restores_access(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("owner-cafe", args=[self.other.pk]),
+            {"action": "payment", "months": 1, "amount": "1499", "method": "cash", "reference": "", "paid_on": timezone.localdate().isoformat(), "note": ""},
+        )
+        self.assertEqual(response.status_code, 302)
+        subscription = RestaurantSubscription.all_objects.get(restaurant=self.other)
+        self.assertTrue(subscription.has_access)
+        self.assertLess(subscription.current_period_ends_at, timezone.now() + timedelta(days=32))
+
+    def test_payments_stack_and_only_the_newest_can_be_voided(self):
+        self.client.force_login(self.owner)
+        self.record()
+        first_end = self.subscription_now().current_period_ends_at
+        self.record(reference="TXN-2")
+        second_end = self.subscription_now().current_period_ends_at
+        self.assertGreater(second_end, first_end + timedelta(days=27))
+        older, newer = SubscriptionPayment.all_objects.filter(restaurant=self.cafe).order_by("created_at")
+        refused = self.client.post(self.cafe_url(), {"action": "void", "payment_id": older.pk, "reason": "typo"})
+        self.assertContains(refused, "Only the newest payment", status_code=400)
+        missing_reason = self.client.post(self.cafe_url(), {"action": "void", "payment_id": newer.pk, "reason": ""})
+        self.assertEqual(missing_reason.status_code, 400)
+        ok = self.client.post(self.cafe_url(), {"action": "void", "payment_id": newer.pk, "reason": "entered twice"})
+        self.assertRedirects(ok, self.cafe_url())
+        self.assertEqual(self.subscription_now().current_period_ends_at, first_end)
+        newer.refresh_from_db()
+        self.assertEqual(newer.status, SubscriptionPayment.Status.VOID)
+        self.client.post(self.cafe_url(), {"action": "void", "payment_id": older.pk, "reason": "test cafe"})
+        subscription = self.subscription_now()
+        self.assertEqual(subscription.status, RestaurantSubscription.Status.TRIAL)
+        self.assertIsNone(subscription.current_period_ends_at)
+        dashboard = self.client.get(reverse("owner-dashboard"))
+        self.assertEqual(dashboard.context["revenue_this_month"], Decimal("0"))
+
+    def test_cannot_void_another_cafes_payment(self):
+        self.client.force_login(self.owner)
+        self.record()
+        payment = SubscriptionPayment.all_objects.get(restaurant=self.cafe)
+        response = self.client.post(
+            reverse("owner-cafe", args=[self.other.pk]), {"action": "void", "payment_id": payment.pk, "reason": "x"}
+        )
+        self.assertEqual(response.status_code, 400)
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, SubscriptionPayment.Status.COMPLETE)
+
+    def test_extend_trial_and_set_end_date(self):
+        self.client.force_login(self.owner)
+        self.client.post(self.cafe_url(), {"action": "trial", "days": 10, "note": "Asked nicely"})
+        self.assertEqual(self.subscription_now().trial_ends_at, self.trial_end + timedelta(days=10))
+        target = timezone.localdate() + timedelta(days=40)
+        self.client.post(self.cafe_url(), {"action": "end_date", "ends_on": target.isoformat(), "note": "Festival offer"})
+        self.assertEqual(timezone.localtime(self.subscription_now().trial_ends_at).date(), target)
+        kinds = set(SubscriptionEvent.objects.filter(restaurant=self.cafe).values_list("kind", flat=True))
+        self.assertEqual(kinds, {"trial_extended", "end_date_set"})
+
+    def test_suspend_locks_out_cafe_staff_until_reactivated(self):
+        self.client.force_login(self.owner)
+        self.client.post(self.cafe_url(), {"action": "suspend", "reason": "Unpaid for 2 months"})
+        self.assertFalse(self.subscription_now().has_access)
+        self.client.force_login(self.cafe_admin)
+        self.assertRedirects(self.client.get(reverse("dashboard")), reverse("subscription"), fetch_redirect_response=False)
+        self.assertContains(self.client.get(reverse("subscription")), "This workspace is suspended")
+        self.client.force_login(self.owner)
+        self.client.post(self.cafe_url(), {"action": "reactivate"})
+        self.assertTrue(self.subscription_now().has_access)
+        self.client.force_login(self.cafe_admin)
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
+
+    @override_settings(SUBSCRIPTION_PAYMENT_INSTRUCTIONS="Khalti: 9800000000\nBank: Test Bank A/C 123")
+    def test_cafe_sees_manual_payment_instructions_and_method(self):
+        self.client.force_login(self.owner)
+        self.record(method="bank", reference="BANK-9")
+        self.client.force_login(self.cafe_admin)
+        page = self.client.get(reverse("subscription"))
+        self.assertContains(page, "Khalti: 9800000000")
+        self.assertContains(page, "Bank transfer")
+        self.assertContains(page, "BANK-9")
+
+    def test_owner_can_open_a_cafe_workspace(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(self.cafe_url(), {"action": "open"})
+        self.assertRedirects(response, reverse("dashboard"), fetch_redirect_response=False)
+        self.assertEqual(self.client.session["restaurant_id"], self.cafe.pk)
 
 
 class StampSetupChecklistTests(TestCase):

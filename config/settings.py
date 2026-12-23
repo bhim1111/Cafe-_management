@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.humanize",
     "cafe",
 ]
 
@@ -219,6 +220,10 @@ OTP_MAX_ATTEMPTS = int(os.environ.get("OTP_MAX_ATTEMPTS", "5"))
 OTP_MAX_PER_MOBILE_PER_HOUR = int(os.environ.get("OTP_MAX_PER_MOBILE_PER_HOUR", "5"))
 OTP_MAX_PER_IP_PER_HOUR = int(os.environ.get("OTP_MAX_PER_IP_PER_HOUR", "20"))
 CUSTOMER_SESSION_SECONDS = int(os.environ.get("CUSTOMER_SESSION_SECONDS", str(30 * 24 * 3600)))
+
+# Shown to cafe admins on the Subscription page: how to pay you by bank, Khalti or eSewa.
+# Use "\n" for new lines, e.g. "Bank: NIC Asia, A/C 123...\nKhalti: 98XXXXXXXX".
+SUBSCRIPTION_PAYMENT_INSTRUCTIONS = os.environ.get("SUBSCRIPTION_PAYMENT_INSTRUCTIONS", "").replace("\\n", "\n")
 
 # Subscription billing
 try:

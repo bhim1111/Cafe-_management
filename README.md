@@ -70,6 +70,20 @@ SUBSCRIPTION_CURRENCY=NPR
 
 Set `ESEWA_TEST_MODE=0` only for production credentials. For Render deployments, verification email can use Resend over HTTPS instead of SMTP. Set `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` to a sender address on a domain verified with Resend. The app selects Resend automatically when that key is present. Alternatively, configure SMTP using `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` (port 587) or `EMAIL_USE_SSL` (port 465), and `DEFAULT_FROM_EMAIL`. Email is optional for building and starting the app; without a configured provider, the verification link is written to application logs and is not delivered to an inbox. Configure SPF/DKIM for the sender domain and check the provider's delivery logs and the recipient's spam folder. Signup throttles are backed by Django's cache. For a multi-worker deployment, configure a shared Redis cache with `REDIS_URL`; the local-memory fallback is per-process.
 
+### Owner console (platform owner)
+
+Superusers get an **Owner console** at `/owner/` (also linked at the bottom of the sidebar). It lists every cafe with its status (trial, paid, overdue, expired, suspended, not verified), the money received this month and last month, expected monthly income, and recent payments.
+
+On a cafe's page the owner can:
+- **Record payment** received by bank transfer, Khalti, eSewa or cash, for 1–24 months. Access is extended from the end of the trial or the current paid period, or from today if that has already passed.
+- **Void** the newest payment if it was entered by mistake. Its time is taken back.
+- **Extend a trial**, **set the end date by hand**, or **suspend / reactivate** the cafe. Suspended cafes' staff only see the Subscription page.
+- **Open their workspace** to help them. This works only for a superuser account that isn't also a cafe staff member.
+
+Every change is recorded in the cafe's history (also read-only in Django admin under *Subscription events*).
+
+Tell cafes how to pay you with `SUBSCRIPTION_PAYMENT_INSTRUCTIONS`. Use `\n` for new lines, for example `Khalti: 98XXXXXXXX\nBank: Bank name, A/C 0123..., Name`. It appears on every cafe's Subscription page.
+
 ### Rate limiting and client IPs
 
 Signup, verification resend, QR ordering and sign-in are rate limited per visitor. Behind a proxy the app must know which header holds the real visitor address, or every visitor shares one limit:
