@@ -1,0 +1,20 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}Stamp card{% endblock %}
+{% block content %}
+<h1 class="portal-title">My stamp card</h1>
+<section class="portal-section">{% include "cafe/portal/_stamp_card.html" %}
+  <ul class="portal-reward-progress">{% for reward in rewards %}<li><span>{{ reward.name }}</span><div class="progress" role="progressbar" aria-label="{{ reward.name }} progress" aria-valuenow="{{ customer.available_stamps }}" aria-valuemax="{{ reward.stamps_required }}"><div class="progress-bar" style="width: {% widthratio customer.available_stamps reward.stamps_required 100 %}%"></div></div><small>{% if reward.unlocked %}Ready to claim{% else %}{{ reward.stamps_short }} more{% endif %}</small></li>{% endfor %}</ul>
+  <p class="muted small mb-0">You get one stamp for each of these you buy and pay for: {% for product in stamp_products %}{{ product.name }}{% if not forloop.last %}, {% endif %}{% empty %}none yet{% endfor %}. Free reward items don't earn stamps.</p>
+</section>
+<section class="portal-section">
+  <h2 class="h6">Stamp history</h2>
+  <ul class="portal-list">
+  {% for txn in page_obj.object_list %}
+    <li><span class="portal-list-icon {% if txn.stamps > 0 %}plus{% else %}minus{% endif %}"><i class="fa-solid fa-stamp"></i></span><div><strong>{{ txn.get_kind_display }}</strong><small>{{ txn.created_at|date:"d M Y, g:i A" }}{% if txn.order %} · #{{ txn.order.short_number }}{% endif %}</small>{% if txn.kind != 'earn' and txn.note %}<small>{{ txn.note }}</small>{% endif %}</div><b class="{% if txn.stamps > 0 %}text-success{% else %}text-danger{% endif %}">{% if txn.stamps > 0 %}+{% endif %}{{ txn.stamps }}</b></li>
+  {% empty %}
+    <li class="portal-empty"><i class="fa-solid fa-stamp"></i><span>No stamps yet.</span></li>
+  {% endfor %}
+  </ul>
+  {% include "cafe/portal/_pager.html" %}
+</section>
+{% endblock %}

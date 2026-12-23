@@ -1,11 +1,45 @@
 from decimal import Decimal
 from datetime import timedelta
+import re
 import uuid
 
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+
+_MOBILE_NON_DIGITS = re.compile(r"[\s\-().]")
+
+
+def normalize_mobile(value):
+    """Return a Nepali mobile number as 10 digits (98XXXXXXXX), or "" if it is not one."""
+    raw = _MOBILE_NON_DIGITS.sub("", str(value or ""))
+    if raw.startswith("+977"):
+        raw = raw[4:]
+    elif raw.startswith("00977"):
+        raw = raw[5:]
+    elif raw.startswith("977") and len(raw) == 13:
+        raw = raw[3:]
+    if len(raw) == 10 and raw.isdigit() and raw.startswith("9"):
+        return raw
+    return ""
+
+
+class ImmutableLedgerMixin:
+    """Ledger rows are written once. Corrections are new rows, never edits or deletes."""
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None and not kwargs.pop("allow_update", False):
+            from django.core.exceptions import ValidationError
+
+            raise ValidationError("Ledger entries cannot be changed. Post a reversing entry instead.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+
+        raise ValidationError("Ledger entries cannot be deleted. Post a reversing entry instead.")
 
 
 class Restaurant(models.Model):
@@ -193,19 +227,6 @@ class CafeSettings(TenantOwnedModel):
     accept_card = models.BooleanField(default=True)
     accept_digital = models.BooleanField(default=True)
     accept_credit = models.BooleanField(default=True)
-    loyalty_points_per_currency = models.PositiveSmallIntegerField(
-        verbose_name="Points earned per currency unit",
-        default=1,
-        validators=[MinValueValidator(1), MaxValueValidator(1000)],
-        help_text="Points earned for each whole currency unit paid.",
-    )
-    loyalty_points_per_currency_discount = models.PositiveSmallIntegerField(
-        verbose_name="Points needed per currency unit of discount",
-        default=100,
-        validators=[MinValueValidator(1), MaxValueValidator(10000)],
-        help_text="Points required for one currency unit of discount.",
-    )
-
     class Meta:
         ordering = ["pk"]
 
@@ -248,6 +269,10 @@ class Product(TenantOwnedModel):
     stock_quantity = models.PositiveIntegerField(null=True, blank=True)
     image = models.ImageField(upload_to="products/", blank=True)
     is_available = models.BooleanField(default=True)
+    earns_stamp = models.BooleanField(
+        default=False,
+        help_text="Each one bought adds a stamp to the customer's loyalty stamp card.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -327,13 +352,51 @@ class Customer(TenantOwnedModel):
         default=Decimal("0"),
     )
     loyalty_points = models.BigIntegerField(default=0)
+    # Loyalty account: cached balances kept in step with PointsTransaction and
+    # StampTransaction by cafe.loyalty, which is the only code that changes them.
+    mobile = models.CharField(
+        max_length=10,
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="Normalised Nepali mobile number used for sign-in and search.",
+    )
+    lifetime_points_earned = models.BigIntegerField(default=0)
+    stamps_balance = models.IntegerField(default=0)
+    lifetime_stamps_earned = models.IntegerField(default=0)
+    portal_joined_at = models.DateTimeField(null=True, blank=True)
+    last_portal_login_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["restaurant", "mobile"],
+                condition=models.Q(mobile__isnull=False),
+                name="unique_customer_mobile_per_restaurant",
+                violation_error_message="A customer with this mobile number already exists.",
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        self.mobile = normalize_mobile(self.phone) or None
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "phone" in update_fields and "mobile" not in update_fields:
+            kwargs["update_fields"] = [*update_fields, "mobile"]
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
+
+    @property
+    def membership_tier(self):
+        points = self.lifetime_points_earned
+        if points >= 5000:
+            return "Gold"
+        if points >= 1000:
+            return "Silver"
+        return "Member"
 
     @property
     def available_credit(self):
@@ -342,6 +405,10 @@ class Customer(TenantOwnedModel):
     @property
     def available_loyalty_points(self):
         return max(0, self.loyalty_points)
+
+    @property
+    def available_stamps(self):
+        return max(0, self.stamps_balance)
 
 
 class CreditTransaction(TenantOwnedModel):
@@ -400,6 +467,13 @@ class Order(TenantOwnedModel):
     loyalty_discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     loyalty_points_redeemed = models.PositiveBigIntegerField(default=0)
     loyalty_points_earned = models.PositiveBigIntegerField(default=0)
+    reward_discount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0"),
+        help_text="Value of a free item claimed with loyalty stamps (included in discount).",
+    )
+    stamps_earned = models.PositiveIntegerField(default=0)
     tax = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     total = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
@@ -417,6 +491,11 @@ class Order(TenantOwnedModel):
 
     def __str__(self):
         return self.number
+
+    @property
+    def manual_discount(self):
+        """Discount given by staff, excluding points and stamp rewards."""
+        return max(self.discount - self.loyalty_discount - self.reward_discount, Decimal("0"))
 
     @property
     def short_number(self):
@@ -785,3 +864,248 @@ class Payslip(TenantOwnedModel):
 
     def __str__(self):
         return f"{self.employee} · {self.period_start:%B %Y}"
+
+
+class LoyaltySettings(TenantOwnedModel):
+    """Per-cafe loyalty rules. Administrators change these on the Loyalty settings page."""
+
+    is_enabled = models.BooleanField(default=True, verbose_name="Loyalty programme enabled")
+    portal_enabled = models.BooleanField(default=True, verbose_name="Customer portal enabled")
+    earn_spend_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("100"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+        verbose_name="Spend needed to earn points",
+        help_text="Customers earn points for every full amount of this size they pay.",
+    )
+    earn_points = models.PositiveIntegerField(
+        default=5,
+        validators=[MinValueValidator(1), MaxValueValidator(100000)],
+        verbose_name="Points earned per spend amount",
+    )
+    redeem_points = models.PositiveIntegerField(
+        default=100,
+        validators=[MinValueValidator(1), MaxValueValidator(1000000)],
+        verbose_name="Points for one redemption unit",
+    )
+    redeem_value = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("50"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+        verbose_name="Discount value of one redemption unit",
+    )
+    min_redeem_points = models.PositiveIntegerField(
+        default=100,
+        verbose_name="Minimum points per redemption",
+    )
+    stamps_enabled = models.BooleanField(default=True, verbose_name="Digital stamp card enabled")
+    stamp_card_size = models.PositiveSmallIntegerField(
+        default=10,
+        validators=[MinValueValidator(1), MaxValueValidator(50)],
+        verbose_name="Stamps shown on one card",
+        help_text="Usually the stamps needed for the main reward, e.g. 10.",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+
+    class Meta:
+        verbose_name_plural = "loyalty settings"
+        constraints = [models.UniqueConstraint(fields=["restaurant"], name="unique_loyalty_settings_per_restaurant")]
+
+    def __str__(self):
+        return "Loyalty settings"
+
+
+class Reward(TenantOwnedModel):
+    """A stamp-card reward, e.g. 10 stamps = one free coffee from the chosen products."""
+
+    name = models.CharField(max_length=80)
+    description = models.CharField(max_length=255, blank=True)
+    stamps_required = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(100)])
+    products = models.ManyToManyField(
+        Product,
+        related_name="rewards",
+        help_text="The customer can choose one of these as the free item.",
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["stamps_required", "name"]
+        constraints = [models.UniqueConstraint(fields=["restaurant", "name"], name="unique_reward_name")]
+
+    def __str__(self):
+        return f"{self.name} ({self.stamps_required} stamps)"
+
+
+class RewardRedemption(TenantOwnedModel):
+    class Status(models.TextChoices):
+        REDEEMED = "redeemed", "Redeemed"
+        REVERSED = "reversed", "Reversed"
+
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="reward_redemptions")
+    reward = models.ForeignKey(Reward, on_delete=models.PROTECT, related_name="redemptions")
+    order = models.ForeignKey("Order", on_delete=models.SET_NULL, null=True, blank=True, related_name="reward_redemptions")
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True)
+    product_name = models.CharField(max_length=120)
+    value = models.DecimalField(max_digits=10, decimal_places=2)
+    stamps_used = models.PositiveSmallIntegerField()
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.REDEEMED)
+    reversed_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order"],
+                condition=models.Q(order__isnull=False),
+                name="one_reward_redemption_per_order",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.customer} · {self.reward.name}"
+
+
+class Refund(TenantOwnedModel):
+    class Method(models.TextChoices):
+        CASH = "cash", "Cash"
+        CARD = "card", "Card"
+        DIGITAL = "digital", "Digital wallet"
+
+    order = models.ForeignKey("Order", on_delete=models.PROTECT, related_name="refunds")
+    amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    method = models.CharField(max_length=10, choices=Method.choices)
+    reason = models.CharField(max_length=255)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Refund {self.amount} · {self.order}"
+
+
+class RefundItem(TenantOwnedModel):
+    refund = models.ForeignKey(Refund, on_delete=models.CASCADE, related_name="items")
+    order_item = models.ForeignKey("OrderItem", on_delete=models.PROTECT, related_name="refund_items")
+    quantity = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+
+    def __str__(self):
+        return f"{self.quantity} × {self.order_item.product_name}"
+
+
+class PointsTransaction(ImmutableLedgerMixin, TenantOwnedModel):
+    class Kind(models.TextChoices):
+        OPENING = "opening", "Opening balance"
+        EARN = "earn", "Earned"
+        REDEEM = "redeem", "Redeemed"
+        EARN_REVERSAL = "earn_reversal", "Earned points reversed"
+        REDEEM_REVERSAL = "redeem_reversal", "Redeemed points returned"
+        ADJUSTMENT = "adjustment", "Manual adjustment"
+
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="points_transactions")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    points = models.BigIntegerField()
+    balance_after = models.BigIntegerField()
+    order = models.ForeignKey("Order", on_delete=models.SET_NULL, null=True, blank=True, related_name="points_transactions")
+    refund = models.ForeignKey(Refund, on_delete=models.SET_NULL, null=True, blank=True, related_name="points_transactions")
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["restaurant", "customer", "-created_at"], name="points_txn_customer_idx")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order", "kind"],
+                condition=models.Q(
+                    order__isnull=False,
+                    refund__isnull=True,
+                    kind__in=["earn", "redeem", "earn_reversal", "redeem_reversal"],
+                ),
+                name="one_points_entry_per_order_kind",
+            ),
+            models.UniqueConstraint(
+                fields=["refund", "kind"],
+                condition=models.Q(refund__isnull=False),
+                name="one_points_entry_per_refund_kind",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.customer} · {self.get_kind_display()} · {self.points}"
+
+
+class StampTransaction(ImmutableLedgerMixin, TenantOwnedModel):
+    class Kind(models.TextChoices):
+        EARN = "earn", "Stamps earned"
+        REDEEM = "redeem", "Reward claimed"
+        EARN_REVERSAL = "earn_reversal", "Stamps reversed"
+        REDEEM_REVERSAL = "redeem_reversal", "Reward stamps returned"
+        ADJUSTMENT = "adjustment", "Manual adjustment"
+
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="stamp_transactions")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    stamps = models.IntegerField()
+    balance_after = models.IntegerField()
+    order = models.ForeignKey("Order", on_delete=models.SET_NULL, null=True, blank=True, related_name="stamp_transactions")
+    refund = models.ForeignKey(Refund, on_delete=models.SET_NULL, null=True, blank=True, related_name="stamp_transactions")
+    redemption = models.ForeignKey(
+        RewardRedemption, on_delete=models.SET_NULL, null=True, blank=True, related_name="stamp_transactions"
+    )
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["restaurant", "customer", "-created_at"], name="stamp_txn_customer_idx")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order", "kind"],
+                condition=models.Q(order__isnull=False, refund__isnull=True, kind__in=["earn", "redeem", "earn_reversal", "redeem_reversal"]),
+                name="one_stamp_entry_per_order_kind",
+            ),
+            models.UniqueConstraint(
+                fields=["refund", "kind"],
+                condition=models.Q(refund__isnull=False),
+                name="one_stamp_entry_per_refund_kind",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.customer} · {self.get_kind_display()} · {self.stamps}"
+
+
+class OTPVerification(TenantOwnedModel):
+    """A one-time SMS code for customer portal sign-in or registration. Only a hash is stored."""
+
+    class Purpose(models.TextChoices):
+        LOGIN = "login", "Sign in"
+        REGISTER = "register", "Register"
+
+    mobile = models.CharField(max_length=10)
+    purpose = models.CharField(max_length=10, choices=Purpose.choices)
+    name = models.CharField(max_length=120, blank=True, help_text="Name entered when registering.")
+    code_hash = models.CharField(max_length=128)
+    salt = models.CharField(max_length=32)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    requested_ip_hash = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["restaurant", "mobile", "purpose", "-created_at"], name="otp_lookup_idx")]
+
+    def __str__(self):
+        return f"OTP {self.get_purpose_display()} · {self.mobile[-4:]}"

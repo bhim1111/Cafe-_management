@@ -1,0 +1,45 @@
+{% extends "cafe/base.html" %}
+{% block title %}Loyalty · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> Loyalty{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">CUSTOMER LOYALTY</p><h1>Loyalty programme</h1><p class="muted">{% if rules.is_enabled %}Earn {{ rules.earn_points }} point{{ rules.earn_points|pluralize }} per {{ cafe_brand.currency }} {{ rules.earn_spend_amount|floatformat:"-2" }} · {{ rules.redeem_points }} points = {{ cafe_brand.currency }} {{ rules.redeem_value|floatformat:"-2" }} off{% if rules.stamps_enabled %} · stamp card on{% endif %}{% else %}The programme is switched off.{% endif %}</p></div>
+  <a class="btn btn-coffee" href="{% url 'loyalty-settings' %}"><i class="fa-solid fa-sliders me-2"></i>Settings &amp; rewards</a>
+</div>
+<div class="hr-summary hr-summary-4">
+  <div><span class="summary-icon"><i class="fa-solid fa-users"></i></span><div><small>Registered customers</small><strong>{{ total_customers }}</strong></div></div>
+  <div><span class="summary-icon paid"><i class="fa-solid fa-user-check"></i></span><div><small>Active members</small><strong>{{ active_members }}</strong><small>{{ portal_members }} use the portal</small></div></div>
+  <div><span class="summary-icon"><i class="fa-solid fa-star"></i></span><div><small>Points issued / redeemed</small><strong>{{ points_issued }} / {{ points_redeemed }}</strong><small>{{ points_outstanding }} outstanding{% if points_reversed %} · {{ points_reversed }} reversed{% endif %}</small></div></div>
+  <div><span class="summary-icon unpaid"><i class="fa-solid fa-gift"></i></span><div><small>Stamps issued / rewards claimed</small><strong>{{ stamps_issued }} / {{ rewards_redeemed }}</strong></div></div>
+</div>
+{% if missing_mobile %}<div class="alert alert-warning"><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ missing_mobile }} customer{{ missing_mobile|pluralize }} {{ missing_mobile|pluralize:"has,have" }} a phone number that isn't a unique Nepali mobile (for example a landline, or the same number as another customer), so {{ missing_mobile|pluralize:"they,they" }} can't sign in to the portal. Fix the number on the Customers page.</div>{% endif %}
+<div class="payroll-callout"><div><strong><i class="fa-solid fa-qrcode me-2"></i>Customer portal link</strong><small>Share this link or print it as a QR code at the counter so customers can join and check their rewards.</small></div><code class="user-select-all">{{ portal_url }}</code></div>
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    <section class="panel-card">
+      <div class="panel-header"><div><h2>Most loyal customers</h2><p>By points earned in total</p></div>
+        <form method="get" class="d-flex gap-2"><input class="form-control form-control-sm" name="q" value="{{ query }}" placeholder="Find by name or mobile" aria-label="Find customer"><button class="btn btn-sm btn-light">Find</button></form></div>
+      {% if search_results is not None %}
+      <div class="table-responsive mb-3"><table class="table data-table"><thead><tr><th>Search results</th><th>Mobile</th><th class="text-end">Points</th><th class="text-end">Stamps</th><th></th></tr></thead><tbody>
+      {% for c in search_results %}<tr><td><strong>{{ c.name }}</strong></td><td>{{ c.mobile|default:c.phone|default:"—" }}</td><td class="text-end">{{ c.available_loyalty_points }}</td><td class="text-end">{{ c.available_stamps }}</td><td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'customer-loyalty' c.pk %}">Open</a></td></tr>{% empty %}<tr><td colspan="5" class="empty-state">No customer matches “{{ query }}”.</td></tr>{% endfor %}
+      </tbody></table></div>
+      {% endif %}
+      <div class="table-responsive"><table class="table data-table"><thead><tr><th>Customer</th><th>Level</th><th class="text-end">Orders</th><th class="text-end">Spend</th><th class="text-end">Points (now / total)</th><th class="text-end">Stamps</th><th></th></tr></thead><tbody>
+      {% for c in top_customers %}<tr><td><strong>{{ c.name }}</strong><small class="d-block muted">{{ c.mobile|default:c.phone|default:"—" }}</small></td><td>{{ c.membership_tier }}</td><td class="text-end">{{ c.order_count }}</td><td class="text-end">{{ cafe_brand.currency }} {{ c.spend|default:0|floatformat:2 }}</td><td class="text-end">{{ c.available_loyalty_points }} / {{ c.lifetime_points_earned }}</td><td class="text-end">{{ c.available_stamps }}</td><td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'customer-loyalty' c.pk %}">Open</a></td></tr>
+      {% empty %}<tr><td colspan="7" class="empty-state">No points earned yet. Points are issued when orders with a customer are paid.</td></tr>{% endfor %}
+      </tbody></table></div>
+    </section>
+  </div>
+  <div class="col-xl-5">
+    <section class="panel-card mb-3">
+      <div class="panel-header"><div><h2>Stamp rewards</h2></div><a class="btn btn-sm btn-light" href="{% url 'reward-add' %}">Add reward</a></div>
+      <ul class="list-unstyled mb-0">{% for reward in rewards %}<li class="d-flex justify-content-between py-2 border-bottom"><span><strong>{{ reward.name }}</strong> · {{ reward.stamps_required }} stamps{% if not reward.is_active %} <span class="status status-cancelled">Off</span>{% endif %}</span><span class="muted">claimed {{ reward.times }}×</span></li>{% empty %}<li class="muted">No rewards yet.</li>{% endfor %}</ul>
+    </section>
+    <section class="panel-card">
+      <div class="panel-header"><div><h2>Latest points activity</h2></div></div>
+      <ul class="list-unstyled mb-0 small">{% for txn in recent_points %}<li class="d-flex justify-content-between gap-2 py-2 border-bottom"><span><a class="text-link" href="{% url 'customer-loyalty' txn.customer_id %}">{{ txn.customer.name }}</a> · {{ txn.get_kind_display }}{% if txn.order %} · #{{ txn.order.short_number }}{% endif %}<small class="d-block muted">{{ txn.created_at|date:"d M, g:i A" }}{% if txn.created_by %} · {{ txn.created_by }}{% endif %}</small></span><strong class="{% if txn.points > 0 %}text-success{% else %}text-danger{% endif %}">{% if txn.points > 0 %}+{% endif %}{{ txn.points }}</strong></li>{% empty %}<li class="muted">No activity yet.</li>{% endfor %}</ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

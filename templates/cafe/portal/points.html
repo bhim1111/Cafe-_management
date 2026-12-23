@@ -1,0 +1,7 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}Points history{% endblock %}
+{% block content %}
+<h1 class="portal-title">Points history</h1>
+<p class="muted">Balance: <strong>{{ customer.available_loyalty_points }} points</strong> · {{ customer.lifetime_points_earned }} earned in total</p>
+<section class="portal-section">{% include "cafe/portal/_points_list.html" with transactions=page_obj.object_list %}{% include "cafe/portal/_pager.html" %}</section>
+{% endblock %}

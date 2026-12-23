@@ -1,0 +1,34 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}My rewards{% endblock %}
+{% block content %}
+<section class="portal-hello">
+  <p class="eyebrow mb-1">{{ customer.membership_tier|upper }}</p>
+  <h1>Hi, {{ customer.name }}</h1>
+  <p class="muted mb-0"><i class="fa-solid fa-mobile-screen-button me-1"></i>{{ customer.mobile|default:customer.phone }} · Member since {{ customer.portal_joined_at|default:customer.created_at|date:"M Y" }}</p>
+</section>
+
+<section class="portal-points-card">
+  <div><small>Available points</small><strong>{{ customer.available_loyalty_points }}</strong><span>Worth {{ cafe.currency }} {{ points_value|floatformat:2 }} off</span></div>
+  <div class="portal-points-side"><small>Lifetime earned</small><b>{{ customer.lifetime_points_earned }}</b>{% if customer.loyalty_points < 0 %}<em>{{ customer.loyalty_points }} owed from refunds</em>{% endif %}</div>
+</section>
+<p class="portal-rule"><i class="fa-solid fa-circle-info"></i> Earn {{ rules.earn_points }} point{{ rules.earn_points|pluralize }} per {{ cafe.currency }} {{ rules.earn_spend_amount|floatformat:"-2" }} spent · {{ rules.redeem_points }} points = {{ cafe.currency }} {{ rules.redeem_value|floatformat:"-2" }} off. Show your mobile number at the counter to use them.</p>
+
+{% if rules.stamps_enabled %}
+<section class="portal-section">
+  <div class="portal-section-head"><h2>Stamp card</h2><a href="{% url 'portal-stamps' portal_slug %}">History</a></div>
+  {% include "cafe/portal/_stamp_card.html" %}
+  {% if unlocked_rewards %}<div class="portal-unlocked"><i class="fa-solid fa-gift"></i><div><strong>{{ unlocked_rewards|length }} reward{{ unlocked_rewards|pluralize }} ready!</strong><span>Ask the cashier for {% for reward in unlocked_rewards %}{{ reward.name }}{% if not forloop.last %}, {% endif %}{% endfor %} on your next order.</span></div></div>
+  {% elif next_reward %}<p class="muted small mb-0">{{ next_reward.stamps_short }} more stamp{{ next_reward.stamps_short|pluralize }} for {{ next_reward.name }}.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="portal-section">
+  <div class="portal-section-head"><h2>Recent points</h2><a href="{% url 'portal-points' portal_slug %}">See all</a></div>
+  {% include "cafe/portal/_points_list.html" with transactions=recent_points %}
+</section>
+
+<section class="portal-section">
+  <div class="portal-section-head"><h2>Recent orders</h2><a href="{% url 'portal-orders' portal_slug %}">See all</a></div>
+  {% include "cafe/portal/_orders_list.html" with orders=recent_orders %}
+</section>
+{% endblock %}

@@ -1,0 +1,505 @@
+"""Loyalty points, digital stamps and rewards.
+
+This module is the only code that changes a customer's points or stamp
+balance. Every change is written as an immutable ledger row
+(PointsTransaction / StampTransaction) in the same database transaction as
+the cached balance on Customer, with the customer row locked by
+select_for_update(), so concurrent tills cannot double-spend.
+"""
+
+from decimal import ROUND_DOWN, Decimal
+
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import Sum
+from django.utils import timezone
+
+from .models import (
+    Customer,
+    LoyaltySettings,
+    Order,
+    PointsTransaction,
+    Product,
+    Reward,
+    RewardRedemption,
+    StampTransaction,
+)
+
+CENT = Decimal("0.01")
+
+
+def get_settings():
+    """The current restaurant's loyalty rules, created with defaults the first time."""
+    settings_row = LoyaltySettings.objects.first()
+    if settings_row is None:
+        settings_row, _ = LoyaltySettings.objects.get_or_create()
+    return settings_row
+
+
+# --------------------------------------------------------------------------- rules
+
+
+def points_for_spend(amount, rules):
+    """Whole points for an eligible spend: every full earn_spend_amount earns earn_points."""
+    if not rules.is_enabled or amount is None or amount <= 0:
+        return 0
+    blocks = int((Decimal(amount) / rules.earn_spend_amount).to_integral_value(rounding=ROUND_DOWN))
+    return max(blocks, 0) * rules.earn_points
+
+
+def discount_for_points(points, rules):
+    """Discount value of redeeming points, rounded down to the cent."""
+    if points <= 0:
+        return Decimal("0")
+    value = Decimal(points) * rules.redeem_value / Decimal(rules.redeem_points)
+    return value.quantize(CENT, rounding=ROUND_DOWN)
+
+
+def points_needed_for(amount, rules):
+    """Smallest number of points whose discount does not exceed amount (for POS hints)."""
+    if amount <= 0:
+        return 0
+    points = int((Decimal(amount) * rules.redeem_points / rules.redeem_value).to_integral_value(rounding=ROUND_DOWN))
+    while points > 0 and discount_for_points(points, rules) > amount:
+        points -= 1
+    return points
+
+
+def validate_points_redemption(customer, points, max_discount, rules):
+    """Return the discount for redeeming points on an order, or raise ValidationError."""
+    if points == 0:
+        return Decimal("0")
+    if not rules.is_enabled:
+        raise ValidationError("The loyalty programme is switched off.")
+    if not customer:
+        raise ValidationError("Select a customer before redeeming loyalty points.")
+    if points < 0:
+        raise ValidationError("Loyalty points to redeem cannot be negative.")
+    if points > customer.available_loyalty_points:
+        raise ValidationError(f"{customer.name} does not have enough loyalty points.")
+    if points < rules.min_redeem_points:
+        raise ValidationError(f"Redeem at least {rules.min_redeem_points} points at a time.")
+    discount = discount_for_points(points, rules)
+    if discount <= 0:
+        raise ValidationError("Redeem more points to receive a discount.")
+    if discount > max_discount:
+        raise ValidationError("Loyalty points cannot discount more than the order subtotal.")
+    return discount
+
+
+def eligible_spend(order, paid_amount):
+    """Spend that earns points: money actually paid, never more than the order total.
+
+    The total is already net of manual discounts, points redeemed and free
+    reward items, so those are never rewarded. Amounts put on customer credit
+    are not included because paid_amount excludes them.
+    """
+    return max(min(Decimal(paid_amount or 0), order.total), Decimal("0"))
+
+
+def stamp_eligible_quantities(order):
+    """{order_item_id: qty} of stamp-earning items, minus the unit given free as a reward."""
+    quantities = {
+        item.pk: item.quantity
+        for item in order.items.select_related("product").all()
+        if item.product.earns_stamp
+    }
+    redemption = order.reward_redemptions.filter(status=RewardRedemption.Status.REDEEMED).first()
+    if redemption and redemption.product_id:
+        for item in order.items.all():
+            if item.product_id == redemption.product_id and item.pk in quantities:
+                quantities[item.pk] = max(quantities[item.pk] - 1, 0)
+                break
+    return {pk: qty for pk, qty in quantities.items() if qty > 0}
+
+
+# --------------------------------------------------------------------------- ledger
+
+
+def _lock_customer(customer_or_id):
+    customer_id = getattr(customer_or_id, "pk", customer_or_id)
+    return Customer.objects.select_for_update().get(pk=customer_id)
+
+
+def _post_points(customer, kind, points, *, order=None, refund=None, note="", staff=None, lifetime=0, allow_negative=False):
+    """Apply a signed points change to a locked customer and record it.
+
+    Spending can never take the balance below zero. Reversals of points that
+    were earned and then spent may (allow_negative): the customer then owes
+    points, which later earnings pay back, and nothing can be redeemed until
+    the balance is positive again.
+    """
+    new_balance = customer.loyalty_points + points
+    if new_balance < 0 and not allow_negative:
+        raise ValidationError(f"{customer.name} does not have enough loyalty points.")
+    customer.loyalty_points = new_balance
+    customer.lifetime_points_earned = max(customer.lifetime_points_earned + lifetime, 0)
+    customer.save(update_fields=["loyalty_points", "lifetime_points_earned"])
+    return PointsTransaction.objects.create(
+        customer=customer,
+        kind=kind,
+        points=points,
+        balance_after=new_balance,
+        order=order,
+        refund=refund,
+        note=note[:255],
+        created_by=staff,
+    )
+
+
+def _post_stamps(customer, kind, stamps, *, order=None, refund=None, redemption=None, note="", staff=None, lifetime=0, allow_negative=False):
+    new_balance = customer.stamps_balance + stamps
+    if new_balance < 0 and not allow_negative:
+        raise ValidationError(f"{customer.name} does not have enough stamps.")
+    customer.stamps_balance = new_balance
+    customer.lifetime_stamps_earned = max(customer.lifetime_stamps_earned + lifetime, 0)
+    customer.save(update_fields=["stamps_balance", "lifetime_stamps_earned"])
+    return StampTransaction.objects.create(
+        customer=customer,
+        kind=kind,
+        stamps=stamps,
+        balance_after=new_balance,
+        order=order,
+        refund=refund,
+        redemption=redemption,
+        note=note[:255],
+        created_by=staff,
+    )
+
+
+# --------------------------------------------------------------------------- order hooks
+
+
+def redeem_for_new_order(order, customer, *, points, redemption_data, staff):
+    """Record the points and stamp reward used on a just-created order.
+
+    Called inside create_paid_order's transaction with the customer row locked.
+    """
+    if points:
+        _post_points(
+            customer,
+            PointsTransaction.Kind.REDEEM,
+            -points,
+            order=order,
+            note=f"Redeemed on order {order.number}",
+            staff=staff,
+        )
+    if redemption_data:
+        reward = redemption_data["reward"]
+        product = redemption_data["product"]
+        redemption = RewardRedemption.objects.create(
+            customer=customer,
+            reward=reward,
+            order=order,
+            product=product,
+            product_name=product.name,
+            value=redemption_data["value"],
+            stamps_used=reward.stamps_required,
+            created_by=staff,
+        )
+        _post_stamps(
+            customer,
+            StampTransaction.Kind.REDEEM,
+            -reward.stamps_required,
+            order=order,
+            redemption=redemption,
+            note=f"{reward.name}: free {product.name} on order {order.number}",
+            staff=staff,
+        )
+
+
+def prepare_stamp_reward(customer, reward_request, product_prices, rules):
+    """Validate a requested stamp reward against the cart.
+
+    reward_request: {"reward_id": .., "product_id": ..}. product_prices maps the
+    cart's product ids to their base menu price. Returns data for
+    redeem_for_new_order, or None.
+    """
+    if not reward_request:
+        return None
+    if not isinstance(reward_request, dict):
+        raise ValidationError("The stamp reward request is invalid.")
+    if not (rules.is_enabled and rules.stamps_enabled):
+        raise ValidationError("The stamp card is switched off.")
+    if not customer:
+        raise ValidationError("Select a customer before claiming a stamp reward.")
+    try:
+        reward_id = int(str(reward_request.get("reward_id")))
+        product_id = int(str(reward_request.get("product_id")))
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("Choose a valid stamp reward and item.") from exc
+    reward = Reward.objects.filter(pk=reward_id, is_active=True).first()
+    if not reward:
+        raise ValidationError("That stamp reward is not available.")
+    if product_id not in product_prices:
+        raise ValidationError("Add the free item to the order before claiming the reward.")
+    if not reward.products.filter(pk=product_id).exists():
+        raise ValidationError(f"That item is not part of the {reward.name} reward.")
+    if customer.stamps_balance < reward.stamps_required:
+        raise ValidationError(
+            f"{customer.name} has {customer.stamps_balance} of the {reward.stamps_required} stamps needed."
+        )
+    product = Product.objects.get(pk=product_id)
+    return {"reward": reward, "product": product, "value": product_prices[product_id]}
+
+
+def award_for_payment(order, customer, paid_amount, staff=None):
+    """Issue points and stamps once an order's payment has been recorded.
+
+    Safe to call more than once: an order earns at most once, enforced by a
+    lock on the customer row, a check of the ledger and a unique constraint.
+    Returns (points, stamps) awarded by this call.
+    """
+    if not customer:
+        return 0, 0
+    rules = get_settings()
+    if not rules.is_enabled:
+        return 0, 0
+    order = Order.objects.select_for_update().get(pk=order.pk)
+    customer = _lock_customer(customer)
+    if order.status == Order.Status.CANCELLED:
+        return 0, 0
+    points = 0
+    stamps = 0
+    if not order.points_transactions.filter(kind=PointsTransaction.Kind.EARN, refund__isnull=True).exists():
+        points = points_for_spend(eligible_spend(order, paid_amount), rules)
+        if points:
+            try:
+                with transaction.atomic():
+                    _post_points(
+                        customer,
+                        PointsTransaction.Kind.EARN,
+                        points,
+                        order=order,
+                        note=f"Purchase {order.number}",
+                        staff=staff,
+                        lifetime=points,
+                    )
+            except IntegrityError:
+                customer.refresh_from_db()
+                points = 0
+            else:
+                order.loyalty_points_earned = points
+    if rules.stamps_enabled and not order.stamp_transactions.filter(
+        kind=StampTransaction.Kind.EARN, refund__isnull=True
+    ).exists():
+        stamps = sum(stamp_eligible_quantities(order).values())
+        if stamps:
+            try:
+                with transaction.atomic():
+                    _post_stamps(
+                        customer,
+                        StampTransaction.Kind.EARN,
+                        stamps,
+                        order=order,
+                        note=f"Purchase {order.number}",
+                        staff=staff,
+                        lifetime=stamps,
+                    )
+            except IntegrityError:
+                customer.refresh_from_db()
+                stamps = 0
+            else:
+                order.stamps_earned = stamps
+    if points or stamps:
+        order.save(update_fields=["loyalty_points_earned", "stamps_earned"])
+    return points, stamps
+
+
+def _points_already_reversed(order):
+    return -(
+        order.points_transactions.filter(kind=PointsTransaction.Kind.EARN_REVERSAL).aggregate(total=Sum("points"))[
+            "total"
+        ]
+        or 0
+    )
+
+
+def _stamps_already_reversed(order):
+    return -(
+        order.stamp_transactions.filter(kind=StampTransaction.Kind.EARN_REVERSAL).aggregate(total=Sum("stamps"))[
+            "total"
+        ]
+        or 0
+    )
+
+
+def reverse_for_cancellation(order, staff=None):
+    """Undo everything an order did to its customer's loyalty account.
+
+    Earned points and stamps not yet reversed are taken back in full (the
+    balance may go negative if they were already spent), and points or
+    stamps spent on the order are returned.
+    Returns a dict describing what was reversed.
+    """
+    result = {"points_returned": 0, "points_removed": 0, "stamps_returned": 0, "stamps_removed": 0}
+    if not order.customer_id:
+        return result
+    customer = _lock_customer(order.customer_id)
+
+    if order.loyalty_points_redeemed and not order.points_transactions.filter(
+        kind=PointsTransaction.Kind.REDEEM_REVERSAL, refund__isnull=True
+    ).exists():
+        _post_points(
+            customer,
+            PointsTransaction.Kind.REDEEM_REVERSAL,
+            order.loyalty_points_redeemed,
+            order=order,
+            note=f"Points returned: order {order.number} cancelled",
+            staff=staff,
+        )
+        result["points_returned"] = order.loyalty_points_redeemed
+
+    outstanding = order.loyalty_points_earned - _points_already_reversed(order)
+    if outstanding > 0 and not order.points_transactions.filter(
+        kind=PointsTransaction.Kind.EARN_REVERSAL, refund__isnull=True
+    ).exists():
+        _post_points(
+            customer,
+            PointsTransaction.Kind.EARN_REVERSAL,
+            -outstanding,
+            order=order,
+            note=f"Order {order.number} cancelled",
+            staff=staff,
+            lifetime=-outstanding,
+            allow_negative=True,
+        )
+        result["points_removed"] = outstanding
+
+    redemption = order.reward_redemptions.select_for_update().filter(status=RewardRedemption.Status.REDEEMED).first()
+    if redemption:
+        _post_stamps(
+            customer,
+            StampTransaction.Kind.REDEEM_REVERSAL,
+            redemption.stamps_used,
+            order=order,
+            redemption=redemption,
+            note=f"Reward returned: order {order.number} cancelled",
+            staff=staff,
+        )
+        redemption.status = RewardRedemption.Status.REVERSED
+        redemption.reversed_at = timezone.now()
+        redemption.save(update_fields=["status", "reversed_at"])
+        result["stamps_returned"] = redemption.stamps_used
+
+    outstanding_stamps = order.stamps_earned - _stamps_already_reversed(order)
+    if outstanding_stamps > 0 and not order.stamp_transactions.filter(
+        kind=StampTransaction.Kind.EARN_REVERSAL, refund__isnull=True
+    ).exists():
+        _post_stamps(
+            customer,
+            StampTransaction.Kind.EARN_REVERSAL,
+            -outstanding_stamps,
+            order=order,
+            note=f"Order {order.number} cancelled",
+            staff=staff,
+            lifetime=-outstanding_stamps,
+            allow_negative=True,
+        )
+        result["stamps_removed"] = outstanding_stamps
+    return result
+
+
+def reverse_for_refund(refund, staff=None):
+    """Take back the points and stamps attributable to a (partial) refund.
+
+    Points: the order keeps the points its remaining net value would have
+    earned. Stamps: one stamp per refunded stamp-earning unit.
+    """
+    order = refund.order
+    result = {"points_removed": 0, "stamps_removed": 0}
+    if not order.customer_id:
+        return result
+    rules = get_settings()
+    customer = _lock_customer(order.customer_id)
+    refunded_total = order.refunds.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    paid = order.payment.paid_amount if hasattr(order, "payment") else order.total
+    remaining_spend = max(eligible_spend(order, paid) - refunded_total, Decimal("0"))
+    should_keep = points_for_spend(remaining_spend, rules) if order.loyalty_points_earned else 0
+    to_reverse = order.loyalty_points_earned - _points_already_reversed(order) - should_keep
+    if to_reverse > 0:
+        _post_points(
+            customer,
+            PointsTransaction.Kind.EARN_REVERSAL,
+            -to_reverse,
+            order=order,
+            refund=refund,
+            note=f"Refund on order {order.number}",
+            staff=staff,
+            lifetime=-to_reverse,
+            allow_negative=True,
+        )
+        result["points_removed"] = to_reverse
+
+    if order.stamps_earned:
+        eligible = stamp_eligible_quantities(order)
+        refunded_units = sum(item.quantity for item in refund.items.all() if item.order_item_id in eligible)
+        to_reverse = min(refunded_units, order.stamps_earned - _stamps_already_reversed(order))
+        if to_reverse > 0:
+            _post_stamps(
+                customer,
+                StampTransaction.Kind.EARN_REVERSAL,
+                -to_reverse,
+                order=order,
+                refund=refund,
+                note=f"Refund on order {order.number}",
+                staff=staff,
+                lifetime=-to_reverse,
+                allow_negative=True,
+            )
+            result["stamps_removed"] = to_reverse
+    return result
+
+
+# --------------------------------------------------------------------------- admin
+
+
+@transaction.atomic
+def manual_adjustment(customer_id, *, points=0, stamps=0, reason, staff):
+    """Administrator correction with an audit trail. Balances cannot go below zero."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValidationError("Give a reason for the adjustment.")
+    if not points and not stamps:
+        raise ValidationError("Enter a points or stamps change.")
+    customer = _lock_customer(customer_id)
+    note = f"{reason} (by {staff.get_username()})" if staff else reason
+    if points:
+        _post_points(
+            customer,
+            PointsTransaction.Kind.ADJUSTMENT,
+            points,
+            note=note,
+            staff=staff,
+            lifetime=max(points, 0),
+        )
+    if stamps:
+        _post_stamps(
+            customer,
+            StampTransaction.Kind.ADJUSTMENT,
+            stamps,
+            note=note,
+            staff=staff,
+            lifetime=max(stamps, 0),
+        )
+    return customer
+
+
+def available_rewards(customer):
+    """Active rewards with whether this customer has enough stamps for each."""
+    rewards = list(Reward.objects.filter(is_active=True).prefetch_related("products"))
+    for reward in rewards:
+        reward.unlocked = customer is not None and customer.stamps_balance >= reward.stamps_required
+        reward.stamps_short = max(reward.stamps_required - (customer.stamps_balance if customer else 0), 0)
+    return rewards
+
+
+def ledger_mismatches():
+    """Customers whose cached balance differs from their ledger (for the reconcile command)."""
+    problems = []
+    for customer in Customer.objects.all():
+        points = customer.points_transactions.aggregate(total=Sum("points"))["total"] or 0
+        stamps = customer.stamp_transactions.aggregate(total=Sum("stamps"))["total"] or 0
+        if points != customer.loyalty_points or stamps != customer.stamps_balance:
+            problems.append((customer, points, stamps))
+    return problems

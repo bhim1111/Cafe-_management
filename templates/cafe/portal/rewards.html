@@ -1,0 +1,37 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}My rewards{% endblock %}
+{% block content %}
+<h1 class="portal-title">My rewards</h1>
+<section class="portal-points-card compact">
+  <div><small>Points</small><strong>{{ customer.available_loyalty_points }}</strong><span>= {{ cafe.currency }} {{ points_value|floatformat:2 }} off your bill</span></div>
+  <a class="portal-points-side-link" href="{% url 'portal-points' portal_slug %}">Points history <i class="fa-solid fa-chevron-right"></i></a>
+</section>
+<p class="portal-rule"><i class="fa-solid fa-circle-info"></i> Use at least {{ rules.min_redeem_points }} points at a time. Tell the cashier how many points you'd like to use.</p>
+{% if rules.stamps_enabled %}
+<section class="portal-section">
+  <h2 class="h6">Stamp rewards</h2>
+  <div class="portal-rewards">
+  {% for reward in rewards %}
+    <article class="portal-reward{% if reward.unlocked %} unlocked{% endif %}">
+      <span class="portal-reward-icon"><i class="fa-solid {% if reward.unlocked %}fa-gift{% else %}fa-lock{% endif %}"></i></span>
+      <div><strong>{{ reward.name }}</strong><small>{% if reward.description %}{{ reward.description }} · {% endif %}{{ reward.stamps_required }} stamps</small>
+        <small class="portal-reward-items">Choose from: {% for product in reward.products.all %}{{ product.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</small></div>
+      <span class="portal-reward-state">{% if reward.unlocked %}Ready{% else %}{{ reward.stamps_short }} to go{% endif %}</span>
+    </article>
+  {% empty %}
+    <p class="portal-empty"><i class="fa-solid fa-gift"></i><span>No stamp rewards are running right now.</span></p>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
+<section class="portal-section">
+  <h2 class="h6">Rewards you've claimed</h2>
+  <ul class="portal-list">
+  {% for redemption in redemptions %}
+    <li><span class="portal-list-icon plus"><i class="fa-solid fa-gift"></i></span><div><strong>{{ redemption.reward.name }} · {{ redemption.product_name }}</strong><small>{{ redemption.created_at|date:"d M Y" }}{% if redemption.order %} · #{{ redemption.order.short_number }}{% endif %}{% if redemption.status == 'reversed' %} · returned (order cancelled){% endif %}</small></div><b>{{ cafe.currency }} {{ redemption.value|floatformat:2 }}</b></li>
+  {% empty %}
+    <li class="portal-empty"><i class="fa-regular fa-face-smile"></i><span>Nothing claimed yet.</span></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endblock %}

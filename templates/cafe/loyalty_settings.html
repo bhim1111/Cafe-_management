@@ -1,0 +1,57 @@
+{% extends "cafe/base.html" %}
+{% block title %}Loyalty settings · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> Loyalty <span>/</span> Settings{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">CUSTOMER LOYALTY</p><h1>Loyalty settings</h1><p class="muted">Changes apply to payments and redemptions from now on. Past orders keep the points they earned.</p></div><a class="btn btn-light" href="{% url 'loyalty' %}">← Loyalty</a></div>
+<form method="post" novalidate>{% csrf_token %}
+{% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+<div class="row g-3">
+  <div class="col-lg-6">
+    <section class="form-card h-100">
+      <h2 class="h5 mb-3">Programme &amp; points</h2>
+      {% include "cafe/includes/field.html" with field=form.is_enabled %}
+      {% include "cafe/includes/field.html" with field=form.portal_enabled %}
+      <div class="row g-2"><div class="col-6">{% include "cafe/includes/field.html" with field=form.earn_spend_amount %}</div><div class="col-6">{% include "cafe/includes/field.html" with field=form.earn_points %}</div></div>
+      <div class="row g-2"><div class="col-6">{% include "cafe/includes/field.html" with field=form.redeem_points %}</div><div class="col-6">{% include "cafe/includes/field.html" with field=form.redeem_value %}</div></div>
+      {% include "cafe/includes/field.html" with field=form.min_redeem_points %}
+      <p class="small muted mb-0" id="rulePreview"></p>
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section class="form-card h-100">
+      <h2 class="h5 mb-3">Digital stamp card</h2>
+      {% include "cafe/includes/field.html" with field=form.stamps_enabled %}
+      {% include "cafe/includes/field.html" with field=form.stamp_card_size %}
+      <label class="form-label">{{ form.stamp_products.label }}</label>
+      <div class="loyalty-product-list">{{ form.stamp_products }}</div>
+      <div class="form-text">{{ form.stamp_products.help_text }}</div>
+    </section>
+  </div>
+</div>
+<div class="d-flex gap-2 mt-3"><button class="btn btn-coffee">Save settings</button></div>
+</form>
+<section class="panel-card mt-4">
+  <div class="panel-header"><div><h2>Stamp rewards</h2><p>What a full card can be swapped for at the counter</p></div><a class="btn btn-coffee btn-sm" href="{% url 'reward-add' %}"><i class="fa-solid fa-plus me-1"></i>Add reward</a></div>
+  <div class="table-responsive"><table class="table data-table"><thead><tr><th>Reward</th><th>Stamps</th><th>Free item choices</th><th>Status</th><th></th></tr></thead><tbody>
+  {% for reward in rewards %}<tr><td><strong>{{ reward.name }}</strong><small class="d-block muted">{{ reward.description }}</small></td><td>{{ reward.stamps_required }}</td><td>{% for p in reward.products.all %}{{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td><td>{% if reward.is_active %}<span class="status status-ready">Active</span>{% else %}<span class="status status-cancelled">Off</span>{% endif %}</td><td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'reward-edit' reward.pk %}">Edit</a></td></tr>
+  {% empty %}<tr><td colspan="5" class="empty-state">No rewards yet. Example: “Free coffee”, 10 stamps, choose your coffees as the free item.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const f = (id) => document.getElementById(id);
+  const out = f("rulePreview");
+  const update = () => {
+    const spend = Number(f("id_earn_spend_amount").value), earn = Number(f("id_earn_points").value);
+    const pts = Number(f("id_redeem_points").value), val = Number(f("id_redeem_value").value);
+    if (!(spend > 0 && earn > 0 && pts > 0 && val > 0)) { out.textContent = ""; return; }
+    const pointsFor1000 = Math.floor(1000 / spend) * earn;
+    out.textContent = `Example: a ${"{{ cafe_brand.currency|escapejs }}"} 1,000 bill earns ${pointsFor1000} points, worth ${"{{ cafe_brand.currency|escapejs }}"} ${(pointsFor1000 * val / pts).toFixed(2)} off later (${(pointsFor1000 * val / pts / 10).toFixed(1)}% back).`;
+  };
+  ["id_earn_spend_amount", "id_earn_points", "id_redeem_points", "id_redeem_value"].forEach((id) => f(id).addEventListener("input", update));
+  update();
+})();
+</script>
+{% endblock %}

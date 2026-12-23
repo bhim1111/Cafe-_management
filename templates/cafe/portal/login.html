@@ -1,0 +1,18 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<section class="portal-auth">
+  <div class="portal-auth-icon"><i class="fa-solid fa-mobile-screen-button"></i></div>
+  <h1>Welcome back</h1>
+  <p class="muted">Sign in with your mobile number to see your points, stamps and rewards.</p>
+  {% if not sms_ready %}<div class="alert alert-warning">SMS sign-in isn't switched on yet. Please ask the cafe staff about your points.</div>{% endif %}
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" novalidate>{% csrf_token %}
+    <label class="form-label" for="mobile">Mobile number</label>
+    <div class="portal-phone-input"><span>+977</span><input id="mobile" name="mobile" class="form-control" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="98XXXXXXXX" value="{{ mobile }}" maxlength="15" required autofocus></div>
+    <button class="btn btn-coffee w-100 mt-3 portal-submit" {% if not sms_ready %}disabled{% endif %}>Send me a code</button>
+  </form>
+  <p class="portal-switch">New here? <a href="{% url 'portal-register' portal_slug %}">Join the rewards club</a></p>
+</section>
+<script>document.querySelector("form").addEventListener("submit",e=>{const b=e.target.querySelector("button");b.disabled=true;b.textContent="Sending…";});</script>
+{% endblock %}

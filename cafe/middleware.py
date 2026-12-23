@@ -41,6 +41,7 @@ class SubscriptionAccessMiddleware:
         "/service-worker.js",
         "/static/",
         "/media/",
+        "/c/",
     )
 
     def __init__(self, get_response):

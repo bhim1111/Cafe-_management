@@ -1,6 +1,13 @@
 from django.contrib import admin
 
 from .models import (
+    LoyaltySettings,
+    OTPVerification,
+    PointsTransaction,
+    Refund,
+    Reward,
+    RewardRedemption,
+    StampTransaction,
     CafeSettings,
     CreditTransaction,
     CafeTable,
@@ -72,3 +79,45 @@ admin.site.register(
         Supplier,
     ]
 )
+
+
+class ReadOnlyLedgerAdmin(admin.ModelAdmin):
+    """Loyalty ledgers are append-only: viewable in admin, never edited or deleted there."""
+
+    list_display = ("created_at", "customer", "kind", "order", "balance_after", "note")
+    list_filter = ("kind",)
+    search_fields = ("customer__name", "customer__mobile", "order__number", "note")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PointsTransaction)
+class PointsTransactionAdmin(ReadOnlyLedgerAdmin):
+    list_display = ("created_at", "customer", "kind", "points", "balance_after", "order", "note")
+
+
+@admin.register(StampTransaction)
+class StampTransactionAdmin(ReadOnlyLedgerAdmin):
+    list_display = ("created_at", "customer", "kind", "stamps", "balance_after", "order", "note")
+
+
+@admin.register(OTPVerification)
+class OTPVerificationAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "purpose", "attempts", "expires_at", "consumed_at")
+    exclude = ("code_hash", "salt")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+admin.site.register([LoyaltySettings, Reward, RewardRedemption, Refund])

@@ -191,6 +191,26 @@ LOGIN_FAILURE_LIMIT_PER_IP = int(os.environ.get("LOGIN_FAILURE_LIMIT_PER_IP", "2
 LOGIN_FAILURE_LIMIT_PER_USERNAME = int(os.environ.get("LOGIN_FAILURE_LIMIT_PER_USERNAME", "5"))
 LOGIN_FAILURE_WINDOW_SECONDS = int(os.environ.get("LOGIN_FAILURE_WINDOW_SECONDS", str(15 * 60)))
 
+# Customer portal SMS one-time codes.
+# SMS_BACKEND: "sparrow" (Sparrow SMS, Nepal), "console" (writes codes to the log;
+# development only) or "" (SMS sign-in switched off). Production never falls
+# back to the console backend unless SMS_ALLOW_CONSOLE=1 is set deliberately.
+SMS_BACKEND = os.environ.get("SMS_BACKEND", "console" if DEBUG else "").strip().lower()
+SMS_ALLOW_CONSOLE = DEBUG or os.environ.get("SMS_ALLOW_CONSOLE", "0") == "1"
+if SMS_BACKEND not in {"", "console", "sparrow"}:
+    raise ImproperlyConfigured("SMS_BACKEND must be 'sparrow', 'console' or empty.")
+SPARROW_SMS_TOKEN = os.environ.get("SPARROW_SMS_TOKEN", "")
+SPARROW_SMS_FROM = os.environ.get("SPARROW_SMS_FROM", "")
+SPARROW_SMS_URL = os.environ.get("SPARROW_SMS_URL", "https://api.sparrowsms.com/v2/sms/")
+if SMS_BACKEND == "sparrow" and not (SPARROW_SMS_TOKEN and SPARROW_SMS_FROM):
+    raise ImproperlyConfigured("SPARROW_SMS_TOKEN and SPARROW_SMS_FROM are required when SMS_BACKEND=sparrow.")
+OTP_TTL_SECONDS = int(os.environ.get("OTP_TTL_SECONDS", "300"))
+OTP_RESEND_SECONDS = int(os.environ.get("OTP_RESEND_SECONDS", "60"))
+OTP_MAX_ATTEMPTS = int(os.environ.get("OTP_MAX_ATTEMPTS", "5"))
+OTP_MAX_PER_MOBILE_PER_HOUR = int(os.environ.get("OTP_MAX_PER_MOBILE_PER_HOUR", "5"))
+OTP_MAX_PER_IP_PER_HOUR = int(os.environ.get("OTP_MAX_PER_IP_PER_HOUR", "20"))
+CUSTOMER_SESSION_SECONDS = int(os.environ.get("CUSTOMER_SESSION_SECONDS", str(30 * 24 * 3600)))
+
 # Subscription billing
 try:
     SUBSCRIPTION_PRICE = Decimal(os.environ.get("SUBSCRIPTION_PRICE", "1499.00"))

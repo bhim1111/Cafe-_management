@@ -71,6 +71,9 @@ from .models import (
     StaffProfile,
     Supplier,
 )
+from . import loyalty
+from .loyalty_payloads import loyalty_rules_payload
+from .refunds import can_refund, refunds_between
 from .services import (
     cash_credit_repayments_for_date,
     cash_sales_for_date,
@@ -717,7 +720,7 @@ class DashboardView(ManagerRequiredMixin, TemplateView):
         today_orders = Order.objects.filter(created_at__date=today).exclude(status=Order.Status.CANCELLED)
         sales = today_orders.filter(payment__is_settled=True)
         context.update(
-            today_sales=sales.aggregate(total=Sum("total"))["total"] or Decimal("0"),
+            today_sales=(sales.aggregate(total=Sum("total"))["total"] or Decimal("0")) - refunds_between(today, today),
             today_orders=today_orders.count(),
             today_expenses=Expense.objects.filter(spent_at=today).aggregate(total=Sum("amount"))["total"] or Decimal("0"),
             stock_watch=Ingredient.objects.filter(is_active=True)
@@ -742,11 +745,14 @@ class DashboardView(ManagerRequiredMixin, TemplateView):
             chart_labels=[(start + timedelta(days=index)).strftime("%a") for index in range(7)],
             chart_sales=[
                 float(
-                    Order.objects.filter(created_at__date=start + timedelta(days=index))
-                    .exclude(status=Order.Status.CANCELLED)
-                    .filter(payment__is_settled=True)
-                    .aggregate(total=Sum("total"))["total"]
-                    or 0
+                    (
+                        Order.objects.filter(created_at__date=start + timedelta(days=index))
+                        .exclude(status=Order.Status.CANCELLED)
+                        .filter(payment__is_settled=True)
+                        .aggregate(total=Sum("total"))["total"]
+                        or 0
+                    )
+                    - refunds_between(start + timedelta(days=index), start + timedelta(days=index))
                 )
                 for index in range(7)
             ],
@@ -778,9 +784,9 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
                 .prefetch_related("addons")
             ),
             tables=CafeTable.objects.filter(is_active=True),
-            customers=Customer.objects.none() if is_waiter else Customer.objects.all(),
             is_waiter=is_waiter,
             cafe_settings=CafeSettings.current(),
+            loyalty_rules=loyalty_rules_payload(loyalty.get_settings()),
             selected_table_id=selected_table.pk if selected_table else "",
             initial_order_type=Order.Type.DINE_IN if selected_table else Order.Type.TAKEAWAY,
         )
@@ -1031,7 +1037,7 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
             .exclude(status=Order.Status.CANCELLED)
             .aggregate(total=Sum("total"))["total"]
             or Decimal("0")
-        )
+        ) - refunds_between(timezone.localdate(), timezone.localdate())
 
         selected_id = self.request.GET.get("order")
         visible_orders = self.get_queryset()
@@ -1150,6 +1156,9 @@ class OrderDetailView(TransactionStaffRequiredMixin, DetailView):
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = Customer.objects.all()
+        context["can_refund_order"] = (self.request.user.is_superuser or role in {"admin", "manager"}) and can_refund(
+            self.object
+        )
         return context
 
 
@@ -1919,7 +1928,8 @@ class ReportsView(ManagerRequiredMixin, TemplateView):
             start_date=start,
             end_date=today,
             order_count=orders.count(),
-            revenue=orders.filter(payment__is_settled=True).aggregate(total=Sum("total"))["total"] or Decimal("0"),
+            gross_revenue=orders.filter(payment__is_settled=True).aggregate(total=Sum("total"))["total"] or Decimal("0"),
+            refunds_total=refunds_between(start, today),
             expenses=Expense.objects.filter(spent_at__gte=start, spent_at__lte=today).aggregate(total=Sum("amount"))["total"] or Decimal("0"),
             best_sellers=(
                 Product.objects.filter(order_items__order__in=orders)
@@ -1934,6 +1944,7 @@ class ReportsView(ManagerRequiredMixin, TemplateView):
             inventory=Ingredient.objects.filter(is_active=True),
             credit_outstanding=Customer.objects.aggregate(total=Sum("credit_balance"))["total"] or Decimal("0"),
         )
+        context["revenue"] = context["gross_revenue"] - context["refunds_total"]
         context["estimated_profit"] = context["revenue"] - context["expenses"]
         return context
 
@@ -1951,7 +1962,16 @@ def receipt(request, pk):
         Order.objects.select_related("payment", "table", "customer").prefetch_related("items__addons"),
         pk=pk,
     )
-    return render(request, "cafe/receipt.html", {"order": order, "cafe_settings": CafeSettings.current()})
+    return render(
+        request,
+        "cafe/receipt.html",
+        {
+            "order": order,
+            "cafe_settings": CafeSettings.current(),
+            "loyalty_rules": loyalty.get_settings(),
+            "reward_redemption": order.reward_redemptions.filter(status="redeemed").first(),
+        },
+    )
 
 
 class CheckoutView(CafeRoleRequiredMixin, View):
@@ -1974,6 +1994,7 @@ class CheckoutView(CafeRoleRequiredMixin, View):
                 customer_id=payload.get("customer_id"),
                 loyalty_points_to_redeem=payload.get("loyalty_points_to_redeem", 0),
                 allow_partial_credit=payload.get("allow_partial_credit", False),
+                stamp_reward=payload.get("stamp_reward") or None,
             )
         except (ValueError, TypeError, ValidationError) as exc:
             message = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Invalid checkout request."
@@ -1991,7 +2012,9 @@ class CreateOrderView(CafeRoleRequiredMixin, View):
                 raise ValidationError("Order data must be an object.")
             role = getattr(getattr(request.user, "staffprofile", None), "role", None)
             if role == StaffProfile.Role.WAITER:
-                if payload.get("customer_id") not in (None, ""):
+                if payload.get("customer_id") not in (None, "") or payload.get("stamp_reward") or payload.get(
+                    "loyalty_points_to_redeem"
+                ):
                     raise PermissionDenied
                 try:
                     if Decimal(str(payload.get("discount", "0"))) != 0:
@@ -2007,6 +2030,7 @@ class CreateOrderView(CafeRoleRequiredMixin, View):
                 table_id=payload.get("table_id"),
                 customer_id=payload.get("customer_id"),
                 loyalty_points_to_redeem=payload.get("loyalty_points_to_redeem", 0),
+                stamp_reward=payload.get("stamp_reward") or None,
             )
         except (ValueError, TypeError, ValidationError) as exc:
             message = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Invalid order request."
@@ -2037,7 +2061,13 @@ class OrderPaymentView(CafeRoleRequiredMixin, View):
         except ValidationError as exc:
             messages.error(request, "; ".join(exc.messages))
         else:
-            messages.success(request, f"Payment for order {order.number} recorded.")
+            earned = []
+            if getattr(order, "loyalty_points_awarded_now", 0):
+                earned.append(f"{order.loyalty_points_awarded_now} points")
+            if getattr(order, "stamps_awarded_now", 0):
+                earned.append(f"{order.stamps_awarded_now} stamp{'s' if order.stamps_awarded_now != 1 else ''}")
+            suffix = f" {order.customer.name} earned {' and '.join(earned)}." if earned and order.customer else ""
+            messages.success(request, f"Payment for order {order.number} recorded.{suffix}")
         next_url = request.POST.get("next", "")
         if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
             return redirect(next_url)

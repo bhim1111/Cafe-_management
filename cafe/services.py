@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from . import loyalty
 from .models import (
     CafeSettings,
     CafeTable,
@@ -30,19 +31,6 @@ def money(value):
     return Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def award_loyalty_points(order, customer, paid_amount, cafe_settings):
-    if not customer or order.loyalty_points_earned or paid_amount <= 0:
-        return
-    points_per_currency = cafe_settings.loyalty_points_per_currency if cafe_settings else 1
-    points = int(paid_amount) * points_per_currency
-    if points <= 0:
-        return
-    customer.loyalty_points += points
-    customer.save(update_fields=["loyalty_points"])
-    order.loyalty_points_earned = points
-    order.save(update_fields=["loyalty_points_earned"])
-
-
 def parse_identifier(value, label):
     if isinstance(value, bool) or not str(value).isdigit():
         raise ValidationError(f"Choose a valid {label}.")
@@ -50,6 +38,9 @@ def parse_identifier(value, label):
 
 
 def cash_sales_for_date(business_date):
+    """Cash taken for sales on the day, less cash handed back as refunds that day."""
+    from .refunds import cash_refunds_for_date
+
     total = (
         Payment.objects.filter(
             method=Payment.Method.CASH,
@@ -59,7 +50,7 @@ def cash_sales_for_date(business_date):
         .aggregate(total=Sum("paid_amount"))["total"]
         or Decimal("0")
     )
-    return money(total)
+    return money(total - cash_refunds_for_date(business_date))
 
 
 def cash_credit_repayments_for_date(business_date):
@@ -100,7 +91,7 @@ def record_daily_cash_closing(
     cash_credit_repayments = cash_credit_repayments_for_date(business_date)
     expected_cash = money(opening_cash + cash_sales + cash_credit_repayments - cash_paid_out)
     if expected_cash < 0:
-        raise ValidationError("Cash paid out cannot exceed opening cash plus recorded cash sales.")
+        raise ValidationError("Cash paid out cannot exceed opening cash plus recorded cash sales (after refunds).")
     if expected_cash > MAX_MONEY:
         raise ValidationError("Expected cash exceeds the supported amount.")
     return DailyCashClosing.objects.update_or_create(
@@ -136,6 +127,7 @@ def create_paid_order(
     allow_partial_credit=False,
     deferred_payment=False,
     allow_active_table_orders=False,
+    stamp_reward=None,
 ):
     if not isinstance(cart, list) or not cart:
         raise ValidationError("Add at least one item before checkout.")
@@ -193,6 +185,7 @@ def create_paid_order(
         raise ValidationError("Select a customer before redeeming loyalty points.")
     if customer and points_to_redeem > customer.available_loyalty_points:
         raise ValidationError(f"{customer.name} does not have enough loyalty points.")
+    loyalty_rules = loyalty.get_settings()
 
     product_quantities = {}
     addon_requests = {}
@@ -288,15 +281,22 @@ def create_paid_order(
     }
     if not deferred_payment and not payment_enabled[payment_method]:
         raise ValidationError("This payment method is currently disabled in cafe settings.")
-    loyalty_discount = Decimal("0")
-    if points_to_redeem:
-        points_per_discount_unit = cafe_settings.loyalty_points_per_currency_discount if cafe_settings else 100
-        loyalty_discount = money(Decimal(points_to_redeem) / points_per_discount_unit)
-        if loyalty_discount <= 0:
-            raise ValidationError("Redeem more points to receive a discount.")
-        if discount_amount + loyalty_discount > subtotal:
-            raise ValidationError("Loyalty points cannot discount more than the order subtotal.")
-    total_discount = money(discount_amount + loyalty_discount)
+    reward_data = loyalty.prepare_stamp_reward(
+        customer,
+        stamp_reward,
+        {product.pk: product.price for product in products},
+        loyalty_rules,
+    )
+    reward_discount = reward_data["value"] if reward_data else Decimal("0")
+    if discount_amount + reward_discount > subtotal:
+        raise ValidationError("Discounts cannot be more than the order subtotal.")
+    loyalty_discount = loyalty.validate_points_redemption(
+        customer,
+        points_to_redeem,
+        subtotal - discount_amount - reward_discount,
+        loyalty_rules,
+    )
+    total_discount = money(discount_amount + reward_discount + loyalty_discount)
     taxable = subtotal - total_discount
     tax = money(taxable * tax_rate / Decimal("100"))
     total = money(taxable + tax)
@@ -367,12 +367,18 @@ def create_paid_order(
         discount=total_discount,
         loyalty_discount=loyalty_discount,
         loyalty_points_redeemed=points_to_redeem,
+        reward_discount=reward_discount,
         tax=tax,
         total=total,
     )
-    if points_to_redeem:
-        customer.loyalty_points -= points_to_redeem
-        customer.save(update_fields=["loyalty_points"])
+    if points_to_redeem or reward_data:
+        loyalty.redeem_for_new_order(
+            order,
+            customer,
+            points=points_to_redeem,
+            redemption_data=reward_data,
+            staff=staff,
+        )
     if table and table.is_reserved:
         table.is_reserved = False
         table.save(update_fields=["is_reserved"])
@@ -453,7 +459,8 @@ def create_paid_order(
             created_by=staff,
         )
     if not deferred_payment:
-        award_loyalty_points(order, customer, paid_amount, cafe_settings)
+        loyalty.award_for_payment(order, customer, paid_amount, staff)
+        order.refresh_from_db()
     return order
 
 
@@ -468,6 +475,7 @@ def create_order_for_later_payment(
     customer_id=None,
     loyalty_points_to_redeem=0,
     allow_active_table_orders=False,
+    stamp_reward=None,
 ):
     return create_paid_order(
         cart=cart,
@@ -482,6 +490,7 @@ def create_order_for_later_payment(
         loyalty_points_to_redeem=loyalty_points_to_redeem,
         deferred_payment=True,
         allow_active_table_orders=allow_active_table_orders,
+        stamp_reward=stamp_reward,
     )
 
 
@@ -529,7 +538,7 @@ def collect_order_payment(
             raise ValidationError("The selected customer does not exist.") from exc
     elif order.customer_id:
         customer = Customer.objects.select_for_update().get(pk=order.customer_id)
-    if order.loyalty_points_redeemed and customer and customer.pk != order.customer_id:
+    if (order.loyalty_points_redeemed or order.reward_discount) and customer and customer.pk != order.customer_id:
         raise ValidationError(
             "This order used another customer's loyalty points, so its customer cannot be changed."
         )
@@ -604,7 +613,9 @@ def collect_order_payment(
             note=f"Credit sale {order.number}" if paid_amount == 0 else f"Partial payment {order.number}",
             created_by=staff,
         )
-    award_loyalty_points(order, customer, paid_amount, cafe_settings)
+    order.loyalty_points_awarded_now, order.stamps_awarded_now = loyalty.award_for_payment(
+        order, customer, paid_amount, staff
+    )
     return order
 
 
@@ -653,11 +664,9 @@ def change_order_status(order, new_status):
                 note=f"Cancelled order {order.number}",
                 order=order,
             )
-        if order.customer_id and (
-            order.payment.credit_due > 0
-            or order.loyalty_points_earned
-            or order.loyalty_points_redeemed
-        ):
+        if order.customer_id:
+            loyalty.reverse_for_cancellation(order)
+        if order.customer_id and order.payment.credit_due > 0:
             customer = Customer.objects.select_for_update().get(pk=order.customer_id)
             updated_fields = []
             if order.payment.credit_due > 0:
@@ -677,11 +686,6 @@ def change_order_status(order, new_status):
                         order=order,
                         note=f"Reversed cancelled credit balance {order.number}",
                     )
-            if order.loyalty_points_earned or order.loyalty_points_redeemed:
-                customer.loyalty_points += (
-                    order.loyalty_points_redeemed - order.loyalty_points_earned
-                )
-                updated_fields.append("loyalty_points")
             if updated_fields:
                 customer.save(update_fields=updated_fields)
     order.status = new_status

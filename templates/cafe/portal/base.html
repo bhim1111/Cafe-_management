@@ -1,0 +1,36 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#630132">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}Rewards{% endblock %} · {{ cafe.name }}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+  <link href="{% static 'cafe/app.css' %}" rel="stylesheet">
+  <link href="{% static 'cafe/portal.css' %}?v=1" rel="stylesheet">
+</head>
+<body class="portal-body{% if customer %} portal-signed-in{% endif %}">
+  <header class="portal-header">
+    <a class="portal-brand" href="{% if customer %}{% url 'portal-dashboard' portal_slug %}{% else %}{% url 'portal-login' portal_slug %}{% endif %}">
+      {% if cafe.logo %}<img src="{{ cafe.logo.url }}" alt="">{% else %}<span class="portal-brand-mark"><i class="fa-solid fa-mug-hot"></i></span>{% endif %}
+      <span>{{ cafe.name }}<small>REWARDS CLUB</small></span>
+    </a>
+    {% if customer %}<form method="post" action="{% url 'portal-logout' portal_slug %}">{% csrf_token %}<button class="portal-icon-btn" aria-label="Sign out" title="Sign out"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></form>{% endif %}
+  </header>
+  <main class="portal-main">
+    {% for message in messages %}<div class="alert alert-{% if message.tags == 'error' %}danger{% elif message.tags == 'success' %}success{% else %}info{% endif %} py-2">{{ message }}</div>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  {% if customer %}
+  <nav class="portal-tabbar" aria-label="Rewards club">
+    <a href="{% url 'portal-dashboard' portal_slug %}" class="{% if active == 'dashboard' %}active{% endif %}"{% if active == 'dashboard' %} aria-current="page"{% endif %}><i class="fa-solid fa-house"></i><span>Home</span></a>
+    {% if rules.stamps_enabled %}<a href="{% url 'portal-stamps' portal_slug %}" class="{% if active == 'stamps' %}active{% endif %}"{% if active == 'stamps' %} aria-current="page"{% endif %}><i class="fa-solid fa-stamp"></i><span>Stamps</span></a>{% endif %}
+    <a href="{% url 'portal-rewards' portal_slug %}" class="{% if active == 'rewards' or active == 'points' %}active{% endif %}"{% if active == 'rewards' %} aria-current="page"{% endif %}><i class="fa-solid fa-gift"></i><span>Rewards</span></a>
+    <a href="{% url 'portal-orders' portal_slug %}" class="{% if active == 'orders' %}active{% endif %}"{% if active == 'orders' %} aria-current="page"{% endif %}><i class="fa-solid fa-receipt"></i><span>Orders</span></a>
+    <a href="{% url 'portal-profile' portal_slug %}" class="{% if active == 'profile' %}active{% endif %}"{% if active == 'profile' %} aria-current="page"{% endif %}><i class="fa-solid fa-user"></i><span>Profile</span></a>
+  </nav>
+  {% endif %}
+</body>
+</html>

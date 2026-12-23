@@ -1,0 +1,6 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}My orders{% endblock %}
+{% block content %}
+<h1 class="portal-title">My orders</h1>
+<section class="portal-section">{% include "cafe/portal/_orders_list.html" with orders=page_obj.object_list %}{% include "cafe/portal/_pager.html" %}</section>
+{% endblock %}

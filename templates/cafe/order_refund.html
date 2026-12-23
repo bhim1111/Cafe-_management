@@ -1,0 +1,24 @@
+{% extends "cafe/base.html" %}
+{% block title %}Refund order {{ order.short_number }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> Orders &amp; Billing <span>/</span> Refund{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">REFUND</p><h1>Refund order #{{ order.short_number }}</h1><p class="muted">Paid {{ cafe_brand.currency }} {{ order.total|floatformat:2 }}{% if already_refunded %} · {{ cafe_brand.currency }} {{ already_refunded|floatformat:2 }} already refunded{% endif %}{% if order.customer %} · {{ order.customer.name }}{% endif %}</p></div><a class="btn btn-light" href="{% url 'order-detail' order.pk %}">← Order</a></div>
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+<form method="post" class="form-card" id="refundForm">{% csrf_token %}
+  <div class="table-responsive"><table class="table data-table"><thead><tr><th>Item</th><th class="text-end">Value per item</th><th class="text-end">Can refund</th><th style="width:130px">Refund qty</th></tr></thead><tbody>
+  {% for item in items %}<tr><td><strong>{{ item.product_name }}</strong><small class="d-block muted">{{ item.quantity }} bought</small></td><td class="text-end">{{ cafe_brand.currency }} {{ item.refund_unit_value|floatformat:2 }}</td><td class="text-end">{{ item.refundable_quantity }}</td><td><input class="form-control refund-qty" type="number" name="qty_{{ item.pk }}" min="0" max="{{ item.refundable_quantity }}" value="0" data-unit="{{ item.refund_unit_value }}" {% if not item.refundable_quantity %}disabled{% endif %} aria-label="Refund quantity for {{ item.product_name }}"></td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="small muted">Values include the item's share of any discount and tax. Refunding everything that is left returns the exact remaining amount.</p>
+  <div class="row g-3">
+    <div class="col-md-4"><label class="form-label" for="method">Money returned by</label><select class="form-select" id="method" name="method">{% for value, label in methods %}<option value="{{ value }}" {% if value == default_method %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="col-md-8"><label class="form-label" for="reason">Reason</label><input class="form-control" id="reason" name="reason" maxlength="255" required placeholder="e.g. Wrong item served"></div>
+  </div>
+  {% if order.customer %}<p class="small mt-3 mb-0"><i class="fa-solid fa-circle-info me-1"></i>Points and stamps earned on the refunded items are taken back from {{ order.customer.name }}'s loyalty account.</p>{% endif %}
+  <div class="d-flex align-items-center gap-3 mt-3"><button class="btn btn-coffee" onclick="return confirm('Record this refund?')">Record refund</button><strong id="refundTotal">{{ cafe_brand.currency }} 0.00</strong></div>
+</form>
+<script>
+(() => { const total = document.getElementById("refundTotal");
+  const update = () => { let sum = 0; document.querySelectorAll(".refund-qty").forEach((i) => { sum += (Number(i.value) || 0) * Number(i.dataset.unit); }); total.textContent = `{{ cafe_brand.currency|escapejs }} ${sum.toFixed(2)} approx.`; };
+  document.querySelectorAll(".refund-qty").forEach((i) => i.addEventListener("input", update)); update(); })();
+</script>
+{% endblock %}

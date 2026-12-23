@@ -1,0 +1,11 @@
+<ul class="portal-list">
+{% for txn in transactions %}
+  <li>
+    <span class="portal-list-icon {% if txn.points > 0 %}plus{% else %}minus{% endif %}"><i class="fa-solid {% if txn.kind == 'earn' %}fa-plus{% elif txn.kind == 'redeem' %}fa-tag{% elif txn.kind == 'opening' %}fa-flag{% elif txn.kind == 'adjustment' %}fa-pen{% else %}fa-rotate-left{% endif %}"></i></span>
+    <div><strong>{{ txn.get_kind_display }}</strong><small>{{ txn.created_at|date:"d M Y, g:i A" }}{% if txn.order %} · #{{ txn.order.short_number }}{% endif %}</small>{% if txn.note and txn.kind != 'earn' %}<small>{{ txn.note }}</small>{% endif %}</div>
+    <b class="{% if txn.points > 0 %}text-success{% else %}text-danger{% endif %}">{% if txn.points > 0 %}+{% endif %}{{ txn.points }}</b>
+  </li>
+{% empty %}
+  <li class="portal-empty"><i class="fa-regular fa-star"></i><span>No points yet. Your first purchase will start the count.</span></li>
+{% endfor %}
+</ul>

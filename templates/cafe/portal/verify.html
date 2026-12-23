@@ -1,0 +1,21 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}Enter code{% endblock %}
+{% block content %}
+<section class="portal-auth">
+  <div class="portal-auth-icon"><i class="fa-solid fa-shield-halved"></i></div>
+  <h1>Enter your code</h1>
+  <p class="muted">We sent a 6-digit code to {{ masked }}. It works for a few minutes.</p>
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" id="codeForm">{% csrf_token %}
+    <label class="form-label" for="code">6-digit code</label>
+    <input id="code" name="code" class="form-control portal-code-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required autofocus>
+    <button class="btn btn-coffee w-100 mt-3 portal-submit">{% if pending.purpose == 'register' %}Create my account{% else %}Sign in{% endif %}</button>
+  </form>
+  <form method="post" class="text-center mt-3">{% csrf_token %}<input type="hidden" name="action" value="resend"><button class="btn btn-link text-coffee" id="resendButton">Send a new code</button></form>
+  <p class="portal-switch"><a href="{% if pending.purpose == 'register' %}{% url 'portal-register' portal_slug %}{% else %}{% url 'portal-login' portal_slug %}{% endif %}">Use a different number</a></p>
+</section>
+<script>
+document.getElementById("codeForm").addEventListener("submit",e=>{const b=e.target.querySelector("button");b.disabled=true;b.textContent="Checking…";});
+const code=document.getElementById("code");code.addEventListener("input",()=>{code.value=code.value.replace(/\D/g,"").slice(0,6);if(code.value.length===6){code.form.requestSubmit();}});
+</script>
+{% endblock %}

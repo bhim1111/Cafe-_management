@@ -666,3 +666,40 @@ body{background:#fbfaef;color:var(--ink)}
   .payroll-table td[data-label]>small{width:100%;text-align:right}
   .payroll-table tfoot tr{gap:10px}
 }
+
+/* Loyalty */
+.loyalty-product-list{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:#fffef9}
+.loyalty-product-list>div>div,.loyalty-product-list label{display:block;padding:3px 0;font-size:13px}
+.loyalty-product-list input{margin-right:8px;accent-color:var(--coffee)}
+.payroll-callout code{background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;max-width:100%;overflow-wrap:anywhere}
+
+/* POS customer lookup & loyalty */
+.pos-customer{position:relative;margin-top:8px}
+.pos-customer-search{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 4px 0 10px}
+.pos-customer-search>i{color:#a3968c;font-size:13px}
+.pos-customer-search .form-control{border:0;box-shadow:none;padding-left:4px}
+.pos-customer-add{border:0;background:#f4e9ef;color:var(--coffee);width:34px;height:32px;border-radius:8px;flex:none}
+.pos-customer-results{position:absolute;z-index:15;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 24px rgba(40,10,20,.12);max-height:280px;overflow:auto;padding:4px}
+.pos-customer-result{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:8px}
+.pos-customer-result:hover,.pos-customer-result:focus{background:#f8f2ea}
+.pos-customer-result strong{display:block;font-size:13px}
+.pos-customer-result small{color:#8a7d82;font-size:11px}
+.pos-customer-register{color:var(--coffee);font-weight:600;font-size:13px;border-top:1px solid #f1ebe3;border-radius:0 0 8px 8px}
+.pos-customer-note{padding:8px 10px;font-size:12px;color:#8a7d82}
+.pos-customer-new{margin-top:6px;padding:8px;border:1px dashed #d8c3cd;border-radius:10px;background:#fffdf8}
+.pos-customer-new-row{display:flex;gap:6px;margin-bottom:6px}
+.pos-customer-card{border:1px solid #e7d6de;background:#fdf8fa;border-radius:12px;padding:10px 12px}
+.pos-customer-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.pos-customer-card-head strong{display:block;font-size:14px}
+.pos-customer-card-head small{color:#8a7d82;font-size:11px}
+.pos-loyalty-stats{display:flex;gap:14px;margin-top:6px;font-size:12px;color:#6f6168;flex-wrap:wrap}
+.pos-loyalty-stats b{color:var(--coffee);font-size:15px}
+.pos-loyalty-stats small{color:#8a7d82}
+.pos-reward-list:empty{display:none}
+.pos-reward-list{margin-top:8px;display:grid;gap:6px}
+.pos-reward{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#eef7f0;border-radius:8px;padding:6px 8px;font-size:12px;color:#2f6b45}
+.pos-reward small{color:#6f8a77}
+.pos-reward.applied{background:#2f6b45;color:#fff}
+.pos-reward.applied .text-button{color:#fff}
+.pos-reward-apply{display:flex;gap:6px;align-items:center}
+.pos-reward-apply .form-select{width:auto;max-width:160px}

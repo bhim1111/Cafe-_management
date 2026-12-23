@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import billing
-from . import hr_views, views
+from . import hr_views, loyalty_views, portal_views, views
 
 urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
@@ -45,6 +45,26 @@ urlpatterns = [
     path("staff/<int:pk>/role/", views.StaffRoleUpdateView.as_view(), name="staff-role"),
     path("staff/<int:pk>/active/", views.StaffActiveUpdateView.as_view(), name="staff-active"),
     path("attendance/", views.AttendanceView.as_view(), name="attendance"),
+    path("loyalty/", loyalty_views.LoyaltyDashboardView.as_view(), name="loyalty"),
+    path("loyalty/settings/", loyalty_views.LoyaltySettingsView.as_view(), name="loyalty-settings"),
+    path("loyalty/rewards/add/", loyalty_views.RewardCreateView.as_view(), name="reward-add"),
+    path("loyalty/rewards/<int:pk>/edit/", loyalty_views.RewardUpdateView.as_view(), name="reward-edit"),
+    path("loyalty/customers/<int:pk>/", loyalty_views.CustomerLoyaltyView.as_view(), name="customer-loyalty"),
+    path("pos/customers/search/", loyalty_views.POSCustomerSearchView.as_view(), name="pos-customer-search"),
+    path("pos/customers/register/", loyalty_views.POSCustomerRegisterView.as_view(), name="pos-customer-register"),
+    path("pos/customers/<int:pk>/loyalty/", loyalty_views.POSCustomerLoyaltyView.as_view(), name="pos-customer-loyalty"),
+    path("orders/<int:pk>/refund/", loyalty_views.OrderRefundView.as_view(), name="order-refund"),
+    path("c/<slug:slug>/", portal_views.PortalDashboardView.as_view(), name="portal-dashboard"),
+    path("c/<slug:slug>/login/", portal_views.PortalLoginView.as_view(), name="portal-login"),
+    path("c/<slug:slug>/join/", portal_views.PortalRegisterView.as_view(), name="portal-register"),
+    path("c/<slug:slug>/verify/", portal_views.PortalVerifyView.as_view(), name="portal-verify"),
+    path("c/<slug:slug>/logout/", portal_views.PortalLogoutView.as_view(), name="portal-logout"),
+    path("c/<slug:slug>/profile/", portal_views.PortalProfileView.as_view(), name="portal-profile"),
+    path("c/<slug:slug>/rewards/", portal_views.PortalRewardsView.as_view(), name="portal-rewards"),
+    path("c/<slug:slug>/points/", portal_views.PortalPointsView.as_view(), name="portal-points"),
+    path("c/<slug:slug>/stamps/", portal_views.PortalStampsView.as_view(), name="portal-stamps"),
+    path("c/<slug:slug>/orders/", portal_views.PortalOrdersView.as_view(), name="portal-orders"),
+    path("c/<slug:slug>/orders/<int:pk>/", portal_views.PortalOrderDetailView.as_view(), name="portal-order"),
     path("hr/", hr_views.EmployeeListView.as_view(), name="hr"),
     path("hr/add/", hr_views.EmployeeCreateView.as_view(), name="employee-add"),
     path("hr/<int:pk>/edit/", hr_views.EmployeeUpdateView.as_view(), name="employee-edit"),

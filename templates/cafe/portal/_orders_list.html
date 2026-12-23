@@ -1,0 +1,13 @@
+<ul class="portal-list">
+{% for order in orders %}
+  <li>
+    <a class="portal-list-link" href="{% url 'portal-order' portal_slug order.pk %}">
+      <span class="portal-list-icon"><i class="fa-solid fa-receipt"></i></span>
+      <div><strong>Order #{{ order.short_number }}</strong><small>{{ order.created_at|date:"d M Y, g:i A" }} · {% if order.status == 'cancelled' %}Cancelled{% else %}{{ order.payment_state_label }}{% endif %}</small></div>
+      <b>{{ cafe.currency }} {{ order.total|floatformat:2 }}</b>
+    </a>
+  </li>
+{% empty %}
+  <li class="portal-empty"><i class="fa-solid fa-mug-saucer"></i><span>No orders yet.</span></li>
+{% endfor %}
+</ul>

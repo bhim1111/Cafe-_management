@@ -15,13 +15,19 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core import mail
 from django.core.mail import EmailMessage
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook
 from PIL import Image
 
 from .models import (
+    LoyaltySettings,
+    OTPVerification,
+    PointsTransaction,
+    Refund,
+    Reward,
+    RewardRedemption,
     Employee,
     Payslip,
     CafeSettings,
@@ -48,6 +54,7 @@ from .models import (
 from .billing import _signature, _verify_transaction_status
 from .email_backends import ResendEmailBackend
 from .services import (
+    cash_sales_for_date,
     change_order_status,
     collect_order_payment,
     create_order_for_later_payment,
@@ -1009,8 +1016,10 @@ class POSWorkflowTests(TestCase):
         response = self.client.get(reverse("pos"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Flat white")
-        self.assertContains(response, "loyaltyPointsPerCurrencyDiscount")
-        self.assertContains(response, "37 points")
+        self.assertContains(response, 'id="posLoyaltyRules"')
+        self.assertContains(response, 'id="customerSearch"')
+        search = self.client.get(reverse("pos-customer-search"), {"q": "POS Loyalty"})
+        self.assertEqual(search.json()["results"][0]["points"], 37)
         self.assertContains(response, 'type="search"')
         self.assertContains(response, 'aria-label="Search menu by item or category"')
         self.assertContains(response, 'data-category-name="Coffee"')
@@ -1221,8 +1230,9 @@ class POSWorkflowTests(TestCase):
         pos = self.client.get(reverse("pos"))
         self.assertEqual(pos.status_code, 200)
         self.assertTrue(pos.context["is_waiter"])
-        self.assertEqual(pos.context["customers"].count(), 0)
+        self.assertNotContains(pos, 'id="customerSearch"')
         self.assertNotContains(pos, customer.name)
+        self.assertEqual(self.client.get(reverse("pos-customer-search"), {"q": customer.name}).status_code, 403)
         self.assertNotContains(pos, "Cash closing")
         self.assertContains(pos, 'id="discountInput" type="hidden"')
 
@@ -1705,8 +1715,6 @@ class PageSmokeTests(TestCase):
                 "tax_rate": "0.00",
                 "receipt_footer": "Thank you for visiting!",
                 "accept_cash": "on",
-                "loyalty_points_per_currency": "1",
-                "loyalty_points_per_currency_discount": "100",
             },
         )
 
@@ -3184,3 +3192,457 @@ class KitchenDisplayTests(TestCase):
         self.assertNotContains(response, yesterday.number)
         self.assertEqual(response.context["earlier_open_count"], 1)
         self.assertContains(response, "1 unfinished order from earlier days is not shown here")
+
+
+@override_settings(SMS_BACKEND="console", SMS_ALLOW_CONSOLE=True, OTP_RESEND_SECONDS=60)
+class LoyaltyPortalTests(TestCase):
+    """Customer portal, OTP sign-in, points, stamps, rewards, refunds and permissions."""
+
+    def setUp(self):
+        from cafe import loyalty as loyalty_service
+
+        self.loyalty = loyalty_service
+        cache.clear()
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        self.restaurant_scope = restaurant_context(self.restaurant.pk)
+        self.restaurant_scope.__enter__()
+        self.addCleanup(self.restaurant_scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant,
+            defaults={"trial_ends_at": timezone.now() + timedelta(days=14)},
+        )
+        CafeSettings.objects.update(tax_rate=Decimal("0"))
+        rules = self.loyalty.get_settings()
+        rules.earn_spend_amount = Decimal("100")
+        rules.earn_points = 5
+        rules.redeem_points = 100
+        rules.redeem_value = Decimal("50")
+        rules.min_redeem_points = 100
+        rules.stamps_enabled = True
+        rules.stamp_card_size = 10
+        rules.is_enabled = True
+        rules.portal_enabled = True
+        rules.save()
+        self.admin = self.make_staff("loy-admin", StaffProfile.Role.ADMIN)
+        self.manager = self.make_staff("loy-manager", StaffProfile.Role.MANAGER)
+        self.cashier = self.make_staff("loy-cashier", StaffProfile.Role.CASHIER)
+        self.waiter = self.make_staff("loy-waiter", StaffProfile.Role.WAITER)
+        category = Category.objects.create(name="Loyalty drinks")
+        self.coffee = Product.objects.create(category=category, name="Latte", price=Decimal("200"), earns_stamp=True)
+        self.cake = Product.objects.create(category=category, name="Cheesecake", price=Decimal("300"))
+        self.reward = Reward.objects.create(name="Free coffee", stamps_required=10)
+        self.reward.products.add(self.coffee)
+        self.customer = Customer.objects.create(name="Sita Rai", phone="9801234567")
+        self.sent = []
+        patcher = mock.patch("cafe.customer_auth.send_sms", side_effect=lambda mobile, text: self.sent.append((mobile, text)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def make_staff(self, username, role):
+        user = get_user_model().objects.create_user(username=username, password="long-safe-password")
+        StaffProfile.objects.create(user=user, role=role)
+        return user
+
+    def sell(self, items, *, customer=None, method=Payment.Method.CARD, **extra):
+        return create_paid_order(
+            cart=[{"product_id": product.pk, "quantity": qty} for product, qty in items],
+            order_type=Order.Type.TAKEAWAY,
+            payment_method=method,
+            amount_received=extra.pop("amount_received", "0"),
+            discount="0",
+            notes="",
+            staff=self.cashier,
+            customer_id=customer.pk if customer else None,
+            **extra,
+        )
+
+    def last_code(self):
+        return re.search(r"\b(\d{6})\b", self.sent[-1][1]).group(1)
+
+    def portal(self, name, *args):
+        return reverse(name, args=[self.restaurant.slug, *args])
+
+    def sign_in(self, customer):
+        self.client.post(self.portal("portal-login"), {"mobile": customer.mobile})
+        return self.client.post(self.portal("portal-verify"), {"code": self.last_code()})
+
+    # ----- registration & OTP -----
+
+    def test_customer_self_registration_with_otp(self):
+        response = self.client.post(self.portal("portal-register"), {"name": "Hari Thapa", "mobile": "+977 980-000-1111"})
+        self.assertRedirects(response, self.portal("portal-verify"))
+        self.assertEqual(self.sent[-1][0], "9800001111")
+        otp = OTPVerification.objects.get(mobile="9800001111")
+        self.assertNotIn(self.last_code(), otp.code_hash)
+        response = self.client.post(self.portal("portal-verify"), {"code": self.last_code()})
+        self.assertRedirects(response, self.portal("portal-dashboard"))
+        customer = Customer.objects.get(mobile="9800001111")
+        self.assertEqual(customer.name, "Hari Thapa")
+        self.assertIsNotNone(customer.portal_joined_at)
+        dashboard = self.client.get(self.portal("portal-dashboard"))
+        self.assertContains(dashboard, "Hi, Hari Thapa")
+        self.assertContains(dashboard, "Available points")
+
+    def test_duplicate_mobile_is_rejected_everywhere(self):
+        response = self.client.post(self.portal("portal-register"), {"name": "Copy", "mobile": "980-1234-567"})
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "already registered", status_code=400)
+        self.assertEqual(self.sent, [])
+        self.client.force_login(self.cashier)
+        pos = self.client.post(
+            reverse("pos-customer-register"), {"name": "Copy", "mobile": "9801234567"}, content_type="application/json"
+        )
+        self.assertEqual(pos.status_code, 400)
+        self.client.force_login(self.manager)
+        form = self.client.post(reverse("customer-add"), {"name": "Copy", "phone": "+9779801234567", "credit_limit": "0"})
+        self.assertEqual(form.status_code, 200)
+        self.assertIn("phone", form.context["form"].errors)
+        self.assertEqual(Customer.objects.filter(mobile="9801234567").count(), 1)
+
+    def test_otp_wrong_attempts_expiry_cooldown_and_hourly_limit(self):
+        self.client.post(self.portal("portal-login"), {"mobile": "9801234567"})
+        code = self.last_code()
+        wrong = "000000" if code != "000000" else "111111"
+        for remaining in (4, 3, 2, 1):
+            response = self.client.post(self.portal("portal-verify"), {"code": wrong})
+            self.assertContains(response, f"{remaining} attempt", status_code=400)
+        response = self.client.post(self.portal("portal-verify"), {"code": wrong})
+        self.assertContains(response, "Too many wrong codes", status_code=400)
+        response = self.client.post(self.portal("portal-verify"), {"code": code})
+        self.assertContains(response, "expired", status_code=400)
+
+        cooldown = self.client.post(self.portal("portal-verify"), {"action": "resend"})
+        self.assertContains(cooldown, "Please wait", status_code=400)
+
+        OTPVerification.objects.all().update(created_at=timezone.now() - timedelta(minutes=2))
+        self.client.post(self.portal("portal-verify"), {"action": "resend"})
+        OTPVerification.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        expired = self.client.post(self.portal("portal-verify"), {"code": self.last_code()})
+        self.assertContains(expired, "expired", status_code=400)
+
+        for _ in range(3):
+            OTPVerification.objects.all().update(created_at=timezone.now() - timedelta(minutes=2))
+            self.client.post(self.portal("portal-verify"), {"action": "resend"})
+        OTPVerification.objects.all().update(created_at=timezone.now() - timedelta(minutes=2))
+        limited = self.client.post(self.portal("portal-verify"), {"action": "resend"})
+        self.assertContains(limited, "Too many codes", status_code=400)
+
+    def test_login_for_unknown_number_sends_nothing_but_looks_the_same(self):
+        response = self.client.post(self.portal("portal-login"), {"mobile": "9811111111"})
+        self.assertRedirects(response, self.portal("portal-verify"))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(OTPVerification.objects.count(), 0)
+
+    def test_sms_not_configured_disables_sign_in(self):
+        with override_settings(SMS_BACKEND="", SMS_ALLOW_CONSOLE=False):
+            page = self.client.get(self.portal("portal-login"))
+            self.assertContains(page, "SMS sign-in isn't switched on")
+
+    def test_cashier_registered_customer_can_sign_in_and_out(self):
+        response = self.sign_in(self.customer)
+        self.assertRedirects(response, self.portal("portal-dashboard"))
+        self.assertContains(self.client.get(self.portal("portal-profile")), "9801234567")
+        self.client.post(self.portal("portal-logout"))
+        self.assertRedirects(self.client.get(self.portal("portal-dashboard")), self.portal("portal-login"))
+
+    # ----- isolation -----
+
+    def test_customers_only_see_their_own_orders_and_cafe(self):
+        other_customer = Customer.objects.create(name="Other", phone="9807654321")
+        mine = self.sell([(self.coffee, 1)], customer=self.customer)
+        theirs = self.sell([(self.cake, 1)], customer=other_customer)
+        self.assertRedirects(self.client.get(self.portal("portal-orders")), self.portal("portal-login"))
+        self.sign_in(self.customer)
+        self.assertEqual(self.client.get(self.portal("portal-order", mine.pk)).status_code, 200)
+        self.assertEqual(self.client.get(self.portal("portal-order", theirs.pk)).status_code, 404)
+        orders = self.client.get(self.portal("portal-orders"))
+        self.assertContains(orders, mine.short_number)
+        self.assertNotContains(orders, theirs.short_number)
+        other_cafe = Restaurant.objects.create(name="Other cafe", slug="other-cafe-portal")
+        with restaurant_context(other_cafe.pk):
+            LoyaltySettings.objects.create()
+        response = self.client.get(reverse("portal-dashboard", args=[other_cafe.slug]))
+        self.assertRedirects(response, reverse("portal-login", args=[other_cafe.slug]))
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 302)
+
+    # ----- points & stamps -----
+
+    def test_points_and_stamps_are_earned_after_payment(self):
+        order = self.sell([(self.coffee, 3), (self.cake, 2)], customer=self.customer)
+        self.customer.refresh_from_db()
+        self.assertEqual(order.total, Decimal("1200.00"))
+        self.assertEqual(order.loyalty_points_earned, 60)
+        self.assertEqual(order.stamps_earned, 3)
+        self.assertEqual(self.customer.loyalty_points, 60)
+        self.assertEqual(self.customer.lifetime_points_earned, 60)
+        self.assertEqual(self.customer.stamps_balance, 3)
+        odd = self.sell([(self.coffee, 1), (self.cake, 0 + 1)], customer=self.customer)
+        self.assertEqual(odd.loyalty_points_earned, 25)
+        self.assertEqual(self.loyalty.ledger_mismatches(), [])
+
+    def test_deferred_order_earns_only_when_paid_and_only_once(self):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.coffee.pk, "quantity": 2}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cashier,
+            customer_id=self.customer.pk,
+        )
+        self.customer.refresh_from_db()
+        self.assertEqual((self.customer.loyalty_points, self.customer.stamps_balance), (0, 0))
+        self.client.force_login(self.cashier)
+        response = self.client.post(
+            reverse("order-pay", args=[order.pk]), {"payment_method": "card", "amount_received": "0"}, follow=True
+        )
+        self.assertContains(response, "earned 20 points and 2 stamps")
+        retry = self.client.post(reverse("order-pay", args=[order.pk]), {"payment_method": "card"}, follow=True)
+        self.assertContains(retry, "already been paid")
+        self.assertEqual(self.loyalty.award_for_payment(order, self.customer, order.total), (0, 0))
+        self.customer.refresh_from_db()
+        self.assertEqual((self.customer.loyalty_points, self.customer.stamps_balance), (20, 2))
+        self.assertEqual(PointsTransaction.objects.filter(order=order, kind="earn").count(), 1)
+
+    def test_credit_portion_does_not_earn_points(self):
+        Customer.objects.filter(pk=self.customer.pk).update(allows_credit=True, credit_limit=Decimal("5000"))
+        order = self.sell([(self.cake, 2)], customer=self.customer, method=Payment.Method.CREDIT)
+        self.assertEqual(order.loyalty_points_earned, 0)
+        self.assertEqual(order.stamps_earned, 0)
+
+    def test_points_redemption_rules(self):
+        self.loyalty.manual_adjustment(self.customer.pk, points=250, reason="Opening offer", staff=self.admin)
+        with self.assertRaisesMessage(ValidationError, "at least 100 points"):
+            self.sell([(self.cake, 1)], customer=self.customer, loyalty_points_to_redeem=50)
+        with self.assertRaisesMessage(ValidationError, "does not have enough loyalty points"):
+            self.sell([(self.cake, 1)], customer=self.customer, loyalty_points_to_redeem=300)
+        order = self.sell([(self.cake, 1)], customer=self.customer, loyalty_points_to_redeem=200)
+        self.assertEqual(order.loyalty_discount, Decimal("100.00"))
+        self.assertEqual(order.total, Decimal("200.00"))
+        self.assertEqual(order.loyalty_points_earned, 10)
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.loyalty_points, 250 - 200 + 10)
+        with self.assertRaisesMessage(ValidationError, "cannot discount more"):
+            self.loyalty.manual_adjustment(self.customer.pk, points=1000, reason="Test", staff=self.admin)
+            self.sell([(self.coffee, 1)], customer=self.customer, loyalty_points_to_redeem=1000)
+        self.assertEqual(self.loyalty.ledger_mismatches(), [])
+
+    def test_stamp_reward_gives_free_item_without_new_stamp(self):
+        self.loyalty.manual_adjustment(self.customer.pk, stamps=10, reason="Paper card transfer", staff=self.admin)
+        reward = {"reward_id": self.reward.pk, "product_id": self.coffee.pk}
+        with self.assertRaisesMessage(ValidationError, "Add the free item"):
+            self.sell([(self.cake, 1)], customer=self.customer, stamp_reward=reward)
+        order = self.sell([(self.coffee, 2)], customer=self.customer, stamp_reward=reward)
+        self.assertEqual(order.reward_discount, Decimal("200.00"))
+        self.assertEqual(order.total, Decimal("200.00"))
+        self.assertEqual(order.stamps_earned, 1)
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.stamps_balance, 1)
+        redemption = RewardRedemption.objects.get(order=order)
+        self.assertEqual(redemption.stamps_used, 10)
+        with self.assertRaisesMessage(ValidationError, "of the 10 stamps needed"):
+            self.sell([(self.coffee, 1)], customer=self.customer, stamp_reward=reward)
+
+    def test_cancelling_an_order_reverses_points_stamps_and_reward(self):
+        self.loyalty.manual_adjustment(self.customer.pk, points=100, stamps=10, reason="Setup", staff=self.admin)
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.coffee.pk, "quantity": 3}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cashier,
+            customer_id=self.customer.pk,
+            loyalty_points_to_redeem=100,
+            stamp_reward={"reward_id": self.reward.pk, "product_id": self.coffee.pk},
+        )
+        collect_order_payment(order_id=order.pk, payment_method="cash", amount_received="500", staff=self.cashier)
+        order.refresh_from_db()
+        self.assertEqual((order.loyalty_points_earned, order.stamps_earned), (15, 2))
+        change_order_status(order, Order.Status.CANCELLED)
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.loyalty_points, 100)
+        self.assertEqual(self.customer.stamps_balance, 10)
+        self.assertEqual(RewardRedemption.objects.get(order=order).status, RewardRedemption.Status.REVERSED)
+        self.assertEqual(self.loyalty.ledger_mismatches(), [])
+        self.assertEqual(PointsTransaction.objects.filter(order=order).count(), 4)
+
+    def test_partial_and_full_refunds_reverse_loyalty_and_sales(self):
+        from cafe.refunds import create_refund
+
+        order = self.sell([(self.coffee, 3), (self.cake, 2)], customer=self.customer, method=Payment.Method.CASH, amount_received="1200")
+        coffee_item = order.items.get(product=self.coffee)
+        cake_item = order.items.get(product=self.cake)
+        refund = create_refund(
+            order_id=order.pk, quantities={coffee_item.pk: 1}, method="cash", reason="Spilled", staff=self.manager
+        )
+        self.assertEqual(refund.amount, Decimal("200.00"))
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.loyalty_points, 50)
+        self.assertEqual(self.customer.stamps_balance, 2)
+        with self.assertRaisesMessage(ValidationError, "at most 2"):
+            create_refund(order_id=order.pk, quantities={coffee_item.pk: 3}, method="cash", reason="x", staff=self.manager)
+        final = create_refund(
+            order_id=order.pk,
+            quantities={coffee_item.pk: 2, cake_item.pk: 2},
+            method="cash",
+            reason="Complaint",
+            staff=self.manager,
+        )
+        self.assertEqual(final.amount, Decimal("1000.00"))
+        self.customer.refresh_from_db()
+        self.assertEqual((self.customer.loyalty_points, self.customer.stamps_balance), (0, 0))
+        with self.assertRaisesMessage(ValidationError, "at most 0"):
+            create_refund(order_id=order.pk, quantities={cake_item.pk: 1}, method="cash", reason="x", staff=self.manager)
+        self.assertEqual(cash_sales_for_date(timezone.localdate()), Decimal("0.00"))
+        self.client.force_login(self.manager)
+        orders_page = self.client.get(reverse("orders"))
+        self.assertEqual(orders_page.context["today_sales"], Decimal("0"))
+        self.assertEqual(self.loyalty.ledger_mismatches(), [])
+
+    def test_refund_page_requires_manager(self):
+        order = self.sell([(self.cake, 1)], customer=self.customer)
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.get(reverse("order-refund", args=[order.pk])).status_code, 403)
+        self.client.force_login(self.manager)
+        page = self.client.get(reverse("order-refund", args=[order.pk]))
+        self.assertContains(page, "Record refund")
+        response = self.client.post(
+            reverse("order-refund", args=[order.pk]),
+            {f"qty_{order.items.get().pk}": "1", "method": "card", "reason": "Wrong order"},
+        )
+        self.assertRedirects(response, reverse("order-detail", args=[order.pk]))
+        self.assertEqual(Refund.objects.get().amount, Decimal("300.00"))
+
+    def test_ledger_rows_are_immutable(self):
+        self.loyalty.manual_adjustment(self.customer.pk, points=10, reason="Goodwill", staff=self.admin)
+        txn = PointsTransaction.objects.get()
+        txn.points = 999
+        with self.assertRaises(ValidationError):
+            txn.save()
+        with self.assertRaises(ValidationError):
+            txn.delete()
+        self.assertIn("by loy-admin", txn.note)
+
+    # ----- POS & permissions -----
+
+    def test_cashier_can_search_register_and_view_loyalty_but_not_change_it(self):
+        self.client.force_login(self.cashier)
+        results = self.client.get(reverse("pos-customer-search"), {"q": "980-123"}).json()["results"]
+        self.assertEqual(results[0]["name"], "Sita Rai")
+        by_number = self.client.get(reverse("pos-customer-search"), {"q": "+977 9801234567"}).json()["results"]
+        self.assertEqual(len(by_number), 1)
+        created = self.client.post(
+            reverse("pos-customer-register"), {"name": "New Guest", "mobile": "9812345678"}, content_type="application/json"
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["customer"]["points"], 0)
+        detail = self.client.get(reverse("pos-customer-loyalty", args=[self.customer.pk])).json()
+        self.assertEqual(detail["rewards"][0]["name"], "Free coffee")
+        for name, args in (("loyalty", []), ("loyalty-settings", []), ("customer-loyalty", [self.customer.pk])):
+            with self.subTest(name=name):
+                self.assertEqual(self.client.get(reverse(name, args=args)).status_code, 403)
+        self.client.force_login(self.waiter)
+        self.assertEqual(self.client.get(reverse("pos-customer-search"), {"q": "Sita"}).status_code, 403)
+
+    def test_only_admin_changes_settings_and_adjusts_balances(self):
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(reverse("loyalty-settings")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("customer-loyalty", args=[self.customer.pk])).status_code, 200)
+        denied = self.client.post(
+            reverse("customer-loyalty", args=[self.customer.pk]), {"points": "50", "stamps": "0", "reason": "x"}
+        )
+        self.assertEqual(denied.status_code, 403)
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse("loyalty-settings"),
+            {
+                "is_enabled": "on",
+                "portal_enabled": "on",
+                "earn_spend_amount": "50",
+                "earn_points": "2",
+                "redeem_points": "100",
+                "redeem_value": "25",
+                "min_redeem_points": "100",
+                "stamps_enabled": "on",
+                "stamp_card_size": "8",
+                "stamp_products": [str(self.cake.pk)],
+            },
+        )
+        self.assertRedirects(response, reverse("loyalty-settings"))
+        self.coffee.refresh_from_db()
+        self.cake.refresh_from_db()
+        self.assertFalse(self.coffee.earns_stamp)
+        self.assertTrue(self.cake.earns_stamp)
+        order = self.sell([(self.cake, 1)], customer=self.customer)
+        self.assertEqual((order.loyalty_points_earned, order.stamps_earned), (12, 1))
+        adjust = self.client.post(
+            reverse("customer-loyalty", args=[self.customer.pk]), {"points": "-5", "stamps": "0", "reason": "Till error"}
+        )
+        self.assertRedirects(adjust, reverse("customer-loyalty", args=[self.customer.pk]))
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.loyalty_points, 7)
+        dashboard = self.client.get(reverse("loyalty"))
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertContains(dashboard, "Sita Rai")
+        self.assertContains(dashboard, f"/c/{self.restaurant.slug}/login/")
+
+    def test_receipt_shows_loyalty_information(self):
+        order = self.sell([(self.coffee, 2)], customer=self.customer)
+        self.client.force_login(self.cashier)
+        receipt = self.client.get(reverse("receipt", args=[order.pk]))
+        self.assertContains(receipt, "Rewards club")
+        self.assertContains(receipt, "Points earned: 20")
+        self.assertContains(receipt, "Stamps earned: 2")
+
+
+class ConcurrentRedemptionTests(TransactionTestCase):
+    """Two tills redeeming the same points at the same moment: only one may succeed."""
+
+    def test_concurrent_point_redemptions_cannot_overspend(self):
+        import threading
+
+        from django.db import connection
+
+        from cafe import loyalty as loyalty_service
+
+        restaurant = Restaurant.objects.create(name="Race cafe", slug="race-cafe-loyalty")
+        with restaurant_context(restaurant.pk):
+            CafeSettings.objects.create(name="Race cafe")
+            LoyaltySettings.objects.create(min_redeem_points=100, redeem_points=100, redeem_value=Decimal("50"))
+            category = Category.objects.create(name="Race")
+            product = Product.objects.create(category=category, name="Race coffee", price=Decimal("500"))
+            customer = Customer.objects.create(name="Racer", phone="9800000099")
+            loyalty_service.manual_adjustment(customer.pk, points=100, reason="setup", staff=None)
+        barrier = threading.Barrier(2)
+        outcomes = []
+
+        def redeem():
+            try:
+                with restaurant_context(restaurant.pk):
+                    barrier.wait(timeout=5)
+                    create_paid_order(
+                        cart=[{"product_id": product.pk, "quantity": 1}],
+                        order_type=Order.Type.TAKEAWAY,
+                        payment_method=Payment.Method.CARD,
+                        amount_received="0",
+                        discount="0",
+                        notes="",
+                        staff=None,
+                        customer_id=customer.pk,
+                        loyalty_points_to_redeem=100,
+                    )
+                outcomes.append("ok")
+            except ValidationError:
+                outcomes.append("rejected")
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=redeem) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=20)
+        self.assertEqual(sorted(outcomes), ["ok", "rejected"])
+        with restaurant_context(restaurant.pk):
+            customer.refresh_from_db()
+            self.assertEqual(PointsTransaction.objects.filter(kind="redeem").count(), 1)
+            self.assertEqual(customer.loyalty_points, 20)  # 100 spent, then 20 earned on the 450 paid

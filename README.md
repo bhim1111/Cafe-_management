@@ -91,6 +91,38 @@ RESEND_API_KEY=re_...
 DEFAULT_FROM_EMAIL=Cafe POS <verify@your-verified-domain.com>
 ```
 
+## Customer portal and loyalty
+
+Each cafe has a mobile-first customer portal at `/c/<restaurant-slug>/login/`. Customers sign up or sign in with their mobile number and a one-time SMS code. In the portal they see their points, stamp card, rewards and past orders. They see only their own data.
+
+- **Points:** set under *Loyalty → Settings*, for example "every Rs 100 = 5 points; 100 points = Rs 50". Points are earned only on the amount actually paid. They are taken back when an order is cancelled or refunded, and they can be redeemed at the POS.
+- **Stamps:** choose the products that earn stamps and create rewards, for example "10 stamps = free coffee". Free items do not earn stamps. A refund takes the stamps back.
+- **POS:** cashiers find a customer by mobile number or register them on the spot, then apply points or a stamp reward. Only admins can change the rules or adjust balances by hand, and every adjustment is recorded in the audit trail.
+- **Refunds:** managers and admins can refund a settled order in full or in part from the order page. The refund is subtracted from sales, cash closing and reports.
+
+SMS settings (environment variables):
+
+```text
+SMS_BACKEND=sparrow            # "" disables OTP sign-in; "console" only logs codes (development)
+SPARROW_SMS_TOKEN=...
+SPARROW_SMS_FROM=...           # sender identity approved by Sparrow SMS
+SPARROW_SMS_URL=https://api.sparrowsms.com/v2/sms/   # optional
+SMS_ALLOW_CONSOLE=0            # never set to 1 in production
+OTP_TTL_SECONDS=300  OTP_RESEND_SECONDS=60  OTP_MAX_ATTEMPTS=5
+OTP_MAX_PER_MOBILE_PER_HOUR=5  OTP_MAX_PER_IP_PER_HOUR=20
+CUSTOMER_SESSION_SECONDS=2592000
+```
+
+Deploying this feature:
+
+```bash
+python manage.py migrate          # applies 0020–0023, copies existing points rules, backfills mobile numbers
+python manage.py collectstatic --noinput
+python manage.py loyalty_maintenance   # run daily: checks balances against the ledger, removes old OTP records
+```
+
+Cafes that already used points keep their old rules after the migration. Review them under *Loyalty → Settings*. Two customers who shared a phone number, and customers with landline numbers, cannot use the portal until their number is fixed. The loyalty dashboard shows how many there are.
+
 ## Roles
 
 - **Admin / Manager:** product, category, table, inventory, supplier/recipe, expense and settings maintenance; operational screens.

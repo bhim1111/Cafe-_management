@@ -1,0 +1,27 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}Order #{{ order.short_number }}{% endblock %}
+{% block content %}
+<a class="portal-back" href="{% url 'portal-orders' portal_slug %}"><i class="fa-solid fa-chevron-left"></i> My orders</a>
+<h1 class="portal-title">Order #{{ order.short_number }}</h1>
+<p class="muted">{{ order.created_at|date:"l, d M Y · g:i A" }} · {{ order.get_order_type_display }} · {% if order.status == 'cancelled' %}<span class="status status-cancelled">Cancelled</span>{% else %}<span class="status status-{{ order.status }}">{{ order.get_status_display }}</span>{% endif %}</p>
+<section class="portal-section">
+  {% for item in order.items.all %}<div class="portal-line"><span>{{ item.quantity }} × {{ item.product_name }}{% for addon in item.addons.all %}<small>+ {{ addon.addon_name }}</small>{% endfor %}</span><b>{{ cafe.currency }} {{ item.line_total|floatformat:2 }}</b></div>{% endfor %}
+  <div class="portal-totals">
+    <div><span>Subtotal</span><b>{{ cafe.currency }} {{ order.subtotal|floatformat:2 }}</b></div>
+    {% if redemption %}<div><span>Free {{ redemption.product_name }} ({{ redemption.stamps_used }} stamps)</span><b>− {{ cafe.currency }} {{ order.reward_discount|floatformat:2 }}</b></div>{% endif %}
+    {% if order.loyalty_discount %}<div><span>Points used ({{ order.loyalty_points_redeemed }})</span><b>− {{ cafe.currency }} {{ order.loyalty_discount|floatformat:2 }}</b></div>{% endif %}
+    {% if order.manual_discount %}<div><span>Discount</span><b>− {{ cafe.currency }} {{ order.manual_discount|floatformat:2 }}</b></div>{% endif %}
+    {% if order.tax %}<div><span>Tax</span><b>{{ cafe.currency }} {{ order.tax|floatformat:2 }}</b></div>{% endif %}
+    <div class="portal-grand"><span>Total</span><b>{{ cafe.currency }} {{ order.total|floatformat:2 }}</b></div>
+  </div>
+</section>
+<section class="portal-section">
+  <h2 class="h6">Rewards on this order</h2>
+  <dl class="portal-facts">
+    <div><dt>Points earned</dt><dd>{% if order.loyalty_points_earned %}+{{ order.loyalty_points_earned }}{% elif order.payment.is_settled %}0{% else %}After payment{% endif %}</dd></div>
+    {% if rules.stamps_enabled %}<div><dt>Stamps earned</dt><dd>{% if order.stamps_earned %}+{{ order.stamps_earned }}{% elif order.payment.is_settled %}0{% else %}After payment{% endif %}</dd></div>{% endif %}
+    <div><dt>Payment</dt><dd>{{ order.payment_state_label }}</dd></div>
+  </dl>
+  {% for refund in order.refunds.all %}<p class="small text-danger mb-1"><i class="fa-solid fa-rotate-left me-1"></i>Refunded {{ cafe.currency }} {{ refund.amount|floatformat:2 }} on {{ refund.created_at|date:"d M Y" }}</p>{% endfor %}
+</section>
+{% endblock %}

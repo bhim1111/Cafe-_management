@@ -13,6 +13,15 @@
   const loyaltyDiscountRow = document.getElementById("loyaltyDiscountDisplay");
   const loyaltyDiscountText = document.getElementById("loyaltyDiscountText");
   const orderNotesNode = document.getElementById("orderNotes");
+  const rewardDiscountRow = document.getElementById("rewardDiscountDisplay");
+  const rewardDiscountLabel = document.getElementById("rewardDiscountLabel");
+  const rewardDiscountText = document.getElementById("rewardDiscountText");
+  const loyaltyMaxButton = document.getElementById("loyaltyMaxButton");
+  const customerSearchNode = document.getElementById("customerSearch");
+  const customerResultsNode = document.getElementById("customerResults");
+  const customerCardNode = document.getElementById("customerCard");
+  const customerSearchBox = document.getElementById("customerSearchBox");
+  const customerNewForm = document.getElementById("customerNewForm");
   const customerNode = document.getElementById("customerSelect");
   const clearCartButton = document.getElementById("clearCart");
   const confirmOrderButton = document.getElementById("confirmOrderButton");
@@ -32,24 +41,55 @@
   const cartPanel = document.getElementById("cartPanel");
   let submittingOrder = false;
 
+  const loyaltyRules = config.loyalty || {};
+  const productPrices = new Map(
+    [...document.querySelectorAll(".product-tile")].map((tile) => [tile.dataset.product, {name: tile.dataset.name, price: Number(tile.dataset.price)}]),
+  );
+  let selectedCustomer = null;
+  let selectedReward = null;
+
+  function pointsDiscount(points) {
+    const redeemPoints = Number(loyaltyRules.redeemPoints) || 100;
+    const redeemValue = Number(loyaltyRules.redeemValue) || 1;
+    return Math.floor((points * redeemValue / redeemPoints) * 100 + 1e-9) / 100;
+  }
+
+  function maxPointsFor(amount) {
+    const redeemPoints = Number(loyaltyRules.redeemPoints) || 100;
+    const redeemValue = Number(loyaltyRules.redeemValue) || 1;
+    let points = Math.floor(amount * redeemPoints / redeemValue + 1e-9);
+    while (points > 0 && pointsDiscount(points) > amount + 1e-9) points -= 1;
+    return Math.max(points, 0);
+  }
+
+  function cartHasProduct(productId) {
+    return [...cart.values()].some((item) => item.productId === String(productId));
+  }
+
   function totals() {
     const subtotal = [...cart.values()].reduce((sum, item) => sum + item.price * item.quantity, 0);
     const discount = Math.min(Math.max(Number(discountNode.value) || 0, 0), subtotal);
-    const pointsPerDiscountUnit = Number(config.loyaltyPointsPerCurrencyDiscount) || 100;
-    const selectedCustomer = customerNode.selectedOptions[0];
-    const availablePoints = Number(selectedCustomer.dataset.loyaltyPoints) || 0;
+    if (selectedReward && !cartHasProduct(selectedReward.productId)) selectedReward = null;
+    const rewardDiscount = selectedReward ? Math.min(selectedReward.value, Math.max(subtotal - discount, 0)) : 0;
+    const availablePoints = selectedCustomer && loyaltyRules.enabled ? selectedCustomer.points : 0;
     const pointsEntered = Math.max(0, Math.floor(Number(loyaltyPointsNode?.value) || 0));
-    const maximumRedeemable = Math.floor(Math.max(subtotal - discount, 0) * pointsPerDiscountUnit);
-    const loyaltyPointsRedeemed = Math.min(pointsEntered, availablePoints, maximumRedeemable);
-    const loyaltyDiscount = Math.round((loyaltyPointsRedeemed / pointsPerDiscountUnit) * 100) / 100;
-    const tax = (subtotal - discount - loyaltyDiscount) * Number(config.taxRate) / 100;
+    const maximumRedeemable = Math.min(availablePoints, maxPointsFor(Math.max(subtotal - discount - rewardDiscount, 0)));
+    let loyaltyPointsRedeemed = Math.min(pointsEntered, maximumRedeemable);
+    const belowMinimum = loyaltyPointsRedeemed > 0 && loyaltyPointsRedeemed < (Number(loyaltyRules.minRedeemPoints) || 1);
+    if (belowMinimum) loyaltyPointsRedeemed = 0;
+    const loyaltyDiscount = pointsDiscount(loyaltyPointsRedeemed);
+    const net = subtotal - discount - rewardDiscount - loyaltyDiscount;
+    const tax = net * Number(config.taxRate) / 100;
     return {
       subtotal,
       discount,
+      rewardDiscount,
       loyaltyPointsRedeemed,
       loyaltyDiscount,
+      maximumRedeemable,
+      belowMinimum,
       tax,
-      total: subtotal - discount - loyaltyDiscount + tax,
+      total: net + tax,
     };
   }
 
@@ -71,18 +111,22 @@
     document.getElementById("taxText").textContent = money(amounts.tax);
     document.getElementById("totalText").textContent = money(amounts.total);
     if (loyaltyRedemptionRow) {
-      const selectedCustomer = customerNode.selectedOptions[0];
-      const availablePoints = Number(selectedCustomer.dataset.loyaltyPoints) || 0;
+      const availablePoints = selectedCustomer && loyaltyRules.enabled ? selectedCustomer.points : 0;
       loyaltyRedemptionRow.classList.toggle("d-none", availablePoints === 0);
-      loyaltyPointsNode.value = amounts.loyaltyPointsRedeemed;
-      loyaltyPointsNode.max = Math.min(
-        availablePoints,
-        Math.floor(Math.max(amounts.subtotal - amounts.discount, 0) * Number(config.loyaltyPointsPerCurrencyDiscount || 100)),
-      );
-      loyaltyPointsHint.textContent = `${availablePoints} available · ${money(1)} off per ${config.loyaltyPointsPerCurrencyDiscount} points`;
+      if (document.activeElement !== loyaltyPointsNode) loyaltyPointsNode.value = amounts.loyaltyPointsRedeemed;
+      loyaltyPointsNode.max = amounts.maximumRedeemable;
+      loyaltyPointsHint.textContent = amounts.belowMinimum
+        ? `Minimum ${loyaltyRules.minRedeemPoints} points`
+        : `${availablePoints} available · ${loyaltyRules.redeemPoints} pts = ${money(loyaltyRules.redeemValue)}`;
       loyaltyDiscountRow.classList.toggle("d-none", amounts.loyaltyDiscount === 0);
       loyaltyDiscountText.textContent = `−${money(amounts.loyaltyDiscount)}`;
     }
+    if (rewardDiscountRow) {
+      rewardDiscountRow.classList.toggle("d-none", amounts.rewardDiscount === 0);
+      rewardDiscountLabel.textContent = selectedReward ? `Free ${selectedReward.productName} (${selectedReward.name})` : "Free item";
+      rewardDiscountText.textContent = `−${money(amounts.rewardDiscount)}`;
+    }
+    renderCustomerCard();
     mobileCartTotal.textContent = money(amounts.total);
     confirmOrderButton.disabled = !entries.length || submittingOrder;
   }
@@ -217,6 +261,7 @@
           customer_id: customerNode.value || null,
           discount: amounts.discount.toFixed(2),
           loyalty_points_to_redeem: amounts.loyaltyPointsRedeemed,
+          stamp_reward: selectedReward && amounts.rewardDiscount > 0 ? {reward_id: selectedReward.id, product_id: selectedReward.productId} : null,
           notes: orderNotesNode.value,
         }),
       });
@@ -241,8 +286,159 @@
   tableSelect.classList.toggle("d-none", orderType !== "dine_in");
   discountNode.addEventListener("input", render);
   loyaltyPointsNode?.addEventListener("input", render);
+  loyaltyPointsNode?.addEventListener("blur", render);
+  loyaltyMaxButton?.addEventListener("click", () => {
+    loyaltyPointsNode.value = totals().maximumRedeemable;
+    render();
+  });
   orderNotesNode.addEventListener("input", render);
-  customerNode.addEventListener("change", render);
+
+  // ----- customer lookup, quick registration and loyalty card -----
+  function customerMeta(customer) {
+    return [customer.mobile, customer.tier].filter(Boolean).join(" · ");
+  }
+
+  function selectCustomer(customer) {
+    selectedCustomer = customer;
+    selectedReward = null;
+    customerNode.value = customer ? customer.id : "";
+    if (loyaltyPointsNode) loyaltyPointsNode.value = 0;
+    if (customerSearchBox) customerSearchBox.hidden = Boolean(customer);
+    if (customerResultsNode) customerResultsNode.hidden = true;
+    if (customerNewForm) customerNewForm.hidden = true;
+    if (customerSearchNode) customerSearchNode.value = "";
+    render();
+  }
+
+  function renderCustomerCard() {
+    if (!customerCardNode) return;
+    customerCardNode.hidden = !selectedCustomer;
+    if (!selectedCustomer) return;
+    const c = selectedCustomer;
+    document.getElementById("customerCardName").textContent = c.name;
+    document.getElementById("customerCardMeta").textContent = customerMeta(c);
+    document.getElementById("customerPoints").textContent = c.points;
+    document.getElementById("customerPointsValue").textContent = loyaltyRules.enabled ? ` = ${money(c.points_value)}` : " (programme off)";
+    const stampsWrap = document.getElementById("customerStampsWrap");
+    stampsWrap.hidden = !loyaltyRules.stampsEnabled;
+    document.getElementById("customerStamps").textContent = c.stamps;
+    const next = (c.rewards || []).find((reward) => !reward.unlocked);
+    document.getElementById("customerStampsHint").textContent = next ? ` · ${next.stamps_required - c.stamps} to ${next.name}` : "";
+    const rewardsNode = document.getElementById("customerRewards");
+    const unlocked = (c.rewards || []).filter((reward) => reward.unlocked);
+    rewardsNode.innerHTML = unlocked.map((reward) => {
+      const eligible = [...new Set([...cart.values()].map((item) => item.productId))].filter((id) => reward.product_ids.includes(Number(id)));
+      const applied = selectedReward && selectedReward.id === reward.id;
+      if (applied) {
+        return `<div class="pos-reward applied"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)}: free ${escapeHtml(selectedReward.productName)}</span><button type="button" class="text-button" data-reward-remove>Remove</button></div>`;
+      }
+      if (!eligible.length) {
+        return `<div class="pos-reward"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)} ready</span><small>Add a qualifying item to use it</small></div>`;
+      }
+      const options = eligible.map((id) => `<option value="${id}">${escapeHtml(productPrices.get(id)?.name || "Item")} (${money(productPrices.get(id)?.price || 0)})</option>`).join("");
+      return `<div class="pos-reward"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)}</span><span class="pos-reward-apply">${eligible.length > 1 ? `<select class="form-select form-select-sm" data-reward-product="${reward.id}" aria-label="Free item">${options}</select>` : `<input type="hidden" data-reward-product="${reward.id}" value="${eligible[0]}">`}<button type="button" class="btn btn-sm btn-coffee" data-reward-apply="${reward.id}" ${selectedReward ? "disabled" : ""}>Use${eligible.length === 1 ? ` on ${escapeHtml(productPrices.get(eligible[0])?.name || "item")}` : ""}</button></span></div>`;
+    }).join("");
+  }
+
+  if (customerCardNode) {
+    customerCardNode.addEventListener("click", (event) => {
+      if (event.target.closest("#customerClear")) {
+        selectCustomer(null);
+        customerSearchNode.focus();
+        return;
+      }
+      if (event.target.closest("[data-reward-remove]")) {
+        selectedReward = null;
+        render();
+        return;
+      }
+      const apply = event.target.closest("[data-reward-apply]");
+      if (apply) {
+        const reward = selectedCustomer.rewards.find((item) => item.id === Number(apply.dataset.rewardApply));
+        const productId = customerCardNode.querySelector(`[data-reward-product="${reward.id}"]`).value;
+        selectedReward = {id: reward.id, name: reward.name, productId, productName: productPrices.get(productId)?.name || "item", value: productPrices.get(productId)?.price || 0};
+        render();
+      }
+    });
+  }
+
+  let searchTimer = null;
+  let searchSequence = 0;
+  async function searchCustomers() {
+    const query = customerSearchNode.value.trim();
+    const sequence = ++searchSequence;
+    if (query.length < 2) {
+      customerResultsNode.hidden = true;
+      return;
+    }
+    customerResultsNode.hidden = false;
+    customerResultsNode.innerHTML = '<div class="pos-customer-note">Searching…</div>';
+    try {
+      const response = await fetch(`${config.customerSearchUrl}?q=${encodeURIComponent(query)}`, {headers: {Accept: "application/json"}});
+      const data = await response.json();
+      if (sequence !== searchSequence) return;
+      const digits = query.replace(/\D/g, "");
+      const results = data.results || [];
+      customerResultsNode.innerHTML = results.map((customer, index) => `<button type="button" class="pos-customer-result" role="option" data-index="${index}"><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.mobile || "")} · ${customer.points} pts${loyaltyRules.stampsEnabled ? ` · ${customer.stamps} stamps` : ""}</small></button>`).join("")
+        + (results.length ? "" : '<div class="pos-customer-note">No customer found.</div>')
+        + `<button type="button" class="pos-customer-result pos-customer-register" data-register="1"><i class="fa-solid fa-user-plus"></i> Register ${digits.length >= 10 ? escapeHtml(digits) : "a new customer"}</button>`;
+      customerResultsNode.querySelectorAll("[data-index]").forEach((button) => button.addEventListener("click", () => selectCustomer(results[Number(button.dataset.index)])));
+      customerResultsNode.querySelector("[data-register]").addEventListener("click", () => openRegister(query));
+    } catch (error) {
+      customerResultsNode.innerHTML = '<div class="pos-customer-note text-danger">Search failed. Check the connection.</div>';
+    }
+  }
+
+  function openRegister(query = "") {
+    const digits = query.replace(/\D/g, "");
+    customerNewForm.hidden = false;
+    customerResultsNode.hidden = true;
+    document.getElementById("newCustomerMobile").value = digits.length >= 7 ? digits : "";
+    document.getElementById("newCustomerName").value = digits.length >= 7 ? "" : query;
+    document.getElementById("customerNewError").textContent = "";
+    (digits.length >= 7 ? document.getElementById("newCustomerName") : document.getElementById("newCustomerMobile")).focus();
+  }
+
+  if (customerSearchNode) {
+    customerSearchNode.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(searchCustomers, 250);
+    });
+    customerSearchNode.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const first = customerResultsNode.querySelector("[data-index]");
+        if (first) first.click();
+      }
+      if (event.key === "Escape") customerResultsNode.hidden = true;
+    });
+    document.getElementById("customerAddToggle").addEventListener("click", () => openRegister(customerSearchNode.value.trim()));
+    document.getElementById("customerNewCancel").addEventListener("click", () => {
+      customerNewForm.hidden = true;
+    });
+    customerNewForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const errorNode = document.getElementById("customerNewError");
+      const button = customerNewForm.querySelector("button[type=submit]");
+      button.disabled = true;
+      errorNode.textContent = "";
+      try {
+        const response = await fetch(config.customerRegisterUrl, {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
+          body: JSON.stringify({name: document.getElementById("newCustomerName").value, mobile: document.getElementById("newCustomerMobile").value}),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not register the customer.");
+        selectCustomer(data.customer);
+        messageNode.textContent = `${data.customer.name} registered and selected.`;
+      } catch (error) {
+        errorNode.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
   tableSelect.addEventListener("change", render);
 
   function csrfToken() {

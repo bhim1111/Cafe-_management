@@ -12,6 +12,9 @@ from django.db.models import Q
 
 from .tenant_context import get_current_restaurant_id, restaurant_context_is_unset
 from .models import (
+    LoyaltySettings,
+    Reward,
+    normalize_mobile,
     Employee,
     Payslip,
     CafeSettings,
@@ -343,6 +346,35 @@ class CustomerForm(BootstrapModelForm):
         model = Customer
         fields = ["name", "phone", "email", "allows_credit", "credit_limit"]
         widgets = {"credit_limit": forms.NumberInput(attrs={"step": "0.01", "min": "0"})}
+        help_texts = {"phone": "A Nepali mobile number (98XXXXXXXX) lets the customer sign in to the loyalty portal."}
+
+    def clean_phone(self):
+        phone = self.cleaned_data.get("phone", "").strip()
+        mobile = normalize_mobile(phone)
+        if mobile and Customer.objects.filter(mobile=mobile).exclude(pk=self.instance.pk).exists():
+            raise ValidationError("Another customer is already registered with this mobile number.")
+        return phone
+
+
+class QuickCustomerForm(forms.Form):
+    """Cashier registration from the POS, and customer self-registration."""
+
+    name = forms.CharField(max_length=120)
+    mobile = forms.CharField(max_length=20, label="Mobile number")
+
+    def clean_name(self):
+        name = " ".join(self.cleaned_data["name"].split())
+        if len(name) < 2:
+            raise ValidationError("Enter the customer's name.")
+        return name
+
+    def clean_mobile(self):
+        mobile = normalize_mobile(self.cleaned_data["mobile"])
+        if not mobile:
+            raise ValidationError("Enter a valid 10-digit mobile number, e.g. 98XXXXXXXX.")
+        if Customer.objects.filter(mobile=mobile).exists():
+            raise ValidationError("This mobile number is already registered.")
+        return mobile
 
     def clean(self):
         cleaned = super().clean()
@@ -360,7 +392,6 @@ class CafeSettingsForm(BootstrapModelForm):
         fields = [
             "name", "logo", "phone", "address", "currency", "tax_rate",
             "receipt_footer", "accept_cash", "accept_card", "accept_digital", "accept_credit",
-            "loyalty_points_per_currency", "loyalty_points_per_currency_discount",
         ]
 
     def clean_logo(self):
@@ -606,3 +637,95 @@ class PayslipForm(BootstrapModelForm):
         # Deductions are checked against gross pay in the view, after base pay
         # may have been recalculated from corrected days or hours.
         return cleaned_data
+
+
+class PortalProfileForm(BootstrapModelForm):
+    """What a customer may change about themselves. Mobile number and balances are not editable."""
+
+    class Meta:
+        model = Customer
+        fields = ["name", "email"]
+        labels = {"name": "Your name", "email": "Email (optional)"}
+
+    def clean_name(self):
+        name = " ".join(self.cleaned_data["name"].split())
+        if len(name) < 2:
+            raise ValidationError("Enter your name.")
+        return name
+
+
+class LoyaltySettingsForm(BootstrapModelForm):
+    stamp_products = forms.ModelMultipleChoiceField(
+        queryset=Product.objects.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        label="Products that earn a stamp",
+        help_text="Each unit of these products a customer pays for adds one stamp.",
+    )
+
+    class Meta:
+        model = LoyaltySettings
+        fields = [
+            "is_enabled",
+            "portal_enabled",
+            "earn_spend_amount",
+            "earn_points",
+            "redeem_points",
+            "redeem_value",
+            "min_redeem_points",
+            "stamps_enabled",
+            "stamp_card_size",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["stamp_products"].queryset = Product.objects.select_related("category").order_by(
+            "category__name", "name"
+        )
+        self.fields["stamp_products"].initial = Product.objects.filter(earns_stamp=True)
+        self.fields["stamp_products"].widget.attrs.pop("class", None)
+
+    def clean(self):
+        cleaned = super().clean()
+        minimum = cleaned.get("min_redeem_points")
+        if minimum is not None and minimum < 1:
+            self.add_error("min_redeem_points", "Use at least 1.")
+        return cleaned
+
+    def save(self, commit=True):
+        settings_row = super().save(commit=commit)
+        if commit:
+            chosen = {product.pk for product in self.cleaned_data["stamp_products"]}
+            Product.objects.filter(pk__in=chosen).update(earns_stamp=True)
+            Product.objects.exclude(pk__in=chosen).update(earns_stamp=False)
+        return settings_row
+
+
+class RewardForm(BootstrapModelForm):
+    class Meta:
+        model = Reward
+        fields = ["name", "description", "stamps_required", "products", "is_active"]
+        widgets = {"products": forms.CheckboxSelectMultiple}
+        labels = {"products": "Free item choices"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["products"].queryset = Product.objects.select_related("category").order_by("category__name", "name")
+        self.fields["products"].widget.attrs.pop("class", None)
+
+
+class LoyaltyAdjustmentForm(forms.Form):
+    points = forms.IntegerField(required=False, initial=0, min_value=-1_000_000, max_value=1_000_000, label="Points (+/−)")
+    stamps = forms.IntegerField(required=False, initial=0, min_value=-1000, max_value=1000, label="Stamps (+/−)")
+    reason = forms.CharField(max_length=200, label="Reason (kept in the audit log)")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs["class"] = "form-control"
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned.get("points") and not cleaned.get("stamps"):
+            raise ValidationError("Enter a points or stamps change.")
+        return cleaned

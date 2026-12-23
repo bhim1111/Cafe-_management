@@ -1,0 +1,22 @@
+{% extends "cafe/portal/base.html" %}
+{% block title %}My profile{% endblock %}
+{% block content %}
+<h1 class="portal-title">My profile</h1>
+<section class="portal-section">
+  <form method="post" novalidate>{% csrf_token %}
+    {% for field in form %}<div class="mb-3"><label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>{% endfor %}
+    <div class="mb-3"><label class="form-label">Mobile number</label><input class="form-control" value="{{ customer.mobile|default:customer.phone }}" disabled><div class="form-text">Your mobile number is your sign-in. Ask the cafe if it changes.</div></div>
+    <button class="btn btn-coffee w-100">Save</button>
+  </form>
+</section>
+<section class="portal-section">
+  <h2 class="h6">Membership</h2>
+  <dl class="portal-facts">
+    <div><dt>Level</dt><dd>{{ customer.membership_tier }}</dd></div>
+    <div><dt>Member since</dt><dd>{{ customer.portal_joined_at|default:customer.created_at|date:"d M Y" }}</dd></div>
+    <div><dt>Points earned in total</dt><dd>{{ customer.lifetime_points_earned }}</dd></div>
+    {% if rules.stamps_enabled %}<div><dt>Stamps collected in total</dt><dd>{{ customer.lifetime_stamps_earned }}</dd></div>{% endif %}
+  </dl>
+</section>
+<form method="post" action="{% url 'portal-logout' portal_slug %}">{% csrf_token %}<button class="btn btn-outline-secondary w-100"><i class="fa-solid fa-arrow-right-from-bracket me-2"></i>Sign out</button></form>
+{% endblock %}
