@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import CreateView, TemplateView, UpdateView
 
-from . import loyalty
+from . import customer_auth, loyalty
 from .forms import LoyaltyAdjustmentForm, LoyaltySettingsForm, QuickCustomerForm, RewardForm
 from .models import (
     Customer,
@@ -24,6 +24,7 @@ from .models import (
     RewardRedemption,
     StampTransaction,
     normalize_mobile,
+    pin_problem,
 )
 from .refunds import can_refund, create_refund, refundable_items, refunded_amount
 from .views import AdminOnlyMixin, CafeRoleRequiredMixin, ManagerRequiredMixin
@@ -44,6 +45,7 @@ def customer_payload(customer, rules=None):
         "stamps": customer.available_stamps,
         "lifetime_points": customer.lifetime_points_earned,
         "tier": customer.membership_tier,
+        "has_pin": customer.has_portal_pin,
         "credit_enabled": customer.allows_credit,
         "credit_available": str(customer.available_credit),
         "credit_balance": str(customer.credit_balance),
@@ -104,12 +106,40 @@ class POSCustomerRegisterView(CafeRoleRequiredMixin, View):
         if not form.is_valid():
             errors = [error for field_errors in form.errors.values() for error in field_errors]
             return JsonResponse({"error": " ".join(errors)}, status=400)
+        pin = str(payload.get("pin") or "").strip()
+        if pin and pin_problem(pin):
+            return JsonResponse({"error": pin_problem(pin)}, status=400)
+        customer = Customer(name=form.cleaned_data["name"], phone=form.cleaned_data["mobile"])
+        if pin:
+            customer.set_portal_pin(pin)
         try:
             with transaction.atomic():
-                customer = Customer.objects.create(name=form.cleaned_data["name"], phone=form.cleaned_data["mobile"])
+                customer.save()
         except IntegrityError:
             return JsonResponse({"error": "This mobile number is already registered."}, status=400)
         return JsonResponse({"customer": customer_payload(customer)}, status=201)
+
+
+class POSCustomerPinView(CafeRoleRequiredMixin, View):
+    """Set or reset a customer's portal PIN at the counter (the customer is present)."""
+
+    allowed_roles = POS_CUSTOMER_ROLES
+
+    def post(self, request, pk):
+        customer = get_object_or_404(Customer, pk=pk)
+        try:
+            payload = json.loads(request.body or "{}")
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            return JsonResponse({"error": "Invalid request."}, status=400)
+        if not customer.mobile:
+            return JsonResponse({"error": "Add a valid mobile number for this customer first."}, status=400)
+        try:
+            customer_auth.set_pin(customer, payload.get("pin", ""))
+        except ValidationError as exc:
+            return JsonResponse({"error": " ".join(exc.messages)}, status=400)
+        return JsonResponse({"customer": customer_payload(customer)})
 
 
 # --------------------------------------------------------------------------- admin

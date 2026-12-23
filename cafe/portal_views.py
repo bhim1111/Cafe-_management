@@ -1,4 +1,4 @@
-"""Customer portal: mobile + SMS sign-in, loyalty dashboard, rewards and order history.
+"""Customer portal: mobile + PIN (or SMS code) sign-in, loyalty dashboard, rewards and order history.
 
 Every view resolves the cafe from the URL slug and runs inside that cafe's
 restaurant_context, so customers only ever see their own cafe's data, and
@@ -16,7 +16,7 @@ from django.views import View
 from django.views.decorators.cache import never_cache
 
 from . import customer_auth, loyalty, ratelimit
-from .forms import PortalProfileForm, QuickCustomerForm
+from .forms import PortalJoinForm, PortalPinChangeForm, PortalProfileForm, QuickCustomerForm
 from .models import (
     CafeSettings,
     Order,
@@ -66,6 +66,7 @@ class PortalView(View):
             "customer": self.customer,
             "portal_slug": self.restaurant.slug,
             "sms_ready": sms_available(),
+            "uses_pin": customer_auth.uses_pin(),
         }
         base.update(context or {})
         return render(request, template or self.template_name, base, status=status)
@@ -83,6 +84,16 @@ class PortalLoginView(PortalView):
 
     def post(self, request):
         mobile = request.POST.get("mobile", "")
+        if customer_auth.uses_pin():
+            try:
+                customer = customer_auth.authenticate_pin(
+                    request, self.restaurant, mobile=mobile, pin=request.POST.get("pin", "")
+                )
+            except ValidationError as exc:
+                return self.render(request, {"mobile": mobile, "error": " ".join(exc.messages)}, status=400)
+            customer_auth.sign_in(request, customer, self.restaurant)
+            messages.success(request, f"Welcome back, {customer.name}!")
+            return redirect(self.url("portal-dashboard"))
         try:
             customer_auth.request_code(
                 request,
@@ -106,13 +117,30 @@ class PortalRegisterView(PortalView):
     login_required = False
     template_name = "cafe/portal/register.html"
 
+    def form_class(self):
+        return PortalJoinForm if customer_auth.uses_pin() else QuickCustomerForm
+
     def get(self, request):
-        return self.render(request, {"form": QuickCustomerForm()})
+        return self.render(request, {"form": self.form_class()()})
 
     def post(self, request):
-        form = QuickCustomerForm(request.POST)
+        form = self.form_class()(request.POST)
         if not form.is_valid():
             return self.render(request, {"form": form}, status=400)
+        if customer_auth.uses_pin():
+            if ratelimit.hit("portal-join-ip", ratelimit.client_ip(request), 20):
+                form.add_error(None, "Too many sign-ups from this connection. Try again later.")
+                return self.render(request, {"form": form}, status=429)
+            try:
+                customer = customer_auth.register_with_pin(
+                    name=form.cleaned_data["name"], mobile=form.cleaned_data["mobile"], pin=form.cleaned_data["pin"]
+                )
+            except ValidationError as exc:
+                form.add_error(None, " ".join(exc.messages))
+                return self.render(request, {"form": form}, status=400)
+            customer_auth.sign_in(request, customer, self.restaurant)
+            messages.success(request, f"Welcome to the rewards club, {customer.name}!")
+            return redirect(self.url("portal-dashboard"))
         try:
             customer_auth.request_code(
                 request,
@@ -138,6 +166,11 @@ class PortalRegisterView(PortalView):
 class PortalVerifyView(PortalView):
     login_required = False
     template_name = "cafe/portal/verify.html"
+
+    def dispatch(self, request, slug, *args, **kwargs):
+        if customer_auth.uses_pin():
+            return redirect(reverse("portal-login", args=[slug]))
+        return super().dispatch(request, slug, *args, **kwargs)
 
     def pending(self, request):
         data = request.session.get(PENDING_KEY)
@@ -236,13 +269,33 @@ class PortalDashboardView(PortalView):
 class PortalProfileView(PortalView):
     template_name = "cafe/portal/profile.html"
 
+    def page(self, request, form=None, pin_form=None, status=200):
+        return self.render(
+            request,
+            {
+                "active": "profile",
+                "form": form or PortalProfileForm(instance=self.customer),
+                "pin_form": pin_form or PortalPinChangeForm(customer=self.customer),
+            },
+            status=status,
+        )
+
     def get(self, request):
-        return self.render(request, {"active": "profile", "form": PortalProfileForm(instance=self.customer)})
+        return self.page(request)
 
     def post(self, request):
+        if request.POST.get("action") == "pin":
+            if not customer_auth.uses_pin():
+                return redirect(self.url("portal-profile"))
+            pin_form = PortalPinChangeForm(request.POST, customer=self.customer)
+            if not pin_form.is_valid():
+                return self.page(request, pin_form=pin_form, status=400)
+            customer_auth.set_pin(self.customer, pin_form.cleaned_data["new_pin"])
+            messages.success(request, "Your PIN is changed.")
+            return redirect(self.url("portal-profile"))
         form = PortalProfileForm(request.POST, instance=self.customer)
         if not form.is_valid():
-            return self.render(request, {"active": "profile", "form": form}, status=400)
+            return self.page(request, form=form, status=400)
         form.save()
         messages.success(request, "Your profile is saved.")
         return redirect(self.url("portal-profile"))

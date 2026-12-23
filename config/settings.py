@@ -191,7 +191,16 @@ LOGIN_FAILURE_LIMIT_PER_IP = int(os.environ.get("LOGIN_FAILURE_LIMIT_PER_IP", "2
 LOGIN_FAILURE_LIMIT_PER_USERNAME = int(os.environ.get("LOGIN_FAILURE_LIMIT_PER_USERNAME", "5"))
 LOGIN_FAILURE_WINDOW_SECONDS = int(os.environ.get("LOGIN_FAILURE_WINDOW_SECONDS", str(15 * 60)))
 
-# Customer portal SMS one-time codes.
+# Customer portal sign-in: "pin" (mobile number + 4-digit PIN, no SMS needed) or
+# "otp" (mobile number + SMS one-time code; needs a working SMS_BACKEND).
+PORTAL_LOGIN_METHOD = os.environ.get("PORTAL_LOGIN_METHOD", "pin").strip().lower()
+if PORTAL_LOGIN_METHOD not in {"pin", "otp"}:
+    raise ImproperlyConfigured("PORTAL_LOGIN_METHOD must be 'pin' or 'otp'.")
+PIN_MAX_FAILURES = int(os.environ.get("PIN_MAX_FAILURES", "5"))
+PIN_LOCK_SECONDS = int(os.environ.get("PIN_LOCK_SECONDS", str(15 * 60)))
+PIN_MAX_FAILURES_PER_IP = int(os.environ.get("PIN_MAX_FAILURES_PER_IP", "30"))
+
+# Customer portal SMS one-time codes (used when PORTAL_LOGIN_METHOD=otp).
 # SMS_BACKEND: "sparrow" (Sparrow SMS, Nepal), "console" (writes codes to the log;
 # development only) or "" (SMS sign-in switched off). Production never falls
 # back to the console backend unless SMS_ALLOW_CONSOLE=1 is set deliberately.

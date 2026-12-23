@@ -1,4 +1,7 @@
-"""Customer portal sign-in with mobile number and SMS one-time code.
+"""Customer portal sign-in: mobile number + 4-digit PIN, or mobile number + SMS one-time code.
+
+settings.PORTAL_LOGIN_METHOD chooses which one the portal offers ("pin" by
+default, because it needs no paid SMS service).
 
 Customers are not Django staff users: a signed-in customer is stored in the
 session under CUSTOMER_SESSION_KEY together with the restaurant it belongs
@@ -17,10 +20,83 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from . import ratelimit
-from .models import Customer, OTPVerification, normalize_mobile
+from .models import Customer, OTPVerification, normalize_mobile, pin_problem
 from .sms import SMSDeliveryError, SMSNotConfigured, send_sms
 
 CUSTOMER_SESSION_KEY = "portal_customer"
+WRONG_PIN = "That mobile number and PIN do not match. If you joined at the counter, ask the staff to set your PIN."
+
+
+def uses_pin():
+    return getattr(settings, "PORTAL_LOGIN_METHOD", "pin") == "pin"
+
+
+# --------------------------------------------------------------------------- PIN sign-in
+
+
+def _pin_key(restaurant_id, mobile):
+    return f"{restaurant_id}:{mobile}"
+
+
+def authenticate_pin(request, restaurant, *, mobile, pin):
+    """Return the customer for a correct mobile + PIN, else raise ValidationError.
+
+    Wrong PINs are counted per mobile number (locked for PIN_LOCK_SECONDS after
+    PIN_MAX_FAILURES) and per IP address. Unknown numbers and numbers without a
+    PIN get the same answer as a wrong PIN, so numbers cannot be probed.
+    Must be called inside restaurant_context(restaurant.pk).
+    """
+    mobile = normalize_mobile(mobile)
+    if not mobile:
+        raise ValidationError("Enter a valid 10-digit mobile number, e.g. 98XXXXXXXX.")
+    ip = ratelimit.client_ip(request)
+    key = _pin_key(restaurant.pk, mobile)
+    minutes = max(settings.PIN_LOCK_SECONDS // 60, 1)
+    if ratelimit.is_blocked("pin-mobile", key, settings.PIN_MAX_FAILURES):
+        raise ValidationError(f"Too many wrong PINs for this number. Try again in {minutes} minutes or ask the staff.")
+    if ratelimit.is_blocked("pin-ip", ip, settings.PIN_MAX_FAILURES_PER_IP):
+        raise ValidationError("Too many wrong PINs from this connection. Try again later.")
+
+    customer = Customer.objects.filter(mobile=mobile).first()
+    pin = str(pin or "").strip()
+    if customer is not None and customer.check_portal_pin(pin):
+        ratelimit.reset("pin-mobile", key)
+        return customer
+
+    ratelimit.hit("pin-ip", ip, settings.PIN_MAX_FAILURES_PER_IP, window=settings.PIN_LOCK_SECONDS)
+    ratelimit.hit("pin-mobile", key, settings.PIN_MAX_FAILURES, window=settings.PIN_LOCK_SECONDS)
+    if ratelimit.is_blocked("pin-mobile", key, settings.PIN_MAX_FAILURES):
+        raise ValidationError(f"Too many wrong PINs for this number. Try again in {minutes} minutes or ask the staff.")
+    raise ValidationError(WRONG_PIN)
+
+
+def set_pin(customer, pin):
+    """Validate and save a new PIN for the customer, and lift any wrong-PIN lock."""
+    problem = pin_problem(pin)
+    if problem:
+        raise ValidationError(problem)
+    customer.set_portal_pin(str(pin).strip())
+    customer.save(update_fields=["portal_pin"])
+    if customer.mobile:
+        ratelimit.reset("pin-mobile", _pin_key(customer.restaurant_id, customer.mobile))
+
+
+def register_with_pin(*, name, mobile, pin):
+    """Create a portal customer with a PIN. Raises ValidationError if the number is taken."""
+    problem = pin_problem(pin)
+    if problem:
+        raise ValidationError(problem)
+    customer = Customer(name=name, phone=mobile)
+    customer.set_portal_pin(str(pin).strip())
+    try:
+        with transaction.atomic():
+            customer.save()
+    except IntegrityError as exc:
+        raise ValidationError("This mobile number is already registered. Sign in instead.") from exc
+    return customer
+
+
+# --------------------------------------------------------------------------- SMS one-time codes
 
 
 def _hash_code(code, salt):

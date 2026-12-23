@@ -703,3 +703,6 @@ body{background:#fbfaef;color:var(--ink)}
 .pos-reward.applied .text-button{color:#fff}
 .pos-reward-apply{display:flex;gap:6px;align-items:center}
 .pos-reward-apply .form-select{width:auto;max-width:160px}
+.pos-customer-card-actions{display:flex;gap:10px;flex:none}
+.pos-customer-pin{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pos-customer-pin .form-control{flex:1 1 120px;letter-spacing:.3em}

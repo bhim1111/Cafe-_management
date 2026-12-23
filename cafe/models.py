@@ -366,6 +366,12 @@ class Customer(TenantOwnedModel):
     lifetime_stamps_earned = models.IntegerField(default=0)
     portal_joined_at = models.DateTimeField(null=True, blank=True)
     last_portal_login_at = models.DateTimeField(null=True, blank=True)
+    portal_pin = models.CharField(
+        max_length=128,
+        blank=True,
+        editable=False,
+        help_text="Hashed 4-digit PIN for the customer portal (never stored in plain text).",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -409,6 +415,36 @@ class Customer(TenantOwnedModel):
     @property
     def available_stamps(self):
         return max(0, self.stamps_balance)
+
+    @property
+    def has_portal_pin(self):
+        return bool(self.portal_pin)
+
+    def set_portal_pin(self, raw_pin):
+        """Hash and store a PIN (call pin_problem() first). Does not save."""
+        from django.contrib.auth.hashers import make_password
+
+        self.portal_pin = make_password(raw_pin)
+
+    def check_portal_pin(self, raw_pin):
+        from django.contrib.auth.hashers import check_password
+
+        if not self.portal_pin or not raw_pin:
+            return False
+        return check_password(raw_pin, self.portal_pin)
+
+
+WEAK_PINS = {"1234", "4321", "0123", "3210", "1212", "2580", "6969", "1004", "2000"}
+
+
+def pin_problem(raw_pin):
+    """Return a user-facing message if the PIN is not acceptable, else ''."""
+    pin = str(raw_pin or "").strip()
+    if len(pin) != 4 or not pin.isdigit():
+        return "The PIN must be exactly 4 digits."
+    if len(set(pin)) == 1 or pin in WEAK_PINS:
+        return "That PIN is too easy to guess. Choose another 4 digits."
+    return ""
 
 
 class CreditTransaction(TenantOwnedModel):

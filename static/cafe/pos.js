@@ -295,7 +295,8 @@
 
   // ----- customer lookup, quick registration and loyalty card -----
   function customerMeta(customer) {
-    return [customer.mobile, customer.tier].filter(Boolean).join(" · ");
+    const pin = loyaltyRules.portalPin ? (customer.has_pin ? "PIN set" : "no portal PIN") : "";
+    return [customer.mobile, customer.tier, pin].filter(Boolean).join(" · ");
   }
 
   function selectCustomer(customer) {
@@ -307,6 +308,8 @@
     if (customerResultsNode) customerResultsNode.hidden = true;
     if (customerNewForm) customerNewForm.hidden = true;
     if (customerSearchNode) customerSearchNode.value = "";
+    const pinForm = document.getElementById("customerPinForm");
+    if (pinForm) pinForm.hidden = true;
     render();
   }
 
@@ -317,6 +320,8 @@
     const c = selectedCustomer;
     document.getElementById("customerCardName").textContent = c.name;
     document.getElementById("customerCardMeta").textContent = customerMeta(c);
+    const pinToggle = document.getElementById("customerPinToggle");
+    if (pinToggle) pinToggle.textContent = c.has_pin ? "Reset PIN" : "Set PIN";
     document.getElementById("customerPoints").textContent = c.points;
     document.getElementById("customerPointsValue").textContent = loyaltyRules.enabled ? ` = ${money(c.points_value)}` : " (programme off)";
     const stampsWrap = document.getElementById("customerStampsWrap");
@@ -347,6 +352,18 @@
         customerSearchNode.focus();
         return;
       }
+      if (event.target.closest("#customerPinToggle")) {
+        const pinForm = document.getElementById("customerPinForm");
+        pinForm.hidden = !pinForm.hidden;
+        document.getElementById("customerPinError").textContent = "";
+        document.getElementById("customerPinInput").value = "";
+        if (!pinForm.hidden) document.getElementById("customerPinInput").focus();
+        return;
+      }
+      if (event.target.closest("#customerPinCancel")) {
+        document.getElementById("customerPinForm").hidden = true;
+        return;
+      }
       if (event.target.closest("[data-reward-remove]")) {
         selectedReward = null;
         render();
@@ -358,6 +375,35 @@
         const productId = customerCardNode.querySelector(`[data-reward-product="${reward.id}"]`).value;
         selectedReward = {id: reward.id, name: reward.name, productId, productName: productPrices.get(productId)?.name || "item", value: productPrices.get(productId)?.price || 0};
         render();
+      }
+    });
+  }
+
+  const customerPinForm = document.getElementById("customerPinForm");
+  if (customerPinForm) {
+    customerPinForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!selectedCustomer) return;
+      const errorNode = document.getElementById("customerPinError");
+      const button = customerPinForm.querySelector("button[type=submit]");
+      button.disabled = true;
+      errorNode.textContent = "";
+      try {
+        const response = await fetch(config.customerPinUrl.replace("/0/", `/${selectedCustomer.id}/`), {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
+          body: JSON.stringify({pin: document.getElementById("customerPinInput").value}),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not save the PIN.");
+        selectedCustomer = {...selectedCustomer, ...data.customer};
+        customerPinForm.hidden = true;
+        messageNode.textContent = `Portal PIN saved for ${selectedCustomer.name}.`;
+        render();
+      } catch (error) {
+        errorNode.textContent = error.message;
+      } finally {
+        button.disabled = false;
       }
     });
   }
@@ -396,6 +442,8 @@
     document.getElementById("newCustomerMobile").value = digits.length >= 7 ? digits : "";
     document.getElementById("newCustomerName").value = digits.length >= 7 ? "" : query;
     document.getElementById("customerNewError").textContent = "";
+    const newPin = document.getElementById("newCustomerPin");
+    if (newPin) newPin.value = "";
     (digits.length >= 7 ? document.getElementById("newCustomerName") : document.getElementById("newCustomerMobile")).focus();
   }
 
@@ -426,7 +474,11 @@
         const response = await fetch(config.customerRegisterUrl, {
           method: "POST",
           headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
-          body: JSON.stringify({name: document.getElementById("newCustomerName").value, mobile: document.getElementById("newCustomerMobile").value}),
+          body: JSON.stringify({
+            name: document.getElementById("newCustomerName").value,
+            mobile: document.getElementById("newCustomerMobile").value,
+            pin: document.getElementById("newCustomerPin")?.value || "",
+          }),
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Could not register the customer.");

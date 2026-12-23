@@ -82,3 +82,8 @@
 .portal-tabbar a i{font-size:18px}
 .portal-tabbar a.active{color:#630132;background:#f4e9ef}
 @media (min-width:768px){.portal-main{padding-top:28px}}
+
+/* PIN sign-in */
+.portal-pin-input{letter-spacing:.5em;font-size:1.25rem;text-align:center;font-variant-numeric:tabular-nums}
+.portal-pin-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.portal-hint{font-size:.82rem;color:#8a7d82;margin:.6rem 0 0}

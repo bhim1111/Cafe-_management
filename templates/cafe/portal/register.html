@@ -5,7 +5,7 @@
   <div class="portal-auth-icon"><i class="fa-solid fa-gift"></i></div>
   <h1>Join the rewards club</h1>
   <p class="muted">Earn {{ rules.earn_points }} point{{ rules.earn_points|pluralize }} for every {{ cafe.currency }} {{ rules.earn_spend_amount|floatformat:"-2" }} you spend{% if rules.stamps_enabled %}, and collect stamps for free treats{% endif %}.</p>
-  {% if not sms_ready %}<div class="alert alert-warning">SMS sign-in isn't switched on yet. Ask the cafe staff to register you at the counter.</div>{% endif %}
+  {% if not uses_pin and not sms_ready %}<div class="alert alert-warning">SMS sign-in isn't switched on yet. Ask the cafe staff to register you at the counter.</div>{% endif %}
   {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors|join:" " }}</div>{% endif %}
   <form method="post" novalidate>{% csrf_token %}
     <label class="form-label" for="id_name">Your name</label>
@@ -14,9 +14,20 @@
     <label class="form-label mt-3" for="id_mobile">Mobile number</label>
     <div class="portal-phone-input"><span>+977</span><input id="id_mobile" name="mobile" class="form-control{% if form.mobile.errors %} is-invalid{% endif %}" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="98XXXXXXXX" value="{{ form.mobile.value|default:'' }}" maxlength="15" required></div>
     {% for error in form.mobile.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+    {% if uses_pin %}
+    <div class="portal-pin-pair mt-3">
+      <div><label class="form-label" for="id_pin">{{ form.pin.label }}</label><input id="id_pin" name="pin" type="password" class="form-control portal-pin-input{% if form.pin.errors %} is-invalid{% endif %}" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••" required></div>
+      <div><label class="form-label" for="id_pin_confirm">{{ form.pin_confirm.label }}</label><input id="id_pin_confirm" name="pin_confirm" type="password" class="form-control portal-pin-input{% if form.pin_confirm.errors %} is-invalid{% endif %}" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••" required></div>
+    </div>
+    {% for error in form.pin.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+    {% for error in form.pin_confirm.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+    <p class="portal-hint">You'll use this PIN with your mobile number to sign in. Don't share it.</p>
+    <button class="btn btn-coffee w-100 mt-2 portal-submit">Join now</button>
+    {% else %}
     <button class="btn btn-coffee w-100 mt-3 portal-submit" {% if not sms_ready %}disabled{% endif %}>Send me a code</button>
+    {% endif %}
   </form>
   <p class="portal-switch">Already a member? <a href="{% url 'portal-login' portal_slug %}">Sign in</a></p>
 </section>
-<script>document.querySelector("form").addEventListener("submit",e=>{const b=e.target.querySelector("button");b.disabled=true;b.textContent="Sending…";});</script>
+<script>document.querySelector("form").addEventListener("submit",e=>{const b=e.target.querySelector("button");b.disabled=true;b.textContent="{% if uses_pin %}Joining…{% else %}Sending…{% endif %}";});</script>
 {% endblock %}

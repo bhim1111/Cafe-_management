@@ -3194,7 +3194,7 @@ class KitchenDisplayTests(TestCase):
         self.assertContains(response, "1 unfinished order from earlier days is not shown here")
 
 
-@override_settings(SMS_BACKEND="console", SMS_ALLOW_CONSOLE=True, OTP_RESEND_SECONDS=60)
+@override_settings(PORTAL_LOGIN_METHOD="otp", SMS_BACKEND="console", SMS_ALLOW_CONSOLE=True, OTP_RESEND_SECONDS=60)
 class LoyaltyPortalTests(TestCase):
     """Customer portal, OTP sign-in, points, stamps, rewards, refunds and permissions."""
 
@@ -3592,6 +3592,156 @@ class LoyaltyPortalTests(TestCase):
         self.assertContains(receipt, "Rewards club")
         self.assertContains(receipt, "Points earned: 20")
         self.assertContains(receipt, "Stamps earned: 2")
+
+
+@override_settings(PORTAL_LOGIN_METHOD="pin", PIN_MAX_FAILURES=5, PIN_MAX_FAILURES_PER_IP=30)
+class PortalPinSignInTests(TestCase):
+    """Customer portal sign-in with mobile number + 4-digit PIN (no SMS)."""
+
+    def setUp(self):
+        from cafe import loyalty as loyalty_service
+
+        cache.clear()
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant,
+            defaults={"trial_ends_at": timezone.now() + timedelta(days=14)},
+        )
+        rules = loyalty_service.get_settings()
+        rules.is_enabled = True
+        rules.portal_enabled = True
+        rules.save()
+        self.customer = Customer.objects.create(name="Sita Rai", phone="9801234567")
+        self.cashier = get_user_model().objects.create_user(username="pin-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        self.waiter = get_user_model().objects.create_user(username="pin-waiter", password="long-safe-password")
+        StaffProfile.objects.create(user=self.waiter, role=StaffProfile.Role.WAITER)
+
+    def portal(self, name, *args):
+        return reverse(name, args=[self.restaurant.slug, *args])
+
+    def test_join_with_pin_signs_in_and_stores_only_a_hash(self):
+        page = self.client.get(self.portal("portal-register"))
+        self.assertContains(page, "Choose a 4-digit PIN")
+        self.assertNotContains(page, "Send me a code")
+        response = self.client.post(
+            self.portal("portal-register"),
+            {"name": "Hari Thapa", "mobile": "+977 980-000-1111", "pin": "4826", "pin_confirm": "4826"},
+        )
+        self.assertRedirects(response, self.portal("portal-dashboard"))
+        customer = Customer.objects.get(mobile="9800001111")
+        self.assertTrue(customer.has_portal_pin)
+        self.assertNotIn("4826", customer.portal_pin)
+        self.assertTrue(customer.check_portal_pin("4826"))
+        self.assertIsNotNone(customer.portal_joined_at)
+        self.assertEqual(OTPVerification.objects.count(), 0)
+
+    def test_join_rejects_weak_mismatched_or_taken(self):
+        weak = self.client.post(
+            self.portal("portal-register"), {"name": "Hari", "mobile": "9800001111", "pin": "1111", "pin_confirm": "1111"}
+        )
+        self.assertContains(weak, "too easy to guess", status_code=400)
+        mismatch = self.client.post(
+            self.portal("portal-register"), {"name": "Hari", "mobile": "9800001111", "pin": "4826", "pin_confirm": "4827"}
+        )
+        self.assertContains(mismatch, "do not match", status_code=400)
+        taken = self.client.post(
+            self.portal("portal-register"), {"name": "Copy", "mobile": "9801234567", "pin": "4826", "pin_confirm": "4826"}
+        )
+        self.assertContains(taken, "already a member", status_code=400)
+        self.assertFalse(Customer.objects.filter(mobile="9800001111").exists())
+
+    def test_sign_in_with_pin_and_wrong_pin(self):
+        self.customer.set_portal_pin("4826")
+        self.customer.save()
+        wrong = self.client.post(self.portal("portal-login"), {"mobile": "9801234567", "pin": "0000"})
+        self.assertContains(wrong, "do not match", status_code=400)
+        self.assertRedirects(self.client.get(self.portal("portal-dashboard")), self.portal("portal-login"))
+        ok = self.client.post(self.portal("portal-login"), {"mobile": "980-123-4567", "pin": "4826"})
+        self.assertRedirects(ok, self.portal("portal-dashboard"))
+        self.assertContains(self.client.get(self.portal("portal-dashboard")), "Sita Rai")
+
+    def test_unknown_number_and_no_pin_look_like_wrong_pin(self):
+        unknown = self.client.post(self.portal("portal-login"), {"mobile": "9811111111", "pin": "4826"})
+        no_pin = self.client.post(self.portal("portal-login"), {"mobile": "9801234567", "pin": "4826"})
+        self.assertContains(unknown, "do not match", status_code=400)
+        self.assertContains(no_pin, "do not match", status_code=400)
+
+    def test_number_locks_after_five_wrong_pins(self):
+        self.customer.set_portal_pin("4826")
+        self.customer.save()
+        for _ in range(4):
+            self.client.post(self.portal("portal-login"), {"mobile": "9801234567", "pin": "9999"})
+        fifth = self.client.post(self.portal("portal-login"), {"mobile": "9801234567", "pin": "9999"})
+        self.assertContains(fifth, "Too many wrong PINs", status_code=400)
+        locked = self.client.post(self.portal("portal-login"), {"mobile": "9801234567", "pin": "4826"})
+        self.assertContains(locked, "Too many wrong PINs", status_code=400)
+        # Staff setting a new PIN at the counter lifts the lock.
+        self.client.force_login(self.cashier)
+        reset = self.client.post(
+            reverse("pos-customer-pin", args=[self.customer.pk]), data='{"pin": "5937"}', content_type="application/json"
+        )
+        self.assertEqual(reset.status_code, 200)
+        self.assertTrue(reset.json()["customer"]["has_pin"])
+        self.client.logout()
+        ok = self.client.post(self.portal("portal-login"), {"mobile": "9801234567", "pin": "5937"})
+        self.assertRedirects(ok, self.portal("portal-dashboard"))
+
+    def test_cashier_sets_pin_at_registration_and_waiter_cannot(self):
+        self.client.force_login(self.cashier)
+        weak = self.client.post(
+            reverse("pos-customer-register"),
+            data='{"name": "Ram", "mobile": "9800002222", "pin": "1234"}',
+            content_type="application/json",
+        )
+        self.assertEqual(weak.status_code, 400)
+        created = self.client.post(
+            reverse("pos-customer-register"),
+            data='{"name": "Ram", "mobile": "9800002222", "pin": "4826"}',
+            content_type="application/json",
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertTrue(Customer.objects.get(mobile="9800002222").check_portal_pin("4826"))
+        self.assertTrue(created.json()["customer"]["has_pin"])
+        self.client.force_login(self.waiter)
+        denied = self.client.post(
+            reverse("pos-customer-pin", args=[self.customer.pk]), data='{"pin": "4826"}', content_type="application/json"
+        )
+        self.assertEqual(denied.status_code, 403)
+        self.customer.refresh_from_db()
+        self.assertFalse(self.customer.has_portal_pin)
+
+    def test_customer_changes_pin_in_profile(self):
+        self.customer.set_portal_pin("4826")
+        self.customer.save()
+        self.client.post(self.portal("portal-login"), {"mobile": "9801234567", "pin": "4826"})
+        wrong = self.client.post(
+            self.portal("portal-profile"),
+            {"action": "pin", "current_pin": "0000", "new_pin": "5937", "new_pin_confirm": "5937"},
+        )
+        self.assertContains(wrong, "current PIN is not right", status_code=400)
+        ok = self.client.post(
+            self.portal("portal-profile"),
+            {"action": "pin", "current_pin": "4826", "new_pin": "5937", "new_pin_confirm": "5937"},
+        )
+        self.assertRedirects(ok, self.portal("portal-profile"))
+        self.customer.refresh_from_db()
+        self.assertTrue(self.customer.check_portal_pin("5937"))
+
+    def test_verify_page_is_off_and_pin_is_cafe_specific(self):
+        self.assertRedirects(self.client.get(self.portal("portal-verify")), self.portal("portal-login"))
+        self.customer.set_portal_pin("4826")
+        self.customer.save()
+        other = Restaurant.objects.create(name="Other Pin Cafe", slug="other-pin-cafe")
+        with restaurant_context(other.pk):
+            from cafe import loyalty as loyalty_service
+
+            loyalty_service.get_settings()
+        response = self.client.post(reverse("portal-login", args=[other.slug]), {"mobile": "9801234567", "pin": "4826"})
+        self.assertContains(response, "do not match", status_code=400)
 
 
 class ConcurrentRedemptionTests(TransactionTestCase):

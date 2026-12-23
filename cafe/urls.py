@@ -53,6 +53,7 @@ urlpatterns = [
     path("pos/customers/search/", loyalty_views.POSCustomerSearchView.as_view(), name="pos-customer-search"),
     path("pos/customers/register/", loyalty_views.POSCustomerRegisterView.as_view(), name="pos-customer-register"),
     path("pos/customers/<int:pk>/loyalty/", loyalty_views.POSCustomerLoyaltyView.as_view(), name="pos-customer-loyalty"),
+    path("pos/customers/<int:pk>/pin/", loyalty_views.POSCustomerPinView.as_view(), name="pos-customer-pin"),
     path("orders/<int:pk>/refund/", loyalty_views.OrderRefundView.as_view(), name="order-refund"),
     path("c/<slug:slug>/", portal_views.PortalDashboardView.as_view(), name="portal-dashboard"),
     path("c/<slug:slug>/login/", portal_views.PortalLoginView.as_view(), name="portal-login"),

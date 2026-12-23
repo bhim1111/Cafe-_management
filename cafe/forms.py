@@ -12,6 +12,7 @@ from django.db.models import Q
 
 from .tenant_context import get_current_restaurant_id, restaurant_context_is_unset
 from .models import (
+    pin_problem,
     LoyaltySettings,
     Reward,
     normalize_mobile,
@@ -386,6 +387,78 @@ class QuickCustomerForm(forms.Form):
         return cleaned
 
 
+def _pin_widget():
+    return forms.PasswordInput(
+        attrs={
+            "class": "form-control portal-pin-input",
+            "inputmode": "numeric",
+            "pattern": "[0-9]*",
+            "maxlength": "4",
+            "autocomplete": "off",
+            "placeholder": "••••",
+        }
+    )
+
+
+class PortalJoinForm(QuickCustomerForm):
+    """Customer self-registration on the portal with a 4-digit PIN."""
+
+    pin = forms.CharField(label="Choose a 4-digit PIN", widget=_pin_widget())
+    pin_confirm = forms.CharField(label="Type the PIN again", widget=_pin_widget())
+
+    def clean_mobile(self):
+        mobile = normalize_mobile(self.cleaned_data["mobile"])
+        if not mobile:
+            raise ValidationError("Enter a valid 10-digit mobile number, e.g. 98XXXXXXXX.")
+        if Customer.objects.filter(mobile=mobile).exists():
+            raise ValidationError(
+                "This number is already a member. Sign in, or if you joined at the counter, ask the staff to set your PIN."
+            )
+        return mobile
+
+    def clean_pin(self):
+        pin = self.cleaned_data["pin"].strip()
+        problem = pin_problem(pin)
+        if problem:
+            raise ValidationError(problem)
+        return pin
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("pin") and cleaned.get("pin") != (cleaned.get("pin_confirm") or "").strip():
+            self.add_error("pin_confirm", "The two PINs do not match.")
+        return cleaned
+
+
+class PortalPinChangeForm(forms.Form):
+    current_pin = forms.CharField(label="Current PIN", widget=_pin_widget())
+    new_pin = forms.CharField(label="New PIN", widget=_pin_widget())
+    new_pin_confirm = forms.CharField(label="Type the new PIN again", widget=_pin_widget())
+
+    def __init__(self, *args, customer=None, **kwargs):
+        self.customer = customer
+        super().__init__(*args, **kwargs)
+
+    def clean_current_pin(self):
+        pin = self.cleaned_data["current_pin"].strip()
+        if not self.customer.check_portal_pin(pin):
+            raise ValidationError("Your current PIN is not right.")
+        return pin
+
+    def clean_new_pin(self):
+        pin = self.cleaned_data["new_pin"].strip()
+        problem = pin_problem(pin)
+        if problem:
+            raise ValidationError(problem)
+        return pin
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("new_pin") and cleaned.get("new_pin") != (cleaned.get("new_pin_confirm") or "").strip():
+            self.add_error("new_pin_confirm", "The two PINs do not match.")
+        return cleaned
+
+
 class CafeSettingsForm(BootstrapModelForm):
     class Meta:
         model = CafeSettings
@@ -706,10 +779,23 @@ class RewardForm(BootstrapModelForm):
         model = Reward
         fields = ["name", "description", "stamps_required", "products", "is_active"]
         widgets = {"products": forms.CheckboxSelectMultiple}
-        labels = {"products": "Free item choices"}
+        labels = {
+            "name": "Reward name",
+            "products": "Free item choices",
+            "is_active": "Active (customers can claim it)",
+        }
+        help_texts = {
+            "name": "The name of the reward, not a customer. Example: Free Coffee.",
+            "description": "Optional. Shown to customers in the portal.",
+            "stamps_required": "How many stamps a customer needs to claim this reward.",
+            "products": "Tick the items the customer may choose for free.",
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["name"].widget.attrs["placeholder"] = "e.g. Free Coffee"
+        self.fields["description"].widget.attrs["placeholder"] = "e.g. Any hot coffee on us after 10 stamps"
+        self.fields["stamps_required"].widget.attrs["placeholder"] = "e.g. 10"
         self.fields["products"].queryset = Product.objects.select_related("category").order_by("category__name", "name")
         self.fields["products"].widget.attrs.pop("class", None)
 
