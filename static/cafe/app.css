@@ -738,3 +738,4 @@ body{background:#fbfaef;color:var(--ink)}
 .thermal-preview .rc-box{border:1px dashed #000;padding:5px;margin-top:5px;text-align:center}
 @media print{.thermal-preview.thermal-58{width:58mm}}
 .kot-auto-toggle{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:600;color:#766d65;background:#fff;border:1px solid var(--line);border-radius:30px;padding:7px 11px;cursor:pointer}.kot-auto-toggle input{accent-color:var(--coffee)}
+.pos-reward-alert.pos-reward-alert-hold{background:#fbeaea;border-color:#e3a6a0;color:#7a2a22;animation:none}.pos-reward-alert.pos-reward-alert-hold i{color:#b5463c}

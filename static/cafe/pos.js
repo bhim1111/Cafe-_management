@@ -337,7 +337,7 @@
       ? `<div class="pos-reward-alert" role="status"><i class="fa-solid fa-bell"></i><span><strong>Reward ready!</strong> Tell ${escapeHtml(c.name)}: ${unlocked.map((reward) => escapeHtml(reward.name)).join(", ")} can be claimed on this order.</span></div>`
       : "";
     const onHold = (c.rewards || []).filter((reward) => reward.enough_stamps && !reward.unlocked);
-    const holdHtml = onHold.map((reward) => `<div class="pos-reward"><span><i class="fa-solid fa-circle-pause"></i> ${escapeHtml(reward.name)} on hold</span><small>Enough stamps, but its free item isn't on the menu. Ask an admin to fix the reward.</small></div>`).join("");
+    const holdHtml = onHold.map((reward) => `<div class="pos-reward-alert pos-reward-alert-hold" role="status"><i class="fa-solid fa-triangle-exclamation"></i><span><strong>${escapeHtml(c.name)} has enough stamps for ${escapeHtml(reward.name)}</strong>, but it can't be claimed: none of its free items are on the menu. An admin must open Loyalty → Rewards → ${escapeHtml(reward.name)} and tick a product that is on sale.</span></div>`).join("");
     rewardsNode.innerHTML = alertHtml + holdHtml + unlocked.map((reward) => {
       const eligible = [...new Set([...cart.values()].map((item) => item.productId))].filter((id) => reward.product_ids.includes(Number(id)));
       const applied = selectedReward && selectedReward.id === reward.id;
