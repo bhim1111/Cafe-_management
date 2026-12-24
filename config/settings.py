@@ -123,6 +123,10 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # Without them, photos are saved on the server's own disk instead of crashing the
 # upload. On Render's free plan that disk is wiped on every deploy or restart, so set
 # CLOUDINARY_URL there to keep photos.
+# Clean up values pasted into Render with spaces, quotes or a line break.
+for _name in ("CLOUDINARY_URL", "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"):
+    if os.environ.get(_name):
+        os.environ[_name] = "".join(os.environ[_name].split()).strip("\"'")
 CLOUDINARY_CONFIGURED = bool(
     os.environ.get("CLOUDINARY_URL")
     or (
