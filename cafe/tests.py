@@ -4693,3 +4693,24 @@ class ProductSizeTests(TestCase):
         response = self.client.post(reverse("product-add"), data)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Product.objects.get(name="Calzone").variants.count(), 2)
+
+    @override_settings(
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        }
+    )
+    def test_editor_shows_reason_when_photo_storage_fails(self):
+        self.client.force_login(self.manager)
+        buffer = BytesIO()
+        Image.new("RGB", (20, 20), (200, 100, 50)).save(buffer, format="JPEG")
+        data = self.editor_data(sizes=[{"name": "Small", "price": "200", "default": True}])
+        data["image"] = SimpleUploadedFile("pizza.jpg", buffer.getvalue(), content_type="image/jpeg")
+        from django.core.files.storage import FileSystemStorage
+
+        with mock.patch.object(FileSystemStorage, "_save", side_effect=RuntimeError("Invalid api_key")):
+            with self.assertLogs("cafe.views", level="ERROR"):
+                response = self.client.post(reverse("product-add"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "The photo could not be uploaded (Invalid api_key)")
+        self.assertFalse(Product.objects.filter(name="Pizza").exists())

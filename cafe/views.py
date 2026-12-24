@@ -988,6 +988,31 @@ class ProductEditorMixin:
         if has_sizes and not kept:
             form.add_error("has_sizes", "Add at least one size, or switch sizes off.")
             return self.render_to_response(self.get_context_data(form=form, variant_formset=formset))
+        original_object = self.object
+        try:
+            product = self._save_product(form, formset, has_sizes, kept)
+        except Exception as exc:
+            # A photo that cannot be stored (for example wrong Cloudinary keys) used
+            # to end in a plain "Server Error" page. Show the reason on the form instead.
+            if "image" not in form.changed_data:
+                raise
+            logger.exception("Product photo upload failed")
+            self.object = original_object
+            reason = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else exc.__class__.__name__
+            form.add_error(
+                "image",
+                f"The photo could not be uploaded ({reason}). Everything else is fine: "
+                "save without a photo, or ask the admin to check the photo storage (CLOUDINARY_URL on Render).",
+            )
+            return self.render_to_response(self.get_context_data(form=form, variant_formset=formset))
+        sizes = product.variants.count()
+        messages.success(
+            self.request,
+            f"{product.name} saved" + (f" with {sizes} size{'s' if sizes != 1 else ''}." if sizes else "."),
+        )
+        return redirect(self.success_url)
+
+    def _save_product(self, form, formset, has_sizes, kept):
         with transaction.atomic():
             product = form.save(commit=False)
             if has_sizes:
@@ -1015,12 +1040,7 @@ class ProductEditorMixin:
                         variant_form.instance.delete()
             else:
                 ProductVariant.objects.filter(product=product).delete()
-        sizes = product.variants.count()
-        messages.success(
-            self.request,
-            f"{product.name} saved" + (f" with {sizes} size{'s' if sizes != 1 else ''}." if sizes else "."),
-        )
-        return redirect(self.success_url)
+        return product
 
 
 class ProductCreateView(ManagerRequiredMixin, ProductEditorMixin, CreateView):
