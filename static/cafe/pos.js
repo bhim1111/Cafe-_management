@@ -329,14 +329,16 @@
     const stampsWrap = document.getElementById("customerStampsWrap");
     stampsWrap.hidden = !loyaltyRules.stampsEnabled;
     document.getElementById("customerStamps").textContent = c.stamps;
-    const next = (c.rewards || []).find((reward) => !reward.unlocked);
+    const next = (c.rewards || []).find((reward) => !reward.enough_stamps);
     document.getElementById("customerStampsHint").textContent = next ? ` · ${next.stamps_required - c.stamps} to ${next.name}` : "";
     const rewardsNode = document.getElementById("customerRewards");
     const unlocked = (c.rewards || []).filter((reward) => reward.unlocked);
     const alertHtml = unlocked.length && !selectedReward
       ? `<div class="pos-reward-alert" role="status"><i class="fa-solid fa-bell"></i><span><strong>Reward ready!</strong> Tell ${escapeHtml(c.name)}: ${unlocked.map((reward) => escapeHtml(reward.name)).join(", ")} can be claimed on this order.</span></div>`
       : "";
-    rewardsNode.innerHTML = alertHtml + unlocked.map((reward) => {
+    const onHold = (c.rewards || []).filter((reward) => reward.enough_stamps && !reward.unlocked);
+    const holdHtml = onHold.map((reward) => `<div class="pos-reward"><span><i class="fa-solid fa-circle-pause"></i> ${escapeHtml(reward.name)} on hold</span><small>Enough stamps, but its free item isn't on the menu. Ask an admin to fix the reward.</small></div>`).join("");
+    rewardsNode.innerHTML = alertHtml + holdHtml + unlocked.map((reward) => {
       const eligible = [...new Set([...cart.values()].map((item) => item.productId))].filter((id) => reward.product_ids.includes(Number(id)));
       const applied = selectedReward && selectedReward.id === reward.id;
       if (applied) {

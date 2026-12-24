@@ -2,5 +2,9 @@
   <div class="portal-stamp-grid" style="--stamp-cols: {% if stamp_slots.size > 10 %}6{% else %}5{% endif %}">
     {% for filled in stamp_slots.slots %}<span class="portal-stamp{% if filled %} filled{% endif %}">{% if filled %}<i class="fa-solid fa-mug-hot"></i>{% else %}{{ forloop.counter }}{% endif %}</span>{% endfor %}
   </div>
-  <p class="portal-stamp-caption"><strong>{{ stamp_slots.filled }} of {{ stamp_slots.size }}</strong> stamps on this card{% if stamp_slots.remaining %} · {{ stamp_slots.remaining }} more to fill it{% endif %}{% if stamp_slots.full_cards %} · {{ stamp_slots.full_cards }} full card{{ stamp_slots.full_cards|pluralize }} saved{% endif %}</p>
+  {% if stamp_slots.card_full %}
+  <p class="portal-stamp-caption portal-stamp-full"><i class="fa-solid fa-gift"></i> <strong>Card full! {{ stamp_slots.size }} of {{ stamp_slots.size }} stamps.</strong> Claim your reward at the counter.{% if stamp_slots.extra %} You also have {{ stamp_slots.extra }} extra stamp{{ stamp_slots.extra|pluralize }} towards your next card.{% endif %}</p>
+  {% else %}
+  <p class="portal-stamp-caption"><strong>{{ stamp_slots.filled }} of {{ stamp_slots.size }}</strong> stamps · {{ stamp_slots.remaining }} more to fill the card</p>
+  {% endif %}
 </div>

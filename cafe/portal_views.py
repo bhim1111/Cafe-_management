@@ -250,7 +250,7 @@ class PortalDashboardView(PortalView):
     def get(self, request):
         customer = self.customer
         rewards = loyalty.available_rewards(customer)
-        next_reward = next((reward for reward in rewards if not reward.unlocked), None)
+        next_reward = next((reward for reward in rewards if not reward.enough_stamps), None)
         return self.render(
             request,
             {
@@ -259,6 +259,7 @@ class PortalDashboardView(PortalView):
                 "rewards": rewards,
                 "unlocked_rewards": [reward for reward in rewards if reward.unlocked],
                 "next_reward": next_reward,
+                "on_hold_rewards": [reward for reward in rewards if reward.enough_stamps and reward.unavailable],
                 "stamp_slots": _stamp_slots(customer, self.rules),
                 "recent_points": customer.points_transactions.select_related("order")[:5],
                 "recent_orders": Order.objects.filter(customer=customer).select_related("payment")[:5],
@@ -383,14 +384,17 @@ class PortalOrderDetailView(PortalView):
 
 
 def _stamp_slots(customer, rules):
+    """The stamp card to draw. A full card stays full until the reward is claimed."""
     size = rules.stamp_card_size or 10
     available = customer.available_stamps
-    filled = available % size
+    card_full = available >= size
+    filled = size if card_full else available
     return {
         "size": size,
         "filled": filled,
         "remaining": size - filled,
         "slots": [index < filled for index in range(size)],
-        "full_cards": available // size,
+        "card_full": card_full,
+        "extra": available - size if card_full else 0,
         "total": available,
     }

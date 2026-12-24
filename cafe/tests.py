@@ -3302,6 +3302,20 @@ class LoyaltyPortalTests(TestCase):
         self.assertContains(dashboard, "has no free item on the menu")
         self.assertContains(dashboard, reverse("reward-edit", args=[self.reward.pk]))
 
+    def test_full_stamp_card_stays_full_until_claimed(self):
+        self.loyalty.manual_adjustment(self.customer.pk, stamps=11, reason="Eleven coffees", staff=self.admin)
+        self.sign_in(self.customer)
+        page = self.client.get(self.portal("portal-dashboard"))
+        self.assertEqual(page.context["stamp_slots"]["filled"], 10)
+        self.assertContains(page, "Card full!")
+        self.assertContains(page, "1 extra stamp towards your next card")
+        self.assertContains(page, "ready!")
+        self.coffee.is_available = False
+        self.coffee.save()
+        on_hold = self.client.get(self.portal("portal-dashboard"))
+        self.assertContains(on_hold, "but the free item isn")
+        self.assertNotContains(on_hold, "0 more stamps")
+
     # ----- registration & OTP -----
 
     def test_customer_self_registration_with_otp(self):

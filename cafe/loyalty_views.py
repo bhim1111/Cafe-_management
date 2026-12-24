@@ -55,6 +55,7 @@ def customer_payload(customer, rules=None):
                 "name": reward.name,
                 "stamps_required": reward.stamps_required,
                 "unlocked": reward.unlocked,
+                "enough_stamps": reward.enough_stamps,
                 "product_ids": [product.pk for product in reward.items],
                 "item_names": [product.name for product in reward.items],
             }
@@ -159,6 +160,7 @@ class LoyaltyDashboardView(AdminOnlyMixin, TemplateView):
         empty_rewards = list(
             Reward.objects.filter(is_active=True).exclude(products__is_available=True).values_list("name", flat=True)
         )
+        first_empty = Reward.objects.filter(is_active=True).exclude(products__is_available=True).first()
         steps = [
             {"done": rules.is_enabled, "text": "Loyalty programme switched on", "url": reverse("loyalty-settings")},
             {"done": rules.stamps_enabled, "text": "Stamps switched on", "url": reverse("loyalty-settings")},
@@ -171,7 +173,7 @@ class LoyaltyDashboardView(AdminOnlyMixin, TemplateView):
                 "done": active_rewards > 0,
                 "text": f"An active stamp reward with at least one free item, e.g. 10 stamps = Free Coffee "
                 f"({active_rewards} ready)",
-                "url": reverse("reward-add"),
+                "url": reverse("reward-edit", args=[first_empty.pk]) if first_empty else reverse("reward-add"),
             },
         ]
         for name in empty_rewards:
