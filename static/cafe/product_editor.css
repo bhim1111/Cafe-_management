@@ -33,7 +33,14 @@
 .pe-image-preview i { font-size: 28px; }
 .pe-image-preview img { width: 100%; height: 100%; object-fit: cover; }
 .pe-image-btn { position: absolute; right: 10px; bottom: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); cursor: pointer; }
-.pe-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* The real file input covers the whole photo box, so any tap opens the picker directly. */
+.pe-image .pe-file {
+  position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer; font-size: 0; display: block; margin: 0; padding: 0; border: 0;
+}
+.pe-image:hover .pe-image-btn { background: #fff; transform: translateY(-1px); }
+.pe-image:focus-within { box-shadow: 0 0 0 3px rgba(99, 1, 50, .3); }
+.pe-image-btn { pointer-events: none; z-index: 2; transition: transform .15s; }
 
 /* Pricing mode */
 .pe-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
@@ -165,7 +172,4 @@
   }
   .pe-actions .btn { flex: 1; min-width: 0; }
 }
-.pe-image-note { display: block; margin-top: 6px; font-size: 11.5px; color: #8a7d84; }
-.pe-image-preview { cursor: pointer; }
-.pe-image-preview:hover { filter: brightness(.98); }
-.pe-image-preview:focus-visible { outline: 3px solid rgba(99, 1, 50, .35); outline-offset: 2px; }
+.pe-image-note { display: block; margin: -8px 0 14px; font-size: 11.5px; color: #8a7d84; }

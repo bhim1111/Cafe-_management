@@ -18,11 +18,11 @@
     <header class="pe-card-head"><span class="pe-step">1</span><div><h2>Details</h2><p>What guests and staff see.</p></div></header>
     <div class="pe-image" id="peImageDrop">
       <div class="pe-image-preview" id="peImagePreview">{% if form.instance.image %}<img src="{{ form.instance.image.url }}" alt="Current product photo">{% else %}<i class="fa-regular fa-image" aria-hidden="true"></i><span>Add a photo</span>{% endif %}</div>
-      <label class="btn btn-light btn-sm pe-image-btn" for="{{ form.image.id_for_label }}"><i class="fa-solid fa-camera me-1"></i>{% if form.instance.image %}Change{% else %}Upload{% endif %}</label>
-      <input type="file" name="{{ form.image.html_name }}" id="{{ form.image.id_for_label }}" accept="image/*" class="pe-file">
-      <small class="pe-image-note" id="peImageNote" aria-live="polite">JPG, PNG or WebP. Big phone photos are shrunk automatically.</small>
-      {% for error in form.image.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+      <span class="btn btn-light btn-sm pe-image-btn" aria-hidden="true"><i class="fa-solid fa-camera me-1"></i>{% if form.instance.image %}Change{% else %}Upload{% endif %}</span>
+      <input type="file" name="{{ form.image.html_name }}" id="{{ form.image.id_for_label }}" accept="image/*" class="pe-file" aria-label="Choose a product photo" title="Choose a product photo">
     </div>
+    <small class="pe-image-note" id="peImageNote" aria-live="polite">JPG, PNG or WebP. Big phone photos are shrunk automatically.</small>
+    {% for error in form.image.errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
     <div class="pe-field"><label class="form-label" for="{{ form.name.id_for_label }}">Name</label>{{ form.name }}{% for error in form.name.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>
     <div class="pe-field"><label class="form-label" for="{{ form.category.id_for_label }}">Category</label>{{ form.category }}{% for error in form.category.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>
     <div class="pe-field"><label class="form-label" for="{{ form.description.id_for_label }}">Description <span class="pe-optional">optional</span></label>{{ form.description }}</div>

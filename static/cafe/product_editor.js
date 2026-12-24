@@ -267,17 +267,6 @@
     await photoBusy;
   }
   imageInput?.addEventListener("change", () => usePhoto(imageInput.files[0]));
-  // The whole photo box opens the file picker, not only the Upload button.
-  imagePreview.setAttribute("role", "button");
-  imagePreview.setAttribute("tabindex", "0");
-  imagePreview.setAttribute("aria-label", "Choose a product photo");
-  imagePreview.addEventListener("click", () => imageInput?.click());
-  imagePreview.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      imageInput?.click();
-    }
-  });
   // Before saving: drop blank new rows and number the new rows without gaps,
   // so the server never sees a size that was removed on screen.
   function tidySizeRows() {
