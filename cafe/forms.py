@@ -275,6 +275,15 @@ class ProductVariantForm(forms.ModelForm):
             "is_available": forms.CheckboxInput(attrs={"class": "form-check-input", "role": "switch"}),
         }
 
+    def has_changed(self):
+        # A new size row left with no name and no price is ignored, not an error.
+        if not self.instance.pk and self.is_bound:
+            name = (self.data.get(self.add_prefix("name")) or "").strip()
+            price = (self.data.get(self.add_prefix("price")) or "").strip()
+            if not name and not price:
+                return False
+        return super().has_changed()
+
 
 class BaseProductVariantFormSet(forms.BaseInlineFormSet):
     def clean(self):

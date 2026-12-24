@@ -267,6 +267,43 @@
     await photoBusy;
   }
   imageInput?.addEventListener("change", () => usePhoto(imageInput.files[0]));
+  // The whole photo box opens the file picker, not only the Upload button.
+  imagePreview.setAttribute("role", "button");
+  imagePreview.setAttribute("tabindex", "0");
+  imagePreview.setAttribute("aria-label", "Choose a product photo");
+  imagePreview.addEventListener("click", () => imageInput?.click());
+  imagePreview.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      imageInput?.click();
+    }
+  });
+  // Before saving: drop blank new rows and number the new rows without gaps,
+  // so the server never sees a size that was removed on screen.
+  function tidySizeRows() {
+    const initial = Number(form.querySelector('[name="sizes-INITIAL_FORMS"]').value) || 0;
+    rows().forEach((row) => {
+      const id = field(row, "id");
+      if (id && id.value) return;
+      if (!field(row, "name").value.trim() && !field(row, "price").value.trim()) row.remove();
+    });
+    const fresh = rows().filter((row) => !(field(row, "id") && field(row, "id").value));
+    fresh.forEach((row, offset) => {
+      const index = initial + offset;
+      row.querySelectorAll("[name^='sizes-'], [id^='id_sizes-'], label[for^='id_sizes-']").forEach((node) => {
+        ["name", "id", "for"].forEach((attr) => {
+          const value = node.getAttribute(attr);
+          if (value) node.setAttribute(attr, value.replace(/sizes-\d+-/, `sizes-${index}-`));
+        });
+      });
+    });
+    totalForms.value = String(initial + fresh.length);
+    renumber();
+  }
+  form.addEventListener("submit", () => {
+    if (hasSizes.checked) tidySizeRows();
+  });
+
   form.addEventListener("submit", (event) => {
     if (!photoBusy) return;
     // Wait for the photo to finish shrinking, then submit again.

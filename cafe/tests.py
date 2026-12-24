@@ -4670,3 +4670,26 @@ class ProductSizeTests(TestCase):
         self.assertFalse(Product.objects.filter(name="Pizza").exists())
         response = self.client.post(reverse("product-add"), self.editor_data(has_sizes=False))
         self.assertContains(response, "Enter a price, or switch on sizes and add them.")
+
+    def test_editor_ignores_blank_size_rows(self):
+        """A starter row cleared on screen must not block the save (it came back as an empty box)."""
+        self.client.force_login(self.manager)
+        data = self.editor_data(sizes=[
+            {"name": "", "price": ""},
+            {"name": "Small", "price": "200", "default": True},
+            {"name": "Large", "price": "400"},
+        ])
+        response = self.client.post(reverse("product-add"), data)
+        self.assertEqual(response.status_code, 302)
+        pizza = Product.objects.get(name="Pizza")
+        self.assertEqual([size.name for size in pizza.variants.all()], ["Small", "Large"])
+        # A gap in the row numbers (a row removed on screen) is also fine.
+        data = self.editor_data(sizes=[{"name": "Half", "price": "500"}, {"name": "Full", "price": "900"}])
+        data["name"] = "Calzone"
+        gap = {key.replace("sizes-1-", "sizes-2-"): value for key, value in data.items() if key.startswith("sizes-1-")}
+        data = {key: value for key, value in data.items() if not key.startswith("sizes-1-")}
+        data.update(gap)
+        data["sizes-TOTAL_FORMS"] = "3"
+        response = self.client.post(reverse("product-add"), data)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Product.objects.get(name="Calzone").variants.count(), 2)

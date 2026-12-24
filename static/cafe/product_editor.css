@@ -166,3 +166,6 @@
   .pe-actions .btn { flex: 1; min-width: 0; }
 }
 .pe-image-note { display: block; margin-top: 6px; font-size: 11.5px; color: #8a7d84; }
+.pe-image-preview { cursor: pointer; }
+.pe-image-preview:hover { filter: brightness(.98); }
+.pe-image-preview:focus-visible { outline: 3px solid rgba(99, 1, 50, .35); outline-offset: 2px; }
