@@ -1,0 +1,31 @@
+{% extends "cafe/owner/base.html" %}
+{% block title %}Add cafe{% endblock %}
+{% block content %}
+<a class="owner-back" href="{% url 'owner-dashboard' %}">← All cafes</a>
+<div class="owner-heading"><div><p class="eyebrow">NEW CLIENT</p><h1>Add a cafe</h1><p class="muted">Set up a cafe for a client yourself. No email needed: the cafe is ready to use straight away, with a free trial.</p></div></div>
+<div class="row"><div class="col-lg-7">
+<section class="panel-card owner-action">
+  <form method="post" novalidate autocomplete="off">{% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    {% include "cafe/includes/field.html" with field=form.name %}
+    <div class="row g-2">
+      <div class="col-md-6">{% include "cafe/includes/field.html" with field=form.username %}</div>
+      <div class="col-md-6">{% include "cafe/includes/field.html" with field=form.password %}</div>
+      <div class="col-md-8">{% include "cafe/includes/field.html" with field=form.email %}</div>
+      <div class="col-md-4">{% include "cafe/includes/field.html" with field=form.trial_days %}</div>
+    </div>
+    <button class="btn btn-coffee w-100">Create cafe &amp; start trial</button>
+  </form>
+</section>
+</div>
+<div class="col-lg-5"><section class="panel-card mt-4 mt-lg-0">
+  <h2 class="h6">After you create it</h2>
+  <ol class="small mb-0">
+    <li>Give the owner their username and password.</li>
+    <li>They sign in at the normal login page and see their own empty cafe.</li>
+    <li>Help them add their menu, tables and staff.</li>
+    <li>When they pay you, open the cafe here and click <b>Record payment</b>.</li>
+  </ol>
+</section></div>
+</div>
+{% endblock %}

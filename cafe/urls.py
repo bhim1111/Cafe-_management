@@ -8,6 +8,7 @@ urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
     path("signup/", views.RestaurantSignupView.as_view(), name="signup"),
     path("owner/", owner_views.OwnerDashboardView.as_view(), name="owner-dashboard"),
+    path("owner/cafes/new/", owner_views.OwnerCafeCreateView.as_view(), name="owner-cafe-new"),
     path("owner/cafes/<int:pk>/", owner_views.OwnerCafeView.as_view(), name="owner-cafe"),
     path("signup/pending/", views.SignupPendingView.as_view(), name="signup-pending"),
     path("verify-email/<str:token>/", views.EmailVerificationView.as_view(), name="verify-email"),

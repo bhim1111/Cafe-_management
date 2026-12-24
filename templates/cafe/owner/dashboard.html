@@ -2,7 +2,7 @@
 {% load humanize %}
 {% block title %}All cafes{% endblock %}
 {% block content %}
-<div class="owner-heading"><div><p class="eyebrow">YOUR BUSINESS</p><h1>All cafes</h1><p class="muted">Every cafe using your POS, their plan status and the money they've paid you.</p></div></div>
+<div class="owner-heading"><div><p class="eyebrow">YOUR BUSINESS</p><h1>All cafes</h1><p class="muted">Every cafe using your POS, their plan status and the money they've paid you.</p></div><a class="btn btn-coffee" href="{% url 'owner-cafe-new' %}"><i class="fa-solid fa-plus me-1"></i> Add cafe</a></div>
 
 <div class="owner-stats">
   <div class="owner-stat"><small>Money received · {{ this_month_label }}</small><strong>NPR {{ revenue_this_month|floatformat:0|intcomma }}</strong><span>Last month NPR {{ revenue_last_month|floatformat:0|intcomma }}</span></div>
@@ -31,7 +31,7 @@
     {% for row in rows %}
       <tr>
         <td><a class="fw-semibold" href="{% url 'owner-cafe' row.restaurant.pk %}">{{ row.restaurant.name }}</a><small class="d-block muted">Joined {{ row.restaurant.created_at|date:"d M Y" }}</small></td>
-        <td>{% if row.owner %}{{ row.owner.get_full_name|default:row.owner.username }}<small class="d-block muted">{{ row.owner.email }}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{% if row.owner %}{{ row.owner.get_full_name|default:row.owner.username }}<small class="d-block muted">{{ row.owner.email }}</small>{% else %}<span class="text-danger small">No admin login</span>{% endif %}</td>
         <td><span class="badge text-bg-{{ row.tone }}">{{ row.label }}</span></td>
         <td>{% if row.access_ends %}{{ row.access_ends|date:"d M Y" }}<small class="d-block muted">{% if row.access_ends > now %}in {{ row.access_ends|timeuntil }}{% else %}{{ row.access_ends|timesince }} ago{% endif %}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
         <td>{{ row.last_paid|date:"d M Y"|default:"—" }}</td>

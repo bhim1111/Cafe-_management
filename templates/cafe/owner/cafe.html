@@ -15,9 +15,24 @@
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reactivate"><button class="btn btn-light btn-sm">Reactivate</button></form>
 </div>
 {% endif %}
+{% if not has_admin %}<section class="panel-card owner-action mb-4 border-danger-subtle">
+  <h2><i class="fa-solid fa-user-plus me-2"></i>This cafe has no admin login</h2>
+  <p class="muted small">Nobody can sign in to this cafe yet. This happens when a cafe or user is made in Django admin. Add the owner's login here: type a new username and password, or the username of an existing login that isn't linked to a cafe.</p>
+  {% with form=forms.add_admin %}
+  <form method="post" novalidate>{% csrf_token %}<input type="hidden" name="action" value="add_admin">
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    <div class="row g-2">
+      <div class="col-md-4">{% include "cafe/includes/field.html" with field=form.username %}</div>
+      <div class="col-md-4">{% include "cafe/includes/field.html" with field=form.password %}</div>
+      <div class="col-md-4">{% include "cafe/includes/field.html" with field=form.email %}</div>
+    </div>
+    <button class="btn btn-coffee">Add admin login</button>
+  </form>
+  {% endwith %}
+</section>{% endif %}
 {% if needs_activation %}<div class="alert alert-warning d-flex justify-content-between align-items-center gap-3 flex-wrap">
   <div><strong>Not activated yet.</strong> This cafe signed up but its email link wasn't opened (or the account was changed in Django admin), so it can't be used. If you know this cafe, activate it here instead: it switches on the cafe and its admin login and starts the 14-day free trial.</div>
-  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="activate"><button class="btn btn-coffee btn-sm">Activate cafe now</button></form>
+  {% if has_admin %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="activate"><button class="btn btn-coffee btn-sm">Activate cafe now</button></form>{% else %}<span class="small">Add an admin login above first.</span>{% endif %}
 </div>{% endif %}
 
 <div class="owner-stats">

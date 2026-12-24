@@ -3793,6 +3793,62 @@ class OwnerConsoleTests(TestCase):
         denied = self.client.get(reverse("settings"))
         self.assertContains(denied, "Your role doesn't include this page", status_code=403)
 
+    def test_owner_creates_a_ready_cafe_with_admin_login_and_trial(self):
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(reverse("owner-cafe-new")), "Create cafe")
+        weak = self.client.post(
+            reverse("owner-cafe-new"), {"name": "Himal Cafe", "username": "himal", "password": "123", "trial_days": 14}
+        )
+        self.assertEqual(weak.status_code, 400)
+        taken = self.client.post(
+            reverse("owner-cafe-new"),
+            {"name": "Himal Cafe", "username": "owner-test-admin", "password": "Strong-pass-123", "trial_days": 14},
+        )
+        self.assertContains(taken, "already taken", status_code=400)
+        response = self.client.post(
+            reverse("owner-cafe-new"),
+            {"name": "Himal Cafe", "username": "himal", "password": "Strong-pass-123", "email": "", "trial_days": 14},
+        )
+        cafe = Restaurant.objects.get(name="Himal Cafe")
+        self.assertRedirects(response, reverse("owner-cafe", args=[cafe.pk]))
+        self.assertTrue(cafe.is_active)
+        subscription = RestaurantSubscription.all_objects.get(restaurant=cafe)
+        self.assertTrue(subscription.has_access)
+        profile = StaffProfile.all_objects.get(user__username="himal")
+        self.assertEqual((profile.restaurant_id, profile.role), (cafe.pk, StaffProfile.Role.ADMIN))
+        self.client.logout()
+        self.assertTrue(self.client.login(username="himal", password="Strong-pass-123"))
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
+
+    def test_owner_adds_admin_to_a_cafe_made_in_django_admin(self):
+        user_model = get_user_model()
+        orphan_cafe = Restaurant.objects.create(name="Admin Made Cafe", slug="admin-made-cafe")
+        loose_login = user_model.objects.create_user(username="loose-login", password="Old-pass-12345")
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner-cafe", args=[orphan_cafe.pk]))
+        self.assertContains(page, "This cafe has no admin login")
+        self.assertNotContains(page, ">Activate cafe now<")
+        refused = self.client.post(
+            reverse("owner-cafe", args=[orphan_cafe.pk]),
+            {"action": "add_admin", "username": "owner-test-admin", "password": "", "email": ""},
+        )
+        self.assertContains(refused, "already belongs to a cafe", status_code=400)
+        refused_owner = self.client.post(
+            reverse("owner-cafe", args=[orphan_cafe.pk]),
+            {"action": "add_admin", "username": "platform-owner", "password": "", "email": ""},
+        )
+        self.assertContains(refused_owner, "platform owner account", status_code=400)
+        linked = self.client.post(
+            reverse("owner-cafe", args=[orphan_cafe.pk]),
+            {"action": "add_admin", "username": "loose-login", "password": "", "email": "loose@example.com"},
+        )
+        self.assertRedirects(linked, reverse("owner-cafe", args=[orphan_cafe.pk]))
+        self.client.post(reverse("owner-cafe", args=[orphan_cafe.pk]), {"action": "activate"})
+        self.assertTrue(RestaurantSubscription.all_objects.get(restaurant=orphan_cafe).has_access)
+        self.client.logout()
+        self.assertTrue(self.client.login(username="loose-login", password="Old-pass-12345"))
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
+
     def test_owner_can_open_a_cafe_workspace(self):
         self.client.force_login(self.owner)
         response = self.client.post(self.cafe_url(), {"action": "open"})

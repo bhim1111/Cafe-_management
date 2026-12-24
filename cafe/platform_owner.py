@@ -253,3 +253,96 @@ def activate_cafe(restaurant_id, *, user=None):
             return subscription, []
         _log(restaurant_id, SubscriptionEvent.Kind.ACTIVATED, "Activated without email: " + ", ".join(changed) + ".", user)
     return subscription, changed
+
+
+def _validate_new_login(username, email, password):
+    from django.contrib.auth import get_user_model
+    from django.contrib.auth.password_validation import validate_password
+
+    user_model = get_user_model()
+    if user_model.objects.filter(username__iexact=username).exists():
+        raise ValidationError(f'The username "{username}" is already taken.')
+    if email and user_model.objects.filter(email__iexact=email).exists():
+        raise ValidationError(f"An account with the email {email} already exists.")
+    candidate = user_model(username=username, email=email)
+    validate_password(password, user=candidate)
+
+
+def create_cafe(*, name, username, password, email="", trial_days=TRIAL_DAYS, user=None):
+    """Owner-led signup: create a cafe, its admin login and a free trial in one step."""
+    from django.contrib.auth import get_user_model
+
+    from .models import CafeSettings
+    from .views import _create_restaurant_with_unique_slug
+
+    name = " ".join(name.split())
+    username = username.strip()
+    email = email.strip()
+    if len(name) < 2:
+        raise ValidationError("Enter the cafe's name.")
+    if not 1 <= int(trial_days) <= 90:
+        raise ValidationError("Choose a trial of 1 to 90 days.")
+    _validate_new_login(username, email, password)
+    with transaction.atomic():
+        restaurant = _create_restaurant_with_unique_slug(name)
+        with restaurant_context(restaurant.pk):
+            restaurant.is_active = True
+            restaurant.save(update_fields=["is_active"])
+            CafeSettings.objects.create(restaurant=restaurant, name=name)
+            admin = get_user_model().objects.create_user(username=username, email=email, password=password)
+            StaffProfile.objects.create(user=admin, role=StaffProfile.Role.ADMIN)
+            RestaurantSubscription.objects.create(
+                status=RestaurantSubscription.Status.TRIAL,
+                trial_ends_at=timezone.now() + timedelta(days=int(trial_days)),
+            )
+            _log(
+                restaurant.pk,
+                SubscriptionEvent.Kind.ACTIVATED,
+                f"Cafe created by owner with admin login '{username}' and a {trial_days}-day trial.",
+                user,
+            )
+    return restaurant, admin
+
+
+def add_cafe_admin(restaurant_id, *, username, password="", email="", user=None):
+    """Give a cafe an admin login: link an existing unlinked account, or create a new one."""
+    from django.contrib.auth import get_user_model
+    from django.contrib.auth.password_validation import validate_password
+
+    user_model = get_user_model()
+    username = username.strip()
+    email = email.strip()
+    existing = user_model.objects.filter(username__iexact=username).first()
+    with restaurant_context(restaurant_id), transaction.atomic():
+        restaurant = Restaurant.objects.select_for_update().get(pk=restaurant_id)
+        if existing is not None:
+            if existing.is_superuser:
+                raise ValidationError("That is a platform owner account. Use a separate login for the cafe.")
+            if StaffProfile.all_objects.filter(user=existing).exists():
+                raise ValidationError(f'"{existing.username}" already belongs to a cafe.')
+            account = user_model.objects.select_for_update().get(pk=existing.pk)
+            fields = []
+            if password:
+                validate_password(password, user=account)
+                account.set_password(password)
+                fields.append("password")
+            if email and not account.email:
+                if user_model.objects.filter(email__iexact=email).exclude(pk=account.pk).exists():
+                    raise ValidationError(f"An account with the email {email} already exists.")
+                account.email = email
+                fields.append("email")
+            if not account.is_active:
+                account.is_active = True
+                fields.append("is_active")
+            if fields:
+                account.save(update_fields=fields)
+            how = f"linked existing login '{account.username}'"
+        else:
+            if not password:
+                raise ValidationError("Choose a password for the new login.")
+            _validate_new_login(username, email, password)
+            account = user_model.objects.create_user(username=username, email=email, password=password)
+            how = f"created login '{account.username}'"
+        StaffProfile.objects.create(user=account, role=StaffProfile.Role.ADMIN)
+        _log(restaurant.pk, SubscriptionEvent.Kind.ACTIVATED, f"Admin account added: {how}.", user)
+    return account
