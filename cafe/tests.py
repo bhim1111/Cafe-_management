@@ -3856,6 +3856,53 @@ class OwnerConsoleTests(TestCase):
         self.assertEqual(self.client.session["restaurant_id"], self.cafe.pk)
 
 
+class ProductDeleteTests(TestCase):
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        self.category = Category.objects.create(name="Delete test drinks")
+        self.manager = get_user_model().objects.create_user(username="delete-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = get_user_model().objects.create_user(username="delete-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+
+    def test_unsold_product_can_be_deleted_by_a_manager_only(self):
+        product = Product.objects.create(category=self.category, name="Duplicate milk coffee", price=Decimal("150"))
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.post(reverse("product-delete", args=[product.pk])).status_code, 403)
+        self.assertTrue(Product.objects.filter(pk=product.pk).exists())
+        self.client.force_login(self.manager)
+        listing = self.client.get(reverse("products"))
+        self.assertContains(listing, reverse("product-delete", args=[product.pk]))
+        response = self.client.post(reverse("product-delete", args=[product.pk]))
+        self.assertRedirects(response, reverse("products"))
+        self.assertFalse(Product.objects.filter(pk=product.pk).exists())
+
+    def test_sold_product_is_kept(self):
+        product = Product.objects.create(category=self.category, name="Sold latte", price=Decimal("150"))
+        create_paid_order(
+            cart=[{"product_id": product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            payment_method=Payment.Method.CARD,
+            amount_received="0",
+            discount="0",
+            notes="",
+            staff=self.manager,
+        )
+        self.client.force_login(self.manager)
+        listing = self.client.get(reverse("products"))
+        self.assertContains(listing, "Sold 1×")
+        self.assertNotContains(listing, reverse("product-delete", args=[product.pk]))
+        response = self.client.post(reverse("product-delete", args=[product.pk]), follow=True)
+        self.assertContains(response, "be deleted because it appears on 1 past order item")
+        self.assertTrue(Product.objects.filter(pk=product.pk).exists())
+
+
 class StampSetupChecklistTests(TestCase):
     def setUp(self):
         from cafe import loyalty as loyalty_service

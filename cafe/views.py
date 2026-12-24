@@ -17,7 +17,7 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, F, IntegerField, Prefetch, Q, Sum, When
+from django.db.models import Case, Count, F, IntegerField, Prefetch, ProtectedError, Q, Sum, When
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -800,7 +800,7 @@ class ProductListView(ManagerRequiredMixin, ListView):
     paginate_by = 30
 
     def get_queryset(self):
-        queryset = Product.objects.select_related("category")
+        queryset = Product.objects.select_related("category").annotate(times_sold=Count("order_items"))
         query = self.request.GET.get("q", "").strip()
         return queryset.filter(name__icontains=query) if query else queryset
 
@@ -930,6 +930,30 @@ class ProductArchiveView(ManagerRequiredMixin, View):
         product.is_available = False
         product.save(update_fields=["is_available"])
         messages.success(request, f"{product.name} is no longer available on the POS.")
+        return redirect("products")
+
+
+class ProductDeleteView(ManagerRequiredMixin, View):
+    """Delete a product that was never sold. Sold products are kept for order history (archive them)."""
+
+    def post(self, request, pk):
+        product = get_object_or_404(Product, pk=pk)
+        sold = product.order_items.count()
+        if sold:
+            messages.error(
+                request,
+                f"{product.name} can't be deleted because it appears on {sold} past order item"
+                f"{'s' if sold != 1 else ''}. Use Archive to hide it from the POS instead.",
+            )
+            return redirect("products")
+        name = product.name
+        try:
+            with transaction.atomic():
+                product.delete()
+        except ProtectedError:
+            messages.error(request, f"{name} is used by other records and can't be deleted. Archive it instead.")
+        else:
+            messages.success(request, f"{name} was deleted.")
         return redirect("products")
 
 
