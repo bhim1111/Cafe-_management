@@ -68,6 +68,8 @@ a, button, .btn, label, summary, [role="button"] { touch-action: manipulation; }
   .top-actions .btn .btn-label { display: none; }
   .top-actions .btn i.me-1 { margin-right: 0 !important; }
   .top-actions .btn .badge { margin-left: 4px !important; }
+  .global-search { display: none !important; }
+  .global-search-mobile { display: inline-flex !important; background: #fff; border: 1px solid #e7dfcf; color: #630132; }
 
   /* Page headings are repeated in the app bar, so keep them small */
   .page-content { padding: 14px max(12px, env(safe-area-inset-right)) 24px max(12px, env(safe-area-inset-left)); }

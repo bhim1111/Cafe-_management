@@ -510,3 +510,100 @@
     }, 4500);
   });
 })();
+
+
+// Global search in the top bar: live suggestions, keyboard navigation, "/" and Ctrl/Cmd+K.
+(() => {
+  const form = document.getElementById("globalSearch");
+  const input = document.getElementById("globalSearchInput");
+  const panel = document.getElementById("globalSearchResults");
+  if (!form || !input || !panel) return;
+  const endpoint = form.getAttribute("action");
+  let timer = null;
+  let controller = null;
+  let lastQuery = "";
+
+  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]));
+  const links = () => [...panel.querySelectorAll("a")];
+  const close = () => {
+    panel.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+  };
+  const open = () => {
+    panel.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  };
+
+  function show(data) {
+    const query = data.query;
+    if (!data.groups.length) {
+      panel.innerHTML = `<div class="gs-empty">Nothing found for “${escapeHtml(query)}”.</div>`;
+    } else {
+      panel.innerHTML = data.groups.map((group) => `
+        <div class="gs-group"><div class="gs-title">${escapeHtml(group.title)}</div>
+        ${group.items.map((item) => `<a href="${escapeHtml(item.url)}" role="option"><i class="fa-solid ${escapeHtml(group.icon)}" aria-hidden="true"></i><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.meta)}</small></span></a>`).join("")}
+        </div>`).join("") + `<a class="gs-all" href="${endpoint}?q=${encodeURIComponent(query)}">See all results</a>`;
+    }
+    open();
+  }
+
+  async function lookup() {
+    const query = input.value.trim();
+    if (query.length < 2) {
+      close();
+      lastQuery = "";
+      return;
+    }
+    if (query === lastQuery && !panel.hidden) return;
+    lastQuery = query;
+    if (controller) controller.abort();
+    controller = new AbortController();
+    try {
+      const response = await fetch(`${endpoint}?q=${encodeURIComponent(query)}&format=json`, {
+        headers: {Accept: "application/json"},
+        signal: controller.signal,
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (input.value.trim() === data.query) show(data);
+    } catch (error) {
+      if (error.name !== "AbortError") close();
+    }
+  }
+
+  input.addEventListener("input", () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(lookup, 180);
+  });
+  input.addEventListener("focus", () => {
+    if (input.value.trim().length >= 2) lookup();
+  });
+  input.addEventListener("keydown", (event) => {
+    const items = links();
+    const current = items.findIndex((link) => link.classList.contains("active"));
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (panel.hidden || !items.length) return;
+      event.preventDefault();
+      const next = event.key === "ArrowDown" ? (current + 1) % items.length : (current - 1 + items.length) % items.length;
+      items.forEach((link, index) => link.classList.toggle("active", index === next));
+      items[next].scrollIntoView({block: "nearest"});
+    } else if (event.key === "Enter" && current >= 0 && !panel.hidden) {
+      event.preventDefault();
+      window.location.assign(items[current].href);
+    } else if (event.key === "Escape") {
+      close();
+      input.blur();
+    }
+  });
+  document.addEventListener("click", (event) => {
+    if (!form.contains(event.target)) close();
+  });
+  document.addEventListener("keydown", (event) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+    const shortcut = (event.key === "k" && (event.metaKey || event.ctrlKey)) || (event.key === "/" && !typing);
+    if (!shortcut || form.offsetParent === null) return;
+    event.preventDefault();
+    input.focus();
+    input.select();
+  });
+})();

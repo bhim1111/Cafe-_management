@@ -4441,3 +4441,65 @@ class SafeDeleteTests(TestCase):
         self.client.force_login(self.cashier)
         self.assertEqual(self.client.post(reverse("table-delete", args=[table.pk])).status_code, 403)
         self.assertTrue(CafeTable.objects.filter(pk=table.pk).exists())
+
+
+class GlobalSearchTests(TestCase):
+    """Top-bar search: finds orders, customers and menu items, limited by role and cafe."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="search-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = user_model.objects.create_user(username="search-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        category = Category.objects.create(name="Search drinks")
+        self.product = Product.objects.create(category=category, name="Hazelnut Latte", price=Decimal("250"))
+        self.customer = Customer.objects.create(name="Sita Sharma", phone="9812345678")
+        self.order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.manager,
+            customer_id=self.customer.pk,
+        )
+
+    def test_manager_finds_orders_customers_menu_and_pages(self):
+        self.client.force_login(self.manager)
+        data = self.client.get(reverse("search"), {"q": "sita", "format": "json"}).json()
+        titles = {group["title"]: group for group in data["groups"]}
+        self.assertIn("Orders", titles)
+        self.assertIn("Customers", titles)
+        self.assertEqual(titles["Customers"]["items"][0]["url"], reverse("customer-loyalty", args=[self.customer.pk]))
+        menu = self.client.get(reverse("search"), {"q": "hazel", "format": "json"}).json()
+        self.assertEqual(menu["groups"][0]["title"], "Menu items")
+        pages = self.client.get(reverse("search"), {"q": "payroll", "format": "json"}).json()
+        self.assertEqual(pages["groups"][0]["items"][0]["url"], reverse("payroll"))
+        page = self.client.get(reverse("search"), {"q": self.order.number})
+        self.assertContains(page, reverse("order-detail", args=[self.order.pk]))
+        self.assertContains(self.client.get(reverse("dashboard")), 'id="globalSearchInput"')
+
+    def test_cashier_sees_orders_but_not_customers_menu_or_manager_pages(self):
+        self.client.force_login(self.cashier)
+        data = self.client.get(reverse("search"), {"q": "sita", "format": "json"}).json()
+        titles = [group["title"] for group in data["groups"]]
+        self.assertIn("Orders", titles)
+        self.assertNotIn("Customers", titles)
+        self.assertEqual(self.client.get(reverse("search"), {"q": "hazel", "format": "json"}).json()["groups"], [])
+        self.assertEqual(self.client.get(reverse("search"), {"q": "payroll", "format": "json"}).json()["groups"], [])
+
+    def test_short_queries_and_other_cafes_return_nothing(self):
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(reverse("search"), {"q": "s", "format": "json"}).json()["groups"], [])
+        other = Restaurant.objects.create(name="Other search cafe", slug="other-search-cafe")
+        with restaurant_context(other.pk):
+            Customer.objects.create(name="Sita Elsewhere", phone="9800000777")
+        data = self.client.get(reverse("search"), {"q": "elsewhere", "format": "json"}).json()
+        self.assertEqual(data["groups"], [])

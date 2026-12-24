@@ -1,0 +1,28 @@
+{% extends "cafe/base.html" %}
+{% block title %}Search{% if query %}: {{ query }}{% endif %} · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> Search{% endblock %}
+{% block content %}
+<div class="page-heading compact-heading"><div><p class="eyebrow">FIND ANYTHING</p><h1>Search</h1><p class="muted">Orders, customers, menu items, stock, staff and pages.</p></div></div>
+<form method="get" action="{% url 'search' %}" class="search-page-form" role="search">
+  <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+  <input class="form-control" type="search" name="q" value="{{ query }}" placeholder="Order no., customer name or mobile, item…" aria-label="Search" autocomplete="off" {% if not query %}autofocus{% endif %}>
+  <button class="btn btn-coffee">Search</button>
+</form>
+{% if too_short %}
+<div class="panel-card empty-state">Type at least 2 letters or numbers.</div>
+{% elif query and not groups %}
+<div class="panel-card empty-state"><i class="fa-solid fa-magnifying-glass d-block mb-2" aria-hidden="true"></i>Nothing found for “{{ query }}”. Try an order number, a customer's mobile number or a menu item.</div>
+{% elif query %}
+<p class="muted mb-3">{{ result_count }} result{{ result_count|pluralize }} for “{{ query }}”</p>
+<div class="row g-3">
+  {% for group in groups %}
+  <div class="col-lg-6"><div class="panel-card search-group">
+    <div class="panel-header"><h2><i class="fa-solid {{ group.icon }} me-2 text-coffee" aria-hidden="true"></i>{{ group.title }}</h2></div>
+    {% for item in group.items %}<a class="search-result" href="{{ item.url }}"><span><strong>{{ item.label }}</strong><small>{{ item.meta }}</small></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>{% endfor %}
+  </div></div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="panel-card empty-state">Tip: press <kbd>/</kbd> or <kbd>Ctrl</kbd> + <kbd>K</kbd> anywhere to jump to search.</div>
+{% endif %}
+{% endblock %}

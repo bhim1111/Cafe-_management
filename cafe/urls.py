@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import billing
-from . import hr_views, loyalty_views, owner_views, portal_views, views
+from . import hr_views, loyalty_views, owner_views, portal_views, search_views, views
 
 urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
@@ -26,6 +26,7 @@ urlpatterns = [
     path("subscription/esewa/success/", billing.esewa_success, name="esewa-success"),
     path("subscription/esewa/failure/", billing.esewa_failure, name="esewa-failure"),
     path("", views.DashboardView.as_view(), name="dashboard"),
+    path("search/", search_views.GlobalSearchView.as_view(), name="search"),
     path("pos/", views.POSView.as_view(), name="pos"),
     path("checkout/", views.CheckoutView.as_view(), name="checkout"),
     path("orders/create/", views.CreateOrderView.as_view(), name="order-create"),
