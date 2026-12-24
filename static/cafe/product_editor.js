@@ -184,13 +184,100 @@
   // ---- Image: preview and drag & drop ----
   const imagePreview = document.getElementById("peImagePreview");
   const drop = document.getElementById("peImageDrop");
+  const imageNote = document.getElementById("peImageNote");
   function showImage(file) {
     if (!file || !file.type.startsWith("image/")) return;
     const url = URL.createObjectURL(file);
     imagePreview.innerHTML = `<img src="${url}" alt="Selected photo">`;
     previewPhoto.innerHTML = `<img src="${url}" alt="">`;
   }
-  imageInput?.addEventListener("change", () => showImage(imageInput.files[0]));
+  function setImageNote(text, isError) {
+    if (!imageNote) return;
+    imageNote.textContent = text;
+    imageNote.classList.toggle("text-danger", Boolean(isError));
+  }
+
+  // Phone photos are often 3-10 MB (or HEIC). Shrink them in the browser to a
+  // JPEG of at most 1600 px before upload, so they stay well under the 5 MB limit.
+  const MAX_SIDE = 1600;
+  async function shrinkPhoto(file) {
+    const simple = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
+    if (simple && file.size <= 1.5 * 1024 * 1024) return file;
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file, {imageOrientation: "from-image"});
+    } catch (error) {
+      bitmap = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = URL.createObjectURL(file);
+      });
+    }
+    const width = bitmap.width || bitmap.naturalWidth;
+    const height = bitmap.height || bitmap.naturalHeight;
+    const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob) return file;
+    const name = (file.name || "photo").replace(/\.[^.]+$/, "") + ".jpg";
+    return new File([blob], name, {type: "image/jpeg", lastModified: Date.now()});
+  }
+
+  let photoBusy = null;
+  async function usePhoto(file) {
+    if (!file) return;
+    if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name || "")) {
+      imageInput.value = "";
+      setImageNote("That file is not a photo. Choose a JPG, PNG or WebP image.", true);
+      return;
+    }
+    setImageNote("Preparing photo…");
+    photoBusy = (async () => {
+      try {
+        const ready = await shrinkPhoto(file);
+        if (ready !== file && window.DataTransfer) {
+          const transfer = new DataTransfer();
+          transfer.items.add(ready);
+          imageInput.files = transfer.files;
+        }
+        const finalFile = imageInput.files[0] || ready;
+        if (finalFile.size > 5 * 1024 * 1024) {
+          imageInput.value = "";
+          setImageNote("This photo is larger than 5 MB. Please choose a smaller one.", true);
+          return;
+        }
+        showImage(finalFile);
+        setImageNote(`Photo ready (${Math.max(1, Math.round(finalFile.size / 1024))} KB). It uploads when you save.`);
+      } catch (error) {
+        if (file.size > 5 * 1024 * 1024) {
+          imageInput.value = "";
+          setImageNote("This photo is larger than 5 MB or in a format the browser can't read. Please choose a JPG or PNG.", true);
+        } else {
+          showImage(file);
+          setImageNote("Photo selected. It uploads when you save.");
+        }
+      } finally {
+        photoBusy = null;
+      }
+    })();
+    await photoBusy;
+  }
+  imageInput?.addEventListener("change", () => usePhoto(imageInput.files[0]));
+  form.addEventListener("submit", (event) => {
+    if (!photoBusy) return;
+    // Wait for the photo to finish shrinking, then submit again.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    photoBusy.then(() => form.requestSubmit());
+  }, true);
+
+  // After a failed save, jump to the first problem.
+  const firstError = form.querySelector(".text-danger, .alert-danger");
+  if (firstError) setTimeout(() => firstError.scrollIntoView({behavior: "smooth", block: "center"}), 150);
   ["dragenter", "dragover"].forEach((type) => drop.addEventListener(type, (event) => {
     if (![...event.dataTransfer.types].includes("Files")) return;
     event.preventDefault();
@@ -200,8 +287,10 @@
   drop.addEventListener("drop", (event) => {
     if (!event.dataTransfer.files.length || !imageInput) return;
     event.preventDefault();
-    imageInput.files = event.dataTransfer.files;
-    showImage(imageInput.files[0]);
+    const transfer = new DataTransfer();
+    transfer.items.add(event.dataTransfer.files[0]);
+    imageInput.files = transfer.files;
+    usePhoto(imageInput.files[0]);
   });
 
   // ---- Start ----
