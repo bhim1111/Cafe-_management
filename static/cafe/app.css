@@ -787,3 +787,10 @@ kbd{font-family:inherit;font-size:11px;background:#f6f1ea;color:#5c4a52;border:1
 .guest-size-name b{font-size:11px;font-weight:600;color:#630132}
 .guest-sizes .guest-quantity-control{grid-column:auto;grid-row:auto}
 @media(max-width:650px){.guest-sizes{grid-column:1/-1;grid-row:auto}.guest-sizes .guest-quantity-control{justify-self:auto}}
+
+/* Confirmation messages after add / edit / delete */
+.app-toast{display:flex;align-items:flex-start;gap:10px}
+.app-toast-icon{font-size:16px;margin-top:2px;flex-shrink:0}
+.alert-success.app-toast .app-toast-icon{color:#2f7a4f}
+.alert-danger.app-toast .app-toast-icon,.alert-error.app-toast .app-toast-icon{color:#b42318}
+.alert-warning.app-toast .app-toast-icon{color:#a15c07}

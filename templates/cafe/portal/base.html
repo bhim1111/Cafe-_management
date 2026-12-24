@@ -20,7 +20,7 @@
     {% if customer %}<form method="post" action="{% url 'portal-logout' portal_slug %}">{% csrf_token %}<button class="portal-icon-btn" aria-label="Sign out" title="Sign out"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></form>{% endif %}
   </header>
   <main class="portal-main">
-    {% for message in messages %}<div class="alert alert-{% if message.tags == 'error' %}danger{% elif message.tags == 'success' %}success{% else %}info{% endif %} py-2">{{ message }}</div>{% endfor %}
+    {% for message in messages %}<div class="alert alert-{% if message.tags == 'error' or message.tags == 'danger' %}danger{% elif message.tags == 'success' %}success{% else %}info{% endif %} py-2">{{ message }}</div>{% endfor %}
     {% block content %}{% endblock %}
   </main>
   {% if customer %}

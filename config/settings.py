@@ -289,3 +289,7 @@ LOGGING = {
         },
     },
 }
+# Show error messages in red (Bootstrap calls that style "danger").
+from django.contrib.messages import constants as message_constants  # noqa: E402
+
+MESSAGE_TAGS = {message_constants.ERROR: "danger"}

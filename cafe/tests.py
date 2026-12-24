@@ -4714,3 +4714,42 @@ class ProductSizeTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "The photo could not be uploaded (Invalid api_key)")
         self.assertFalse(Product.objects.filter(name="Pizza").exists())
+
+
+class ConfirmationMessageTests(TestCase):
+    """Every add, edit and delete tells the user what happened."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        self.manager = get_user_model().objects.create_user(username="msg-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.client.force_login(self.manager)
+
+    def messages_of(self, response):
+        return [(m.tags, str(m)) for m in response.context["messages"]]
+
+    def test_add_edit_delete_category_show_messages(self):
+        response = self.client.post(reverse("category-add"), {"name": "Momo", "description": "", "is_active": "on"}, follow=True)
+        self.assertIn(("success", "Category “Momo” added."), self.messages_of(response))
+        self.assertContains(response, "fa-circle-check")
+        category = Category.objects.get(name="Momo")
+        response = self.client.post(reverse("category-edit", args=[category.pk]), {"name": "Steam momo", "description": "", "is_active": "on"}, follow=True)
+        self.assertIn(("success", "Category “Steam momo” saved."), self.messages_of(response))
+        response = self.client.post(reverse("category-delete", args=[category.pk]), follow=True)
+        self.assertIn(("success", "Steam momo was deleted."), self.messages_of(response))
+
+    def test_supplier_add_and_errors_are_red(self):
+        response = self.client.post(reverse("supplier-add"), {"name": "Himalayan Beans", "phone": "", "email": "", "is_active": "on"}, follow=True)
+        self.assertIn(("success", "Supplier “Himalayan Beans” added."), self.messages_of(response))
+        category = Category.objects.create(name="Busy")
+        Product.objects.create(category=category, name="Keeps it busy", price=Decimal("10"))
+        response = self.client.post(reverse("category-delete", args=[category.pk]), follow=True)
+        tags = [tag for tag, _ in self.messages_of(response)]
+        self.assertIn("danger", tags)
+        self.assertContains(response, "alert-danger")

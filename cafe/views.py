@@ -1087,6 +1087,26 @@ class ProductDeleteView(ManagerRequiredMixin, View):
         return redirect("products")
 
 
+class SavedMessageMixin:
+    """After an add or edit form is saved, tell the user what happened."""
+
+    def saved_name(self, obj):
+        for attr in ("display_name", "name", "title", "description"):
+            value = getattr(obj, attr, None)
+            if isinstance(value, str) and value.strip():
+                return value.strip()[:60]
+        return str(obj)[:60]
+
+    def form_valid(self, form):
+        adding = getattr(self, "object", None) is None or not getattr(self.object, "pk", None)
+        response = super().form_valid(form)
+        label = self.model._meta.verbose_name.capitalize()
+        name = self.saved_name(self.object)
+        verb = "added" if adding else "saved"
+        messages.success(self.request, f"{label} “{name}” {verb}." if name else f"{label} {verb}.")
+        return response
+
+
 class SafeDeleteView(View):
     """Delete a record only when nothing else refers to it.
 
@@ -1239,7 +1259,7 @@ class ProductAddonListView(ManagerRequiredMixin, TemplateView):
         return context
 
 
-class ProductAddonCreateView(ManagerRequiredMixin, CreateView):
+class ProductAddonCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = ProductAddon
     form_class = ProductAddonForm
     template_name = "cafe/form.html"
@@ -1247,7 +1267,7 @@ class ProductAddonCreateView(ManagerRequiredMixin, CreateView):
     extra_context = {"page_title": "Add product option"}
 
 
-class ProductAddonUpdateView(ManagerRequiredMixin, UpdateView):
+class ProductAddonUpdateView(ManagerRequiredMixin, SavedMessageMixin, UpdateView):
     model = ProductAddon
     form_class = ProductAddonForm
     template_name = "cafe/form.html"
@@ -1270,7 +1290,7 @@ class CategoryListView(ManagerRequiredMixin, ListView):
     context_object_name = "categories"
 
 
-class CategoryCreateView(ManagerRequiredMixin, CreateView):
+class CategoryCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = Category
     form_class = CategoryForm
     template_name = "cafe/form.html"
@@ -1278,7 +1298,7 @@ class CategoryCreateView(ManagerRequiredMixin, CreateView):
     extra_context = {"page_title": "Add category"}
 
 
-class CategoryUpdateView(ManagerRequiredMixin, UpdateView):
+class CategoryUpdateView(ManagerRequiredMixin, SavedMessageMixin, UpdateView):
     model = Category
     form_class = CategoryForm
     template_name = "cafe/form.html"
@@ -1757,7 +1777,7 @@ class POSServiceWorkerView(View):
         return response
 
 
-class TableCreateView(ManagerRequiredMixin, CreateView):
+class TableCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = CafeTable
     form_class = TableForm
     template_name = "cafe/form.html"
@@ -1765,7 +1785,7 @@ class TableCreateView(ManagerRequiredMixin, CreateView):
     extra_context = {"page_title": "Add table"}
 
 
-class TableUpdateView(ManagerRequiredMixin, UpdateView):
+class TableUpdateView(ManagerRequiredMixin, SavedMessageMixin, UpdateView):
     model = CafeTable
     form_class = TableForm
     template_name = "cafe/form.html"
@@ -1875,7 +1895,7 @@ class InventoryView(ManagerRequiredMixin, TemplateView):
         return context
 
 
-class IngredientCreateView(ManagerRequiredMixin, CreateView):
+class IngredientCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = Ingredient
     form_class = IngredientForm
     template_name = "cafe/form.html"
@@ -1883,7 +1903,7 @@ class IngredientCreateView(ManagerRequiredMixin, CreateView):
     extra_context = {"page_title": "Add ingredient"}
 
 
-class IngredientUpdateView(ManagerRequiredMixin, UpdateView):
+class IngredientUpdateView(ManagerRequiredMixin, SavedMessageMixin, UpdateView):
     model = Ingredient
     form_class = IngredientForm
     template_name = "cafe/form.html"
@@ -1900,7 +1920,7 @@ class IngredientArchiveView(ManagerRequiredMixin, View):
         return redirect("inventory")
 
 
-class RecipeCreateView(ManagerRequiredMixin, CreateView):
+class RecipeCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = Recipe
     form_class = RecipeForm
     template_name = "cafe/form.html"
@@ -1908,7 +1928,7 @@ class RecipeCreateView(ManagerRequiredMixin, CreateView):
     extra_context = {"page_title": "Add recipe"}
 
 
-class RecipeUpdateView(ManagerRequiredMixin, UpdateView):
+class RecipeUpdateView(ManagerRequiredMixin, SavedMessageMixin, UpdateView):
     model = Recipe
     form_class = RecipeForm
     template_name = "cafe/form.html"
@@ -1924,7 +1944,7 @@ class RecipeDeleteView(ManagerRequiredMixin, View):
         return redirect("inventory")
 
 
-class SupplierCreateView(ManagerRequiredMixin, CreateView):
+class SupplierCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = Supplier
     form_class = SupplierForm
     template_name = "cafe/form.html"
@@ -1932,7 +1952,7 @@ class SupplierCreateView(ManagerRequiredMixin, CreateView):
     extra_context = {"page_title": "Add supplier"}
 
 
-class SupplierUpdateView(ManagerRequiredMixin, UpdateView):
+class SupplierUpdateView(ManagerRequiredMixin, SavedMessageMixin, UpdateView):
     model = Supplier
     form_class = SupplierForm
     template_name = "cafe/form.html"
@@ -1968,7 +1988,7 @@ class ExpenseListView(ManagerRequiredMixin, ListView):
         return context
 
 
-class ExpenseCreateView(ManagerRequiredMixin, CreateView):
+class ExpenseCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = Expense
     form_class = ExpenseForm
     template_name = "cafe/form.html"
@@ -1980,7 +2000,7 @@ class ExpenseCreateView(ManagerRequiredMixin, CreateView):
         return super().form_valid(form)
 
 
-class ExpenseUpdateView(ManagerRequiredMixin, UpdateView):
+class ExpenseUpdateView(ManagerRequiredMixin, SavedMessageMixin, UpdateView):
     model = Expense
     form_class = ExpenseForm
     template_name = "cafe/form.html"
@@ -2011,7 +2031,7 @@ class CustomerListView(ManagerRequiredMixin, ListView):
         return context
 
 
-class CustomerCreateView(ManagerRequiredMixin, CreateView):
+class CustomerCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = Customer
     form_class = CustomerForm
     template_name = "cafe/form.html"
@@ -2019,7 +2039,7 @@ class CustomerCreateView(ManagerRequiredMixin, CreateView):
     extra_context = {"page_title": "Add customer"}
 
 
-class CustomerUpdateView(ManagerRequiredMixin, UpdateView):
+class CustomerUpdateView(ManagerRequiredMixin, SavedMessageMixin, UpdateView):
     model = Customer
     form_class = CustomerForm
     template_name = "cafe/form.html"
@@ -2139,6 +2159,11 @@ class SettingsView(ManagerRequiredMixin, UpdateView):
 
     def get_object(self, queryset=None):
         return CafeSettings.objects.first() or CafeSettings.objects.create()
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, "Settings saved.")
+        return response
 
 
 class DailyCashClosingView(CafeRoleRequiredMixin, View):
@@ -2413,6 +2438,7 @@ class CreateOrderView(CafeRoleRequiredMixin, View):
             return JsonResponse({"error": message}, status=400)
         if CafeSettings.current().auto_print_kot:
             request.session["auto_print_url"] = reverse("kot-print", args=[order.pk]) + "?embed=1"
+        messages.success(request, f"Order {order.number} sent to the kitchen.")
         return JsonResponse(
             {
                 "order_id": order.pk,
