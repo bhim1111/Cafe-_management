@@ -87,3 +87,10 @@
 .portal-pin-input{letter-spacing:.5em;font-size:1.25rem;text-align:center;font-variant-numeric:tabular-nums}
 .portal-pin-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .portal-hint{font-size:.82rem;color:#8a7d82;margin:.6rem 0 0}
+
+/* How to claim */
+.portal-howto ol{padding-left:1.15rem;margin:0 0 .75rem;font-size:.9rem;color:#4a3a40}
+.portal-howto li{margin-bottom:4px}
+.portal-howto-title{font-weight:700;font-size:.9rem;margin:.4rem 0 .35rem;color:#630132}
+.portal-howto-note{font-size:.8rem;color:#8a7d82;margin:0}
+.portal-unlocked a{color:inherit;font-weight:700;text-decoration:underline}

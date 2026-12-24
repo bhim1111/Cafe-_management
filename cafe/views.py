@@ -1994,6 +1994,7 @@ def receipt(request, pk):
             "cafe_settings": CafeSettings.current(),
             "loyalty_rules": loyalty.get_settings(),
             "reward_redemption": order.reward_redemptions.filter(status="redeemed").first(),
+            "unlocked_rewards": loyalty.unlocked_rewards(order.customer) if order.customer_id else [],
         },
     )
 
@@ -2091,6 +2092,9 @@ class OrderPaymentView(CafeRoleRequiredMixin, View):
             if getattr(order, "stamps_awarded_now", 0):
                 earned.append(f"{order.stamps_awarded_now} stamp{'s' if order.stamps_awarded_now != 1 else ''}")
             suffix = f" {order.customer.name} earned {' and '.join(earned)}." if earned and order.customer else ""
+            ready = loyalty.unlocked_rewards(order.customer) if order.customer_id else []
+            if ready:
+                suffix += f" Reward ready to claim: {', '.join(reward.name for reward in ready)}."
             messages.success(request, f"Payment for order {order.number} recorded.{suffix}")
         next_url = request.POST.get("next", "")
         if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):

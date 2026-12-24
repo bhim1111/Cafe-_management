@@ -6,7 +6,26 @@
   <div><small>Points</small><strong>{{ customer.available_loyalty_points }}</strong><span>= {{ cafe.currency }} {{ points_value|floatformat:2 }} off your bill</span></div>
   <a class="portal-points-side-link" href="{% url 'portal-points' portal_slug %}">Points history <i class="fa-solid fa-chevron-right"></i></a>
 </section>
-<p class="portal-rule"><i class="fa-solid fa-circle-info"></i> Use at least {{ rules.min_redeem_points }} points at a time. Tell the cashier how many points you'd like to use.</p>
+{% if unlocked_rewards %}<div class="portal-unlocked"><i class="fa-solid fa-gift"></i><div><strong>You have {{ unlocked_rewards|length }} reward{{ unlocked_rewards|pluralize }} ready to claim!</strong><span>See "How to claim" below.</span></div></div>{% endif %}
+<section class="portal-section portal-howto" id="how-to-claim">
+  <h2 class="h6"><i class="fa-solid fa-circle-question me-1"></i> How to claim</h2>
+  {% if rules.stamps_enabled %}
+  <p class="portal-howto-title">A free item with your stamps</p>
+  <ol>
+    <li>Order at the counter as usual and include the free item (for example a {{ example_item|default:"coffee" }}).</li>
+    <li>Tell the cashier your mobile number: <b>{{ customer.mobile|default:customer.phone }}</b>.</li>
+    <li>Say you'd like to use your reward. The cashier taps <b>Use</b> and that item becomes free.</li>
+    <li>The stamps for that reward are taken off your card. Extra stamps stay on it.</li>
+  </ol>
+  {% endif %}
+  <p class="portal-howto-title">A discount with your points</p>
+  <ol>
+    <li>Tell the cashier your mobile number when you pay.</li>
+    <li>Say how many points you'd like to use (at least {{ rules.min_redeem_points }}). {{ rules.redeem_points }} points = {{ cafe.currency }} {{ rules.redeem_value|floatformat:"-2" }} off.</li>
+    <li>The discount is taken off your bill straight away.</li>
+  </ol>
+  <p class="portal-howto-note">One stamp reward per order. Rewards and points can't be exchanged for cash. If an order is cancelled or refunded, the stamps and points used on it are returned.</p>
+</section>
 {% if rules.stamps_enabled %}
 <section class="portal-section">
   <h2 class="h6">Stamp rewards</h2>
@@ -15,8 +34,8 @@
     <article class="portal-reward{% if reward.unlocked %} unlocked{% endif %}">
       <span class="portal-reward-icon"><i class="fa-solid {% if reward.unlocked %}fa-gift{% else %}fa-lock{% endif %}"></i></span>
       <div><strong>{{ reward.name }}</strong><small>{% if reward.description %}{{ reward.description }} · {% endif %}{{ reward.stamps_required }} stamps</small>
-        <small class="portal-reward-items">Choose from: {% for product in reward.products.all %}{{ product.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</small></div>
-      <span class="portal-reward-state">{% if reward.unlocked %}Ready{% else %}{{ reward.stamps_short }} to go{% endif %}</span>
+        <small class="portal-reward-items">{% if reward.unavailable %}Free items aren't available right now. Ask the staff.{% else %}Choose from: {% for product in reward.items %}{{ product.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</small></div>
+      <span class="portal-reward-state">{% if reward.unlocked %}Ready to claim{% elif reward.enough_stamps %}On hold{% else %}{{ reward.stamps_short }} to go{% endif %}</span>
     </article>
   {% empty %}
     <p class="portal-empty"><i class="fa-solid fa-gift"></i><span>No stamp rewards are running right now.</span></p>

@@ -713,3 +713,8 @@ body{background:#fbfaef;color:var(--ink)}
 .stamp-setup-steps li.done i{color:#2e7d32}
 .stamp-setup-steps a{font-weight:600;margin-left:6px}
 .subscription-pay-manual{background:#fbf6f1;border:1px solid #eadfd6;border-radius:12px;padding:14px 16px;margin-top:8px}
+.pos-reward-alert{display:flex;gap:8px;align-items:flex-start;background:#fff4d6;border:1px solid #f0c36d;color:#5c4100;border-radius:10px;padding:8px 10px;margin:8px 0 4px;font-size:12.5px;animation:posRewardPulse 1.4s ease-in-out 2}
+.pos-reward-alert i{margin-top:2px;color:#b7791f}
+@keyframes posRewardPulse{50%{box-shadow:0 0 0 4px rgba(240,195,109,.35)}}
+.receipt-reward-ready{border:1px dashed #333;padding:6px 8px;margin:6px 0;text-align:center}
+.reward-ready-banner{display:flex;gap:10px;align-items:center;background:#fff4d6;border:1px solid #f0c36d;color:#5c4100;border-radius:12px;padding:10px 14px;margin-bottom:12px}

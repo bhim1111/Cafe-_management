@@ -489,9 +489,20 @@ def available_rewards(customer):
     """Active rewards with whether this customer has enough stamps for each."""
     rewards = list(Reward.objects.filter(is_active=True).prefetch_related("products"))
     for reward in rewards:
-        reward.unlocked = customer is not None and customer.stamps_balance >= reward.stamps_required
+        # Only items still on the menu can be given free.
+        reward.items = [product for product in reward.products.all() if product.is_available]
+        reward.enough_stamps = customer is not None and customer.stamps_balance >= reward.stamps_required
+        reward.unlocked = reward.enough_stamps and bool(reward.items)
+        reward.unavailable = not reward.items
         reward.stamps_short = max(reward.stamps_required - (customer.stamps_balance if customer else 0), 0)
     return rewards
+
+
+def unlocked_rewards(customer):
+    """Rewards the customer can claim right now (enough stamps and a free item on the menu)."""
+    if customer is None or not get_settings().stamps_enabled:
+        return []
+    return [reward for reward in available_rewards(customer) if reward.unlocked]
 
 
 def ledger_mismatches():

@@ -3267,6 +3267,41 @@ class LoyaltyPortalTests(TestCase):
         self.client.post(self.portal("portal-login"), {"mobile": customer.mobile})
         return self.client.post(self.portal("portal-verify"), {"code": self.last_code()})
 
+    # ----- reward alerts & how to claim -----
+
+    def test_reward_ready_alerts_on_portal_receipt_and_pos(self):
+        self.loyalty.manual_adjustment(self.customer.pk, stamps=10, reason="Test stamps", staff=self.admin)
+        self.sign_in(self.customer)
+        rewards_page = self.client.get(self.portal("portal-rewards"))
+        self.assertContains(rewards_page, "How to claim")
+        self.assertContains(rewards_page, "Ready to claim")
+        self.assertContains(rewards_page, "ready to claim!")
+        dashboard = self.client.get(self.portal("portal-dashboard"))
+        self.assertContains(dashboard, "#how-to-claim")
+        order = self.sell([(self.cake, 1)], customer=self.customer)
+        self.client.force_login(self.cashier)
+        receipt = self.client.get(reverse("receipt", args=[order.pk]))
+        self.assertContains(receipt, "REWARD READY")
+        self.assertContains(receipt, "reward ready!")
+        search = self.client.get(reverse("pos-customer-search"), {"q": self.customer.mobile}).json()
+        reward = search["results"][0]["rewards"][0]
+        self.assertTrue(reward["unlocked"])
+        self.assertEqual(reward["item_names"], ["Latte"])
+
+    def test_reward_without_available_items_is_not_claimable_and_is_flagged(self):
+        self.loyalty.manual_adjustment(self.customer.pk, stamps=10, reason="Test stamps", staff=self.admin)
+        self.coffee.is_available = False
+        self.coffee.save()
+        self.assertEqual(self.loyalty.unlocked_rewards(self.customer), [])
+        self.sign_in(self.customer)
+        page = self.client.get(self.portal("portal-rewards"))
+        self.assertContains(page, "On hold")
+        self.assertContains(page, "Free items aren't available right now")
+        self.client.force_login(self.admin)
+        dashboard = self.client.get(reverse("loyalty"))
+        self.assertContains(dashboard, "has no free item on the menu")
+        self.assertContains(dashboard, reverse("reward-edit", args=[self.reward.pk]))
+
     # ----- registration & OTP -----
 
     def test_customer_self_registration_with_otp(self):

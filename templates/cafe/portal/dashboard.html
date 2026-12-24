@@ -17,7 +17,7 @@
 <section class="portal-section">
   <div class="portal-section-head"><h2>Stamp card</h2><a href="{% url 'portal-stamps' portal_slug %}">History</a></div>
   {% include "cafe/portal/_stamp_card.html" %}
-  {% if unlocked_rewards %}<div class="portal-unlocked"><i class="fa-solid fa-gift"></i><div><strong>{{ unlocked_rewards|length }} reward{{ unlocked_rewards|pluralize }} ready!</strong><span>Ask the cashier for {% for reward in unlocked_rewards %}{{ reward.name }}{% if not forloop.last %}, {% endif %}{% endfor %} on your next order.</span></div></div>
+  {% if unlocked_rewards %}<div class="portal-unlocked"><i class="fa-solid fa-gift"></i><div><strong>{{ unlocked_rewards|length }} reward{{ unlocked_rewards|pluralize }} ready!</strong><span>Ask the cashier for {% for reward in unlocked_rewards %}{{ reward.name }}{% if not forloop.last %}, {% endif %}{% endfor %} on your next order. <a href="{% url 'portal-rewards' portal_slug %}#how-to-claim">How to claim</a></span></div></div>
   {% elif next_reward %}<p class="muted small mb-0">{{ next_reward.stamps_short }} more stamp{{ next_reward.stamps_short|pluralize }} for {{ next_reward.name }}.</p>{% endif %}
 </section>
 {% endif %}

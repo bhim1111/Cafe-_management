@@ -55,7 +55,8 @@ def customer_payload(customer, rules=None):
                 "name": reward.name,
                 "stamps_required": reward.stamps_required,
                 "unlocked": reward.unlocked,
-                "product_ids": [product.pk for product in reward.products.all()],
+                "product_ids": [product.pk for product in reward.items],
+                "item_names": [product.name for product in reward.items],
             }
             for reward in rewards
         ],
@@ -152,7 +153,12 @@ class LoyaltyDashboardView(AdminOnlyMixin, TemplateView):
     def stamp_setup(rules):
         """What still blocks the stamp card from working, in the order an admin should fix it."""
         stamp_products = Product.objects.filter(earns_stamp=True).count()
-        active_rewards = Reward.objects.filter(is_active=True).count()
+        active_rewards = (
+            Reward.objects.filter(is_active=True, products__is_available=True).distinct().count()
+        )
+        empty_rewards = list(
+            Reward.objects.filter(is_active=True).exclude(products__is_available=True).values_list("name", flat=True)
+        )
         steps = [
             {"done": rules.is_enabled, "text": "Loyalty programme switched on", "url": reverse("loyalty-settings")},
             {"done": rules.stamps_enabled, "text": "Stamps switched on", "url": reverse("loyalty-settings")},
@@ -163,10 +169,21 @@ class LoyaltyDashboardView(AdminOnlyMixin, TemplateView):
             },
             {
                 "done": active_rewards > 0,
-                "text": f"An active stamp reward, e.g. 10 stamps = Free Coffee ({active_rewards} active)",
+                "text": f"An active stamp reward with at least one free item, e.g. 10 stamps = Free Coffee "
+                f"({active_rewards} ready)",
                 "url": reverse("reward-add"),
             },
         ]
+        for name in empty_rewards:
+            reward = Reward.objects.filter(name=name).first()
+            steps.append(
+                {
+                    "done": False,
+                    "text": f"Reward \u201c{name}\u201d has no free item on the menu, so nobody can claim it. "
+                    "Tick at least one available product",
+                    "url": reverse("reward-edit", args=[reward.pk]) if reward else reverse("loyalty-settings"),
+                }
+            )
         return {"steps": steps, "ready": all(step["done"] for step in steps)}
 
     def get_context_data(self, **kwargs):

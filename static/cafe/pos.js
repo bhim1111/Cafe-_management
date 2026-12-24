@@ -301,6 +301,8 @@
 
   function selectCustomer(customer) {
     selectedCustomer = customer;
+    const ready = customer && loyaltyRules.stampsEnabled ? (customer.rewards || []).filter((reward) => reward.unlocked) : [];
+    if (ready.length && messageNode) messageNode.textContent = `${customer.name} has a reward ready: ${ready.map((reward) => reward.name).join(", ")}.`;
     selectedReward = null;
     customerNode.value = customer ? customer.id : "";
     if (loyaltyPointsNode) loyaltyPointsNode.value = 0;
@@ -331,14 +333,18 @@
     document.getElementById("customerStampsHint").textContent = next ? ` · ${next.stamps_required - c.stamps} to ${next.name}` : "";
     const rewardsNode = document.getElementById("customerRewards");
     const unlocked = (c.rewards || []).filter((reward) => reward.unlocked);
-    rewardsNode.innerHTML = unlocked.map((reward) => {
+    const alertHtml = unlocked.length && !selectedReward
+      ? `<div class="pos-reward-alert" role="status"><i class="fa-solid fa-bell"></i><span><strong>Reward ready!</strong> Tell ${escapeHtml(c.name)}: ${unlocked.map((reward) => escapeHtml(reward.name)).join(", ")} can be claimed on this order.</span></div>`
+      : "";
+    rewardsNode.innerHTML = alertHtml + unlocked.map((reward) => {
       const eligible = [...new Set([...cart.values()].map((item) => item.productId))].filter((id) => reward.product_ids.includes(Number(id)));
       const applied = selectedReward && selectedReward.id === reward.id;
       if (applied) {
         return `<div class="pos-reward applied"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)}: free ${escapeHtml(selectedReward.productName)}</span><button type="button" class="text-button" data-reward-remove>Remove</button></div>`;
       }
       if (!eligible.length) {
-        return `<div class="pos-reward"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)} ready</span><small>Add a qualifying item to use it</small></div>`;
+        const items = (reward.item_names || []).join(" or ");
+        return `<div class="pos-reward"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)} ready</span><small>Add ${items ? escapeHtml(items) : "a qualifying item"} to the order, then tap Use</small></div>`;
       }
       const options = eligible.map((id) => `<option value="${id}">${escapeHtml(productPrices.get(id)?.name || "Item")} (${money(productPrices.get(id)?.price || 0)})</option>`).join("");
       return `<div class="pos-reward"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)}</span><span class="pos-reward-apply">${eligible.length > 1 ? `<select class="form-select form-select-sm" data-reward-product="${reward.id}" aria-label="Free item">${options}</select>` : `<input type="hidden" data-reward-product="${reward.id}" value="${eligible[0]}">`}<button type="button" class="btn btn-sm btn-coffee" data-reward-apply="${reward.id}" ${selectedReward ? "disabled" : ""}>Use${eligible.length === 1 ? ` on ${escapeHtml(productPrices.get(eligible[0])?.name || "item")}` : ""}</button></span></div>`;
