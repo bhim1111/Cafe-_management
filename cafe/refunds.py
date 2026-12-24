@@ -91,7 +91,7 @@ def create_refund(*, order_id, quantities, method, reason, staff):
             raise ValidationError("That item is not part of this order.")
         remaining = item.quantity - already.get(item_id, 0)
         if qty < 0 or qty > remaining:
-            raise ValidationError(f"You can refund at most {remaining} × {item.product_name}.")
+            raise ValidationError(f"You can refund at most {remaining} × {item.display_name}.")
         lines.append((item, qty))
     if not lines:
         raise ValidationError("Choose at least one item to refund.")

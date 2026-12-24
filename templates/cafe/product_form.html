@@ -1,0 +1,120 @@
+{% extends "cafe/base.html" %}
+{% load static %}
+{% block title %}{{ page_title }} · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Menu <span>/</span> {{ page_title }}{% endblock %}
+{% block head %}<link href="{% static 'cafe/product_editor.css' %}" rel="stylesheet">{% endblock %}
+{% block content %}
+<div class="page-heading compact-heading"><div><p class="eyebrow">MENU</p><h1>{{ page_title }}</h1><p class="muted">Set the price, or add sizes like Medium / Large or 60 ml / 180 ml.</p></div><a class="btn btn-light" href="{% url 'products' %}">← Products</a></div>
+
+<form method="post" enctype="multipart/form-data" class="pe-layout" id="productEditor" novalidate data-currency="{{ cafe_brand.currency }}">
+  {% csrf_token %}
+  {% if form.non_field_errors or variant_formset.non_form_errors %}
+  <div class="alert alert-danger pe-span">{{ form.non_field_errors }}{{ variant_formset.non_form_errors }}</div>
+  {% endif %}
+
+  <!-- ===== Left: details ===== -->
+  <section class="pe-card">
+    <header class="pe-card-head"><span class="pe-step">1</span><div><h2>Details</h2><p>What guests and staff see.</p></div></header>
+    <div class="pe-image" id="peImageDrop">
+      <div class="pe-image-preview" id="peImagePreview">{% if form.instance.image %}<img src="{{ form.instance.image.url }}" alt="Current product photo">{% else %}<i class="fa-regular fa-image" aria-hidden="true"></i><span>Add a photo</span>{% endif %}</div>
+      <label class="btn btn-light btn-sm pe-image-btn" for="{{ form.image.id_for_label }}"><i class="fa-solid fa-camera me-1"></i>{% if form.instance.image %}Change{% else %}Upload{% endif %}</label>
+      <input type="file" name="{{ form.image.html_name }}" id="{{ form.image.id_for_label }}" accept="image/*" class="pe-file">
+      {% for error in form.image.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+    <div class="pe-field"><label class="form-label" for="{{ form.name.id_for_label }}">Name</label>{{ form.name }}{% for error in form.name.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>
+    <div class="pe-field"><label class="form-label" for="{{ form.category.id_for_label }}">Category</label>{{ form.category }}{% for error in form.category.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>
+    <div class="pe-field"><label class="form-label" for="{{ form.description.id_for_label }}">Description <span class="pe-optional">optional</span></label>{{ form.description }}</div>
+    <div class="pe-row">
+      <div class="pe-field"><label class="form-label" for="{{ form.stock_quantity.id_for_label }}">Stock count <span class="pe-optional">optional</span></label>{{ form.stock_quantity }}<div class="form-text">{{ form.stock_quantity.help_text }}</div></div>
+      <div class="pe-field pe-switch-field"><div class="form-check form-switch">{{ form.is_available }}<label class="form-check-label" for="{{ form.is_available.id_for_label }}">{{ form.is_available.label }}</label></div></div>
+    </div>
+  </section>
+
+  <!-- ===== Right: price & sizes ===== -->
+  <section class="pe-card">
+    <header class="pe-card-head"><span class="pe-step">2</span><div><h2>Price &amp; sizes</h2><p>One price, or several sizes with their own price.</p></div></header>
+
+    <div class="pe-mode" role="radiogroup" aria-label="Pricing">
+      <label class="pe-mode-option"><input type="radio" name="pe_mode" value="single" {% if not form.has_sizes.value %}checked{% endif %}><span><i class="fa-solid fa-tag"></i><b>One price</b><small>Same price every time</small></span></label>
+      <label class="pe-mode-option"><input type="radio" name="pe_mode" value="sizes" {% if form.has_sizes.value %}checked{% endif %}><span><i class="fa-solid fa-layer-group"></i><b>Sizes</b><small>Medium / Large, 60 ml / 180 ml…</small></span></label>
+    </div>
+    <input type="checkbox" name="{{ form.has_sizes.html_name }}" id="{{ form.has_sizes.id_for_label }}" class="d-none" {% if form.has_sizes.value %}checked{% endif %}>
+    {% for error in form.has_sizes.errors %}<div class="alert alert-danger py-2 mt-2">{{ error }}</div>{% endfor %}
+
+    <div class="pe-single" id="peSingle">
+      <label class="form-label" for="{{ form.price.id_for_label }}">Price</label>
+      <div class="pe-money"><span>{{ cafe_brand.currency }}</span>{{ form.price }}</div>
+      {% for error in form.price.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+
+    <div class="pe-sizes" id="peSizes">
+      <div class="pe-presets"><span>Quick start:</span>
+        <button type="button" class="pe-chip" data-preset='["Small","Medium","Large"]'>Small · Medium · Large</button>
+        <button type="button" class="pe-chip" data-preset='["Regular","Large"]'>Regular · Large</button>
+        <button type="button" class="pe-chip" data-preset='["Half","Full"]'>Half · Full</button>
+        <button type="button" class="pe-chip" data-preset='["30 ml","60 ml","90 ml","180 ml","Bottle"]' data-multipliers='[0.5,1,1.5,3,12.5]'>30 · 60 · 90 · 180 ml · Bottle</button>
+        <button type="button" class="pe-chip" data-preset='["Glass","Pitcher","Bottle"]'>Glass · Pitcher · Bottle</button>
+      </div>
+
+      {{ variant_formset.management_form }}
+      <div class="pe-size-head" aria-hidden="true"><span></span><span>Size</span><span>Price</span><span title="How many times the recipe this size uses">Stock use</span><span>Default</span><span>On sale</span><span></span></div>
+      <ol class="pe-size-list" id="peSizeList">
+        {% for size_form in variant_formset %}
+        <li class="pe-size{% if size_form.DELETE.value %} is-deleted{% endif %}" draggable="true">
+          {% for hidden in size_form.hidden_fields %}{{ hidden }}{% endfor %}
+          <input type="hidden" name="{{ size_form.ORDER.html_name }}" value="{{ size_form.ORDER.value|default:forloop.counter }}" class="pe-order">
+          <input type="checkbox" name="{{ size_form.DELETE.html_name }}" class="d-none pe-delete" {% if size_form.DELETE.value %}checked{% endif %}>
+          <button type="button" class="pe-drag" aria-label="Drag to reorder" tabindex="-1"><i class="fa-solid fa-grip-vertical"></i></button>
+          <div class="pe-cell pe-name">{{ size_form.name }}{% for e in size_form.name.errors %}<small class="text-danger">{{ e }}</small>{% endfor %}</div>
+          <div class="pe-cell pe-money"><span>{{ cafe_brand.currency }}</span>{{ size_form.price }}{% for e in size_form.price.errors %}<small class="text-danger">{{ e }}</small>{% endfor %}</div>
+          <div class="pe-cell pe-mult"><span>×</span>{{ size_form.stock_multiplier }}<small class="pe-uses"></small></div>
+          <label class="pe-cell pe-default" title="Default size (used by quick add)">{{ size_form.is_default }}<span class="pe-star"><i class="fa-solid fa-star"></i></span></label>
+          <div class="pe-cell pe-avail form-check form-switch">{{ size_form.is_available }}</div>
+          <button type="button" class="pe-remove" aria-label="Remove size"><i class="fa-solid fa-trash-can"></i></button>
+        </li>
+        {% endfor %}
+      </ol>
+      <template id="peSizeTemplate">
+        <li class="pe-size is-new" draggable="true">
+          <input type="hidden" name="sizes-__prefix__-id" value=""><input type="hidden" name="sizes-__prefix__-product" value="{{ form.instance.pk|default_if_none:'' }}">
+          <input type="hidden" name="sizes-__prefix__-ORDER" value="" class="pe-order">
+          <input type="checkbox" name="sizes-__prefix__-DELETE" class="d-none pe-delete">
+          <button type="button" class="pe-drag" aria-label="Drag to reorder" tabindex="-1"><i class="fa-solid fa-grip-vertical"></i></button>
+          <div class="pe-cell pe-name"><input type="text" name="sizes-__prefix__-name" class="form-control" placeholder="e.g. Medium" maxlength="60"></div>
+          <div class="pe-cell pe-money"><span>{{ cafe_brand.currency }}</span><input type="number" name="sizes-__prefix__-price" class="form-control" step="0.01" min="0.01" placeholder="0.00"></div>
+          <div class="pe-cell pe-mult"><span>×</span><input type="number" name="sizes-__prefix__-stock_multiplier" class="form-control" step="0.001" min="0.001" value="1"><small class="pe-uses"></small></div>
+          <label class="pe-cell pe-default" title="Default size (used by quick add)"><input type="checkbox" name="sizes-__prefix__-is_default" class="variant-default-input"><span class="pe-star"><i class="fa-solid fa-star"></i></span></label>
+          <div class="pe-cell pe-avail form-check form-switch"><input type="checkbox" name="sizes-__prefix__-is_available" class="form-check-input" role="switch" checked></div>
+          <button type="button" class="pe-remove" aria-label="Remove size"><i class="fa-solid fa-trash-can"></i></button>
+        </li>
+      </template>
+      <button type="button" class="pe-add" id="peAddSize"><i class="fa-solid fa-plus"></i> Add size</button>
+      <p class="pe-hint"><i class="fa-solid fa-circle-info"></i> <b>Stock use</b> multiplies this item's recipe.{% if recipe_lines %} The recipe uses {% for line in recipe_lines %}{{ line.quantity }} {{ line.unit }} {{ line.name }}{% if not forloop.last %}, {% endif %}{% endfor %} per 1×.{% else %} Add a recipe in Inventory to track ingredients by size.{% endif %} <span class="pe-star-inline"><i class="fa-solid fa-star"></i></span> marks the size the quick <b>+</b> button adds.</p>
+    </div>
+  </section>
+
+  <!-- ===== Live preview ===== -->
+  <aside class="pe-card pe-preview-card">
+    <header class="pe-card-head"><span class="pe-step"><i class="fa-solid fa-eye"></i></span><div><h2>Live preview</h2><p>How the cashier will see it in the POS.</p></div></header>
+    <div class="pe-preview">
+      <div class="pe-tile">
+        <div class="pe-tile-photo" id="pePreviewPhoto">{% if form.instance.image %}<img src="{{ form.instance.image.url }}" alt="">{% else %}<i class="fa-solid fa-mug-hot"></i>{% endif %}</div>
+        <span class="pe-tile-cat" id="pePreviewCat">CATEGORY</span>
+        <strong id="pePreviewName">Item name</strong>
+        <span class="pe-tile-price" id="pePreviewPrice">{{ cafe_brand.currency }} 0.00</span>
+      </div>
+      <div class="pe-picker">
+        <div class="pe-picker-title">Choose a size</div>
+        <div class="pe-picker-sizes" id="pePreviewSizes"></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="pe-actions pe-span">
+    <a class="btn btn-light" href="{% url 'products' %}">Cancel</a>
+    <button class="btn btn-coffee" type="submit"><i class="fa-solid fa-check me-2"></i>Save product</button>
+  </div>
+</form>
+{{ recipe_lines|json_script:"peRecipe" }}
+{% endblock %}
+{% block scripts %}<script src="{% static 'cafe/product_editor.js' %}"></script>{% endblock %}

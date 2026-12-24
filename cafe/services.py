@@ -20,6 +20,7 @@ from .models import (
     Payment,
     Product,
     ProductAddon,
+    ProductVariant,
     StockMovement,
 )
 
@@ -187,8 +188,10 @@ def create_paid_order(
         raise ValidationError(f"{customer.name} does not have enough loyalty points.")
     loyalty_rules = loyalty.get_settings()
 
-    product_quantities = {}
-    addon_requests = {}
+    # The cart is a list of lines: product + optional size + add-ons + quantity.
+    # The same product may appear on several lines (1 Medium + 1 Large pizza).
+    requested_lines = []
+    seen_keys = set()
     for row in cart:
         try:
             product_id = parse_identifier(row["product_id"], "product")
@@ -196,6 +199,8 @@ def create_paid_order(
             if isinstance(raw_quantity, bool) or not str(raw_quantity).isdigit():
                 raise ValueError
             quantity = int(raw_quantity)
+            raw_variant = row.get("variant_id")
+            variant_id = parse_identifier(raw_variant, "size") if raw_variant not in (None, "", 0, "0") else None
             addon_ids = row.get("addon_ids", [])
             if not isinstance(addon_ids, list) or len(addon_ids) > 20:
                 raise ValidationError("A cart item contains too many add-ons.")
@@ -205,14 +210,21 @@ def create_paid_order(
             ]
             if len(set(parsed_addon_ids)) != len(parsed_addon_ids):
                 raise ValidationError("Duplicate product options are not allowed.")
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ValidationError("Cart contains an invalid product or quantity.") from exc
         if quantity < 1 or quantity > 99:
             raise ValidationError("Each product quantity must be between 1 and 99.")
-        product_quantities[product_id] = product_quantities.get(product_id, 0) + quantity
-        addon_requests[product_id] = parsed_addon_ids
-    if len(product_quantities) != len(cart):
-        raise ValidationError("Cart contains duplicate product rows. Combine quantities or remove duplicates.")
+        key = (product_id, variant_id, tuple(sorted(parsed_addon_ids)))
+        if key in seen_keys:
+            raise ValidationError("Cart contains duplicate product rows. Combine quantities or remove duplicates.")
+        seen_keys.add(key)
+        requested_lines.append(
+            {"product_id": product_id, "variant_id": variant_id, "addon_ids": parsed_addon_ids, "quantity": quantity}
+        )
+
+    product_quantities = {}
+    for line in requested_lines:
+        product_quantities[line["product_id"]] = product_quantities.get(line["product_id"], 0) + line["quantity"]
 
     products = list(
         Product.objects.filter(pk__in=product_quantities, is_available=True)
@@ -222,6 +234,7 @@ def create_paid_order(
     )
     if len(products) != len(product_quantities):
         raise ValidationError("One or more products are unavailable. Refresh the POS and try again.")
+    products_by_id = {product.pk: product for product in products}
     for product in products:
         quantity = product_quantities[product.pk]
         if product.stock_quantity is not None and product.stock_quantity < quantity:
@@ -230,32 +243,45 @@ def create_paid_order(
                 f"({product.stock_quantity} available)."
             )
 
-    addon_totals = {}
-    addon_objects = {}
-    for product in products:
-        addon_ids = addon_requests[product.pk]
+    sizes_by_product = {}
+    for variant in ProductVariant.objects.filter(product_id__in=product_quantities, is_available=True):
+        sizes_by_product.setdefault(variant.product_id, {})[variant.pk] = variant
+
+    lines = []
+    for line in requested_lines:
+        product = products_by_id[line["product_id"]]
+        sizes = sizes_by_product.get(product.pk, {})
+        variant = None
+        if line["variant_id"] is not None:
+            variant = sizes.get(line["variant_id"])
+            if variant is None:
+                raise ValidationError(f"The chosen size of {product.name} is not available. Refresh and try again.")
+        elif sizes:
+            raise ValidationError(f"Choose a size for {product.name}.")
         addons = list(
             ProductAddon.objects.filter(
-                pk__in=addon_ids,
+                pk__in=line["addon_ids"],
                 product_id=product.pk,
                 is_available=True,
             )
         )
-        if len(addons) != len(addon_ids):
+        if len(addons) != len(line["addon_ids"]):
             raise ValidationError("One or more product options are unavailable.")
-        addon_total = sum((addon.price for addon in addons), Decimal("0"))
-        addon_totals[product.pk] = addon_total
-        addon_objects[product.pk] = addons
-    subtotal = money(
-        sum(
-            (
-                (product.price + addon_totals[product.pk])
-                * product_quantities[product.pk]
-                for product in products
-            ),
-            Decimal("0"),
+        base_price = variant.price if variant else product.price
+        unit_price = money(base_price + sum((addon.price for addon in addons), Decimal("0")))
+        lines.append(
+            {
+                "product": product,
+                "variant": variant,
+                "addons": addons,
+                "quantity": line["quantity"],
+                "base_price": base_price,
+                "unit_price": unit_price,
+                "stock_multiplier": variant.stock_multiplier if variant else Decimal("1"),
+            }
         )
-    )
+
+    subtotal = money(sum((line["unit_price"] * line["quantity"] for line in lines), Decimal("0")))
     if subtotal > MAX_MONEY:
         raise ValidationError("Order subtotal exceeds the supported amount.")
     try:
@@ -281,10 +307,19 @@ def create_paid_order(
     }
     if not deferred_payment and not payment_enabled[payment_method]:
         raise ValidationError("This payment method is currently disabled in cafe settings.")
+    # A stamp reward makes one item free: the cheapest size of it in this order,
+    # and never more than the product's smallest size on the menu.
+    reward_values = {}
+    for line in lines:
+        product = line["product"]
+        sizes = sizes_by_product.get(product.pk)
+        cap = min(size.price for size in sizes.values()) if sizes else line["base_price"]
+        value = min(line["base_price"], cap)
+        reward_values[product.pk] = min(reward_values.get(product.pk, value), value)
     reward_data = loyalty.prepare_stamp_reward(
         customer,
         stamp_reward,
-        {product.pk: product.price for product in products},
+        reward_values,
         loyalty_rules,
     )
     reward_discount = reward_data["value"] if reward_data else Decimal("0")
@@ -342,10 +377,14 @@ def create_paid_order(
         change = money(received - total)
 
     ingredient_totals = {}
-    for product in products:
-        quantity = product_quantities[product.pk]
-        for recipe in product.recipe.select_related("ingredient").all():
-            ingredient_totals[recipe.ingredient_id] = ingredient_totals.get(recipe.ingredient_id, Decimal("0")) + recipe.quantity * quantity
+    recipes = {}
+    for line in lines:
+        product = line["product"]
+        if product.pk not in recipes:
+            recipes[product.pk] = list(product.recipe.select_related("ingredient").all())
+        for recipe in recipes[product.pk]:
+            used = recipe.quantity * line["stock_multiplier"] * line["quantity"]
+            ingredient_totals[recipe.ingredient_id] = ingredient_totals.get(recipe.ingredient_id, Decimal("0")) + used
     ingredients = {
         ingredient.pk: ingredient
         for ingredient in Ingredient.objects.filter(pk__in=ingredient_totals).select_for_update()
@@ -382,21 +421,23 @@ def create_paid_order(
     if table and table.is_reserved:
         table.is_reserved = False
         table.save(update_fields=["is_reserved"])
-    order_items = {}
-    for product in products:
+    created_lines = []
+    for line in lines:
+        product = line["product"]
+        variant = line["variant"]
         order_item = OrderItem.objects.create(
             order=order,
             product=product,
             product_name=product.name,
-            quantity=product_quantities[product.pk],
-            unit_price=money(product.price + addon_totals[product.pk]),
-            line_total=money(
-                (product.price + addon_totals[product.pk])
-                * product_quantities[product.pk]
-            ),
+            variant=variant,
+            variant_name=variant.name if variant else "",
+            quantity=line["quantity"],
+            unit_price=line["unit_price"],
+            line_total=money(line["unit_price"] * line["quantity"]),
             stock_deducted=product.stock_quantity is not None,
         )
-        order_items[product.pk] = order_item
+        created_lines.append((order_item, line))
+    for product in products:
         if product.stock_quantity is not None:
             product.stock_quantity -= product_quantities[product.pk]
             product.save(update_fields=["stock_quantity"])
@@ -404,12 +445,12 @@ def create_paid_order(
         [
             OrderItemAddon(
                 restaurant_id=order.restaurant_id,
-                order_item=order_items[product.pk],
+                order_item=order_item,
                 addon_name=addon.name,
                 unit_price=addon.price,
             )
-            for product in products
-            for addon in addon_objects[product.pk]
+            for order_item, line in created_lines
+            for addon in line["addons"]
         ]
     )
     OrderIngredient.objects.bulk_create(

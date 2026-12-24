@@ -17,7 +17,7 @@
 <div class="rc-row rc-head"><span>Item</span><span>Amount</span></div>
 {% for item in order.items.all %}
 <div class="rc-item">
-  <div class="rc-row"><span>{{ item.product_name }}</span><b>{{ item.line_total|floatformat:2 }}</b></div>
+  <div class="rc-row"><span>{{ item.display_name }}</span><b>{{ item.line_total|floatformat:2 }}</b></div>
   <div class="rc-sub">{{ item.quantity }} × {{ item.unit_price|floatformat:2 }}</div>
   {% for addon in item.addons.all %}<div class="rc-sub">+ {{ addon.addon_name }} {{ addon.unit_price|floatformat:2 }}</div>{% endfor %}
 </div>

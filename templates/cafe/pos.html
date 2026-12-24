@@ -1,7 +1,7 @@
 {% extends "cafe/base.html" %}
 {% load static %}
 {% block title %}Point of sale · {{ cafe_brand.name }}{% endblock %}
-{% block head %}<link href="{% static 'cafe/partial-credit.css' %}?v=3" rel="stylesheet">{% endblock %}
+{% block head %}<link href="{% static 'cafe/partial-credit.css' %}?v=3" rel="stylesheet"><link href="{% static 'cafe/pos_picker.css' %}?v=1" rel="stylesheet">{% endblock %}
 {% block content %}
 <div class="page-heading compact-heading"><div><p class="eyebrow">QUICK SERVICE</p><h1>Point of sale</h1><p class="muted">Add items, choose service, and send the order to the kitchen.</p></div><a href="{% url 'orders' %}" class="btn btn-outline-coffee"><i class="fa-solid fa-clock-rotate-left me-2"></i>Orders &amp; billing</a></div>
 <div class="pos-layout">
@@ -17,8 +17,8 @@
    </div>
    <div class="category-pills" role="group" aria-label="Filter menu by category"><button type="button" class="category-pill active" data-category="all" aria-pressed="true">All items</button>{% for category in categories %}<button type="button" class="category-pill" data-category="{{ category.pk }}" aria-pressed="false">{{ category.name }}</button>{% endfor %}</div>
   </div>
-  <p class="pos-menu-hint">Choose a menu item to add it. Use the + button for quick add.</p>
-  <div class="product-grid" id="productGrid">{% for product in products %}<article class="product-tile" data-product="{{ product.pk }}" data-name="{{ product.name|escape }}" data-price="{{ product.price }}" data-category="{{ product.category_id }}" data-category-name="{{ product.category.name|escape }}"><span class="product-photo">{% if product.image %}<img src="{{ product.image.url }}" alt="{{ product.name }}" loading="lazy">{% else %}<i class="fa-solid fa-mug-hot"></i>{% endif %}<button type="button" class="add-product" aria-label="Add {{ product.name }}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button></span><span class="product-category">{{ product.category.name }}</span><strong>{{ product.name }}</strong><span class="product-price">{{ cafe_brand.currency }} {{ product.price|floatformat:2 }}</span>{% if product.addons.all %}<div class="addon-options">{% for addon in product.addons.all %}{% if addon.is_available %}<label><input type="checkbox" class="addon-choice" value="{{ addon.pk }}" data-name="{{ addon.name|escape }}" data-price="{{ addon.price }}"> {{ addon.name }} +{{ cafe_brand.currency }} {{ addon.price|floatformat:2 }}</label>{% endif %}{% endfor %}</div>{% endif %}</article>{% empty %}<div class="empty-state">Add categories and products to start taking orders.</div>{% endfor %}</div>
+  <p class="pos-menu-hint">Tap an item to choose its size and extras. The + button adds the default size straight away.</p>
+  <div class="product-grid" id="productGrid">{% for product in products %}<article class="product-tile{% if product.has_variants %} has-sizes{% endif %}" data-product="{{ product.pk }}" data-name="{{ product.name|escape }}" data-price="{{ product.price }}" data-category="{{ product.category_id }}" data-category-name="{{ product.category.name|escape }}" data-picker="{% if product.has_variants or product.addons.all %}1{% endif %}" tabindex="0" role="button" aria-label="{{ product.name }}{% if product.has_variants %}, choose a size{% endif %}"><span class="product-photo">{% if product.image %}<img src="{{ product.image.url }}" alt="{{ product.name }}" loading="lazy">{% else %}<i class="fa-solid fa-mug-hot"></i>{% endif %}{% if product.has_variants %}<span class="product-size-badge"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> {{ product.active_variants|length }} sizes</span>{% endif %}<button type="button" class="add-product" aria-label="Add {{ product.name }}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button></span><span class="product-category">{{ product.category.name }}</span><strong>{{ product.name }}</strong>{% with low_high=product.price_range %}<span class="product-price">{% if product.has_variants and low_high.0 != low_high.1 %}<small>from</small> {% endif %}{{ cafe_brand.currency }} {{ low_high.0|floatformat:2 }}</span>{% endwith %}{% if product.has_variants %}<span class="product-size-names">{% for size in product.active_variants %}{{ size.name }}{% if not forloop.last %} · {% endif %}{% endfor %}</span>{% elif product.addons.all %}<span class="product-size-names"><i class="fa-solid fa-plus" aria-hidden="true"></i> Extras available</span>{% endif %}</article>{% empty %}<div class="empty-state">Add categories and products to start taking orders.</div>{% endfor %}</div>
   {% if products %}<div class="pos-search-empty" id="productSearchEmpty" hidden><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><strong>No menu items found</strong><span>Try another name or category.</span><button id="clearMenuFilters" class="btn btn-outline-coffee btn-sm" type="button">Clear search and filters</button></div>{% endif %}
  </section>
  <aside class="cart-panel" id="cartPanel">
@@ -59,5 +59,21 @@
  <button type="button" id="posOpenCart" aria-controls="cartPanel" aria-expanded="false">Review order <i class="fa-solid fa-chevron-up"></i></button>
 </div>
 <div class="pos-sheet-backdrop" id="posSheetBackdrop" hidden></div>
+<div class="pos-picker" id="posPicker" role="dialog" aria-modal="true" aria-labelledby="pickerName" hidden>
+ <div class="pos-picker-backdrop" data-picker-close></div>
+ <div class="pos-picker-panel" tabindex="-1">
+  <span class="pos-picker-grip" aria-hidden="true"></span>
+  <button type="button" class="pos-picker-close" data-picker-close aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+  <div class="pos-picker-head"><span class="pos-picker-photo" id="pickerPhoto"></span><div><span class="pos-picker-category" id="pickerCategory"></span><h2 id="pickerName"></h2><p id="pickerDescription"></p></div></div>
+  <div class="pos-picker-body">
+   <section id="pickerSizesSection"><h3>Size <span class="pos-picker-required">Required</span></h3><div class="pos-picker-sizes" id="pickerSizes" role="radiogroup" aria-label="Size"></div></section>
+   <section id="pickerAddonsSection"><h3>Extras <span class="pos-picker-optional">Optional</span></h3><div class="pos-picker-addons" id="pickerAddons"></div></section>
+  </div>
+  <div class="pos-picker-foot">
+   <div class="pos-picker-qty" aria-label="Quantity"><button type="button" data-picker-qty="-1" aria-label="Less">−</button><output id="pickerQty">1</output><button type="button" data-picker-qty="1" aria-label="More">+</button></div>
+   <button type="button" class="btn btn-coffee pos-picker-add" id="pickerAdd"><span>Add to order</span><strong id="pickerTotal"></strong></button>
+  </div>
+ </div>
+</div>
 {% endblock %}
-{% block scripts %}{{ loyalty_rules|json_script:"posLoyaltyRules" }}<script>window.cafePOS={currency:"{{ cafe_brand.currency|escapejs }}",taxRate:"{{ cafe_brand.tax_rate }}",loyalty:JSON.parse(document.getElementById("posLoyaltyRules").textContent),createOrderUrl:"{% url 'order-create' %}",customerSearchUrl:"{% url 'pos-customer-search' %}",customerRegisterUrl:"{% url 'pos-customer-register' %}",customerPinUrl:"{% url 'pos-customer-pin' 0 %}",initialOrderType:"{{ initial_order_type }}"};</script><script src="{% static 'cafe/pos.js' %}?v=18"></script>{% endblock %}
+{% block scripts %}{{ loyalty_rules|json_script:"posLoyaltyRules" }}{{ pos_menu|json_script:"posMenu" }}<script>window.cafePOS={currency:"{{ cafe_brand.currency|escapejs }}",taxRate:"{{ cafe_brand.tax_rate }}",loyalty:JSON.parse(document.getElementById("posLoyaltyRules").textContent),createOrderUrl:"{% url 'order-create' %}",customerSearchUrl:"{% url 'pos-customer-search' %}",customerRegisterUrl:"{% url 'pos-customer-register' %}",customerPinUrl:"{% url 'pos-customer-pin' 0 %}",initialOrderType:"{{ initial_order_type }}"};</script><script src="{% static 'cafe/pos.js' %}?v=19"></script>{% endblock %}

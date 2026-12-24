@@ -774,3 +774,16 @@ body{background:#fbfaef;color:var(--ink)}
 .search-result>i{color:#c2b4ba;font-size:11px}
 .search-result:hover strong{color:#630132}
 kbd{font-family:inherit;font-size:11px;background:#f6f1ea;color:#5c4a52;border:1px solid #e7dfcf;border-radius:5px;padding:1px 6px}
+
+/* Size tag on kitchen tickets */
+.ticket-size{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:999px;background:#630132;color:#fffef7;font-style:normal;font-size:.78em;font-weight:700;letter-spacing:.2px}
+.product-size-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.product-size-chips span{padding:1px 7px;border-radius:999px;background:#f6e9ef;color:#630132;font-size:10.5px;font-weight:700}
+/* QR guest menu: one quantity per size */
+.guest-product-price small{font-size:.85em;font-weight:600;color:#818b84}
+.guest-sizes{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;border-top:1px dashed #eee1d8;padding-top:8px}
+.guest-size-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border-radius:10px;border:1px solid transparent;transition:background .15s,border-color .15s}
+.guest-size-row.is-picked{background:#fbf1f5;border-color:#e6c3d3}
+.guest-size-name{font-size:12px;font-weight:700;color:#242a26;display:flex;flex-direction:column}
+.guest-size-name b{font-size:11px;font-weight:600;color:#630132}
+.guest-sizes .guest-quantity-control{grid-column:auto;grid-row:auto}
+@media(max-width:650px){.guest-sizes{grid-column:1/-1;grid-row:auto}.guest-sizes .guest-quantity-control{justify-self:auto}}

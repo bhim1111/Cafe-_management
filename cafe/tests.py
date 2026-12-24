@@ -43,6 +43,7 @@ from .models import (
     Payment,
     Product,
     ProductAddon,
+    ProductVariant,
     Recipe,
     Restaurant,
     RestaurantSubscription,
@@ -4503,3 +4504,169 @@ class GlobalSearchTests(TestCase):
             Customer.objects.create(name="Sita Elsewhere", phone="9800000777")
         data = self.client.get(reverse("search"), {"q": "elsewhere", "format": "json"}).json()
         self.assertEqual(data["groups"], [])
+
+
+class ProductSizeTests(TestCase):
+    """Sizes (Medium / Large, 60 ml / 180 ml): pricing, stock use, rewards, editor and printouts."""
+
+    def setUp(self):
+        from cafe import loyalty as loyalty_service
+
+        self.loyalty = loyalty_service
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        CafeSettings.objects.update(tax_rate=Decimal("0"))
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="size-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.category = Category.objects.create(name="Spirits")
+        self.whisky = Product.objects.create(category=self.category, name="Old Durbar", price=Decimal("300"), earns_stamp=True)
+        self.peg = ProductVariant.objects.create(product=self.whisky, name="60 ml", price=Decimal("300"), stock_multiplier=Decimal("1"), is_default=True, sort_order=0)
+        self.large = ProductVariant.objects.create(product=self.whisky, name="180 ml", price=Decimal("850"), stock_multiplier=Decimal("3"), sort_order=1)
+        self.bottle_stock = Ingredient.objects.create(name="Old Durbar", unit="ml", stock=Decimal("1000"), reorder_level=Decimal("0"))
+        Recipe.objects.create(product=self.whisky, ingredient=self.bottle_stock, quantity=Decimal("60"))
+
+    def sell(self, cart, **extra):
+        return create_paid_order(
+            cart=cart,
+            order_type=Order.Type.TAKEAWAY,
+            payment_method=Payment.Method.CASH,
+            amount_received="5000",
+            discount="0",
+            notes="",
+            staff=self.manager,
+            **extra,
+        )
+
+    def test_two_sizes_of_one_product_price_and_stock(self):
+        order = self.sell([
+            {"product_id": self.whisky.pk, "variant_id": self.peg.pk, "quantity": 2},
+            {"product_id": self.whisky.pk, "variant_id": self.large.pk, "quantity": 1},
+        ])
+        self.assertEqual(order.subtotal, Decimal("1450.00"))
+        names = sorted(item.display_name for item in order.items.all())
+        self.assertEqual(names, ["Old Durbar (180 ml)", "Old Durbar (60 ml)"])
+        self.bottle_stock.refresh_from_db()
+        # 2 × 60 ml + 1 × 180 ml = 300 ml used
+        self.assertEqual(self.bottle_stock.stock, Decimal("700.000"))
+
+    def test_size_is_required_and_must_be_on_sale(self):
+        with self.assertRaisesMessage(ValidationError, "Choose a size for Old Durbar."):
+            self.sell([{"product_id": self.whisky.pk, "quantity": 1}])
+        self.large.is_available = False
+        self.large.save()
+        with self.assertRaisesMessage(ValidationError, "The chosen size of Old Durbar is not available."):
+            self.sell([{"product_id": self.whisky.pk, "variant_id": self.large.pk, "quantity": 1}])
+        with self.assertRaisesMessage(ValidationError, "duplicate"):
+            self.sell([
+                {"product_id": self.whisky.pk, "variant_id": self.peg.pk, "quantity": 1},
+                {"product_id": self.whisky.pk, "variant_id": self.peg.pk, "quantity": 1},
+            ])
+
+    def test_reward_gives_the_smallest_size_free(self):
+        rules = self.loyalty.get_settings()
+        rules.is_enabled = True
+        rules.stamps_enabled = True
+        rules.stamp_card_size = 5
+        rules.save()
+        reward = Reward.objects.create(name="Free peg", stamps_required=5)
+        reward.products.add(self.whisky)
+        customer = Customer.objects.create(name="Ram Thapa", phone="9811111111")
+        self.loyalty.manual_adjustment(customer.pk, stamps=5, reason="Setup", staff=self.manager)
+        order = self.sell(
+            [{"product_id": self.whisky.pk, "variant_id": self.large.pk, "quantity": 1}],
+            customer_id=customer.pk,
+            stamp_reward={"reward_id": reward.pk, "product_id": self.whisky.pk},
+        )
+        self.assertEqual(order.reward_discount, Decimal("300.00"))
+        self.assertEqual(order.total, Decimal("550.00"))
+
+    def test_pos_menu_lists_sizes_and_bill_kot_show_size(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("pos"))
+        self.assertContains(response, 'id="posMenu"')
+        self.assertContains(response, "2 sizes")
+        menu = response.context["pos_menu"][str(self.whisky.pk)]
+        self.assertEqual([size["name"] for size in menu["sizes"]], ["60 ml", "180 ml"])
+        order = self.sell([{"product_id": self.whisky.pk, "variant_id": self.large.pk, "quantity": 1}])
+        self.assertContains(self.client.get(reverse("receipt-print", args=[order.pk])), "Old Durbar (180 ml)")
+        self.assertContains(self.client.get(reverse("kot-print", args=[order.pk])), "[180 ML]")
+        # The line keeps its size name after the size is deleted.
+        self.large.delete()
+        item = order.items.get()
+        self.assertIsNone(item.variant_id)
+        self.assertEqual(item.display_name, "Old Durbar (180 ml)")
+
+    def editor_data(self, product=None, sizes=(), has_sizes=True, price=""):
+        data = {
+            "name": "Pizza",
+            "category": self.category.pk,
+            "description": "",
+            "price": price,
+            "stock_quantity": "",
+            "is_available": "on",
+            "sizes-TOTAL_FORMS": str(len(sizes)),
+            "sizes-INITIAL_FORMS": str(sum(1 for size in sizes if size.get("id"))),
+            "sizes-MIN_NUM_FORMS": "0",
+            "sizes-MAX_NUM_FORMS": "12",
+        }
+        if has_sizes:
+            data["has_sizes"] = "on"
+        for index, size in enumerate(sizes):
+            prefix = f"sizes-{index}-"
+            data.update({
+                prefix + "id": size.get("id", ""),
+                prefix + "product": product.pk if product else "",
+                prefix + "name": size["name"],
+                prefix + "price": size["price"],
+                prefix + "stock_multiplier": size.get("mult", "1"),
+                prefix + "ORDER": str(index + 1),
+            })
+            if size.get("default"):
+                data[prefix + "is_default"] = "on"
+            if size.get("available", True):
+                data[prefix + "is_available"] = "on"
+            if size.get("delete"):
+                data[prefix + "DELETE"] = "on"
+        return data
+
+    def test_editor_creates_edits_and_removes_sizes(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(reverse("product-add"), self.editor_data(sizes=[
+            {"name": "Medium", "price": "650"},
+            {"name": "Large", "price": "900", "mult": "1.5", "default": True},
+        ]))
+        self.assertEqual(response.status_code, 302)
+        pizza = Product.objects.get(name="Pizza")
+        self.assertEqual(pizza.price, Decimal("900.00"))
+        self.assertEqual([size.name for size in pizza.variants.all()], ["Medium", "Large"])
+        medium, large = pizza.variants.all()
+
+        self.client.post(reverse("product-edit", args=[pizza.pk]), self.editor_data(product=pizza, sizes=[
+            {"id": medium.pk, "name": "Medium", "price": "700", "default": True},
+            {"id": large.pk, "name": "Large", "price": "900", "delete": True},
+        ]))
+        pizza.refresh_from_db()
+        self.assertEqual([(size.name, size.price) for size in pizza.variants.all()], [("Medium", Decimal("700.00"))])
+        self.assertEqual(pizza.price, Decimal("700.00"))
+
+        self.client.post(reverse("product-edit", args=[pizza.pk]), self.editor_data(product=pizza, has_sizes=False, price="750"))
+        pizza.refresh_from_db()
+        self.assertFalse(pizza.variants.exists())
+        self.assertEqual(pizza.price, Decimal("750.00"))
+
+    def test_editor_rejects_duplicate_names_and_missing_price(self):
+        self.client.force_login(self.manager)
+        response = self.client.post(reverse("product-add"), self.editor_data(sizes=[
+            {"name": "Large", "price": "650"},
+            {"name": "large", "price": "900"},
+        ]))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Product.objects.filter(name="Pizza").exists())
+        response = self.client.post(reverse("product-add"), self.editor_data(has_sizes=False))
+        self.assertContains(response, "Enter a price, or switch on sizes and add them.")

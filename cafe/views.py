@@ -44,6 +44,7 @@ from .forms import (
     ProductForm,
     RecipeForm,
     ProductAddonForm,
+    ProductVariantFormSet,
     RestaurantSignupForm,
     StaffAccountForm,
     StaffRoleForm,
@@ -63,6 +64,8 @@ from .models import (
     Payment,
     Product,
     ProductAddon,
+    ProductVariant,
+    OrderItem,
     Purchase,
     Recipe,
     Restaurant,
@@ -762,6 +765,30 @@ class DashboardView(ManagerRequiredMixin, TemplateView):
         return context
 
 
+def pos_menu_payload(products):
+    """Sizes and add-ons per product, for the POS item picker."""
+    menu = {}
+    for product in products:
+        sizes = product.active_variants()
+        menu[str(product.pk)] = {
+            "name": product.name,
+            "category": product.category.name,
+            "image": product.image.url if product.image else "",
+            "description": product.description,
+            "price": str(product.price),
+            "sizes": [
+                {"id": size.pk, "name": size.name, "price": str(size.price), "default": size.is_default}
+                for size in sizes
+            ],
+            "addons": [
+                {"id": addon.pk, "name": addon.name, "price": str(addon.price)}
+                for addon in product.addons.all()
+                if addon.is_available
+            ],
+        }
+    return menu
+
+
 class POSView(CafeRoleRequiredMixin, TemplateView):
     template_name = "cafe/pos.html"
     allowed_roles = ("admin", "manager", "cashier", "waiter")
@@ -776,14 +803,16 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
             selected_table = CafeTable.objects.filter(pk=int(requested_table), is_active=True).first()
             if selected_table and selected_table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
                 selected_table = None
+        products = list(
+            Product.objects.filter(is_available=True, category__is_active=True)
+            .filter(Q(stock_quantity__isnull=True) | Q(stock_quantity__gt=0))
+            .select_related("category")
+            .prefetch_related("addons", "variants")
+        )
         context.update(
             categories=Category.objects.filter(is_active=True).prefetch_related("products"),
-            products=(
-                Product.objects.filter(is_available=True, category__is_active=True)
-                .filter(Q(stock_quantity__isnull=True) | Q(stock_quantity__gt=0))
-                .select_related("category")
-                .prefetch_related("addons")
-            ),
+            products=products,
+            pos_menu=pos_menu_payload(products),
             tables=CafeTable.objects.filter(is_active=True),
             is_waiter=is_waiter,
             cafe_settings=CafeSettings.current(),
@@ -801,7 +830,11 @@ class ProductListView(ManagerRequiredMixin, ListView):
     paginate_by = 30
 
     def get_queryset(self):
-        queryset = Product.objects.select_related("category").annotate(times_sold=Count("order_items"))
+        queryset = (
+            Product.objects.select_related("category")
+            .prefetch_related("variants")
+            .annotate(times_sold=Count("order_items"))
+        )
         query = self.request.GET.get("q", "").strip()
         return queryset.filter(name__icontains=query) if query else queryset
 
@@ -909,19 +942,95 @@ class MenuImportView(ManagerRequiredMixin, View):
         return redirect("products")
 
 
-class ProductCreateView(ManagerRequiredMixin, CreateView):
+class ProductEditorMixin:
+    """Product create/edit with sizes (variants) managed on the same page."""
+
     model = Product
     form_class = ProductForm
-    template_name = "cafe/form.html"
+    template_name = "cafe/product_form.html"
     success_url = "/products/"
+
+    def get_variant_formset(self):
+        kwargs = {"instance": self.object if self.object else Product(), "prefix": "sizes"}
+        if self.request.method == "POST":
+            kwargs.update(data=self.request.POST)
+        kwargs["queryset"] = ProductVariant.objects.filter(product=self.object) if self.object else ProductVariant.objects.none()
+        return ProductVariantFormSet(**kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.setdefault("variant_formset", self.get_variant_formset())
+        recipe = []
+        if self.object:
+            recipe = [
+                {"name": line.ingredient.name, "quantity": str(line.quantity.normalize()), "unit": line.ingredient.unit}
+                for line in self.object.recipe.select_related("ingredient")
+            ]
+        context["recipe_lines"] = recipe
+        context["times_sold_by_size"] = (
+            dict(
+                OrderItem.objects.filter(product=self.object)
+                .exclude(variant_name="")
+                .values_list("variant_name")
+                .annotate(total=Sum("quantity"))
+            )
+            if self.object
+            else {}
+        )
+        return context
+
+    def form_valid(self, form):
+        formset = self.get_variant_formset()
+        has_sizes = form.cleaned_data.get("has_sizes")
+        if has_sizes and not formset.is_valid():
+            return self.render_to_response(self.get_context_data(form=form, variant_formset=formset))
+        kept = getattr(formset, "kept_forms", []) if has_sizes else []
+        if has_sizes and not kept:
+            form.add_error("has_sizes", "Add at least one size, or switch sizes off.")
+            return self.render_to_response(self.get_context_data(form=form, variant_formset=formset))
+        with transaction.atomic():
+            product = form.save(commit=False)
+            if has_sizes:
+                ordered = sorted(kept, key=lambda f: (f.cleaned_data.get("ORDER") or 0, kept.index(f)))
+                default_form = next((f for f in ordered if f.cleaned_data.get("is_default")), None)
+                available = [f for f in ordered if f.cleaned_data.get("is_available")]
+                default_form = default_form or (available[0] if available else ordered[0])
+                product.price = default_form.cleaned_data["price"]
+            product.save()
+            self.object = product
+            if has_sizes:
+                formset.instance = product
+                for position, variant_form in enumerate(ordered):
+                    variant = variant_form.save(commit=False)
+                    variant.product = product
+                    variant.name = variant.name.strip()
+                    variant.sort_order = position
+                    variant.is_default = variant_form is default_form
+                    variant.save()
+                for variant_form in formset.deleted_forms:
+                    if variant_form.instance.pk:
+                        variant_form.instance.delete()
+                for variant_form in formset.forms:
+                    if variant_form not in kept and variant_form not in formset.deleted_forms and variant_form.instance.pk:
+                        variant_form.instance.delete()
+            else:
+                ProductVariant.objects.filter(product=product).delete()
+        sizes = product.variants.count()
+        messages.success(
+            self.request,
+            f"{product.name} saved" + (f" with {sizes} size{'s' if sizes != 1 else ''}." if sizes else "."),
+        )
+        return redirect(self.success_url)
+
+
+class ProductCreateView(ManagerRequiredMixin, ProductEditorMixin, CreateView):
     extra_context = {"page_title": "Add product"}
 
+    def get_object(self, queryset=None):
+        return None
 
-class ProductUpdateView(ManagerRequiredMixin, UpdateView):
-    model = Product
-    form_class = ProductForm
-    template_name = "cafe/form.html"
-    success_url = "/products/"
+
+class ProductUpdateView(ManagerRequiredMixin, ProductEditorMixin, UpdateView):
     extra_context = {"page_title": "Edit product"}
 
 
@@ -1444,7 +1553,7 @@ class QRGuestOrderView(View):
             products = (
                 Product.objects.filter(is_available=True)
                 .filter(Q(stock_quantity__isnull=True) | Q(stock_quantity__gt=0))
-                .prefetch_related(addon_options)
+                .prefetch_related(addon_options, "variants")
             )
             categories = (
                 Category.objects.filter(is_active=True, products__is_available=True)

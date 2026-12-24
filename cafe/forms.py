@@ -27,6 +27,7 @@ from .models import (
     Order,
     Product,
     ProductAddon,
+    ProductVariant,
     Recipe,
     StaffProfile,
     Supplier,
@@ -223,11 +224,19 @@ class StaffAccountForm(forms.Form):
 
 
 class ProductForm(BootstrapModelForm):
+    has_sizes = forms.BooleanField(
+        required=False,
+        label="This item comes in sizes",
+        help_text="For example Small / Medium / Large, Half / Full, or 60 ml / 180 ml.",
+    )
+
     class Meta:
         model = Product
         fields = ["name", "category", "description", "price", "stock_quantity", "image", "is_available"]
+        labels = {"is_available": "On the menu (shown in the POS)"}
         help_texts = {
             "stock_quantity": "Leave blank for products without a tracked stock count.",
+            "price": "Used when the item has no sizes.",
         }
 
     def __init__(self, *args, **kwargs):
@@ -236,12 +245,72 @@ class ProductForm(BootstrapModelForm):
         if self.instance.pk:
             categories = Category.objects.filter(Q(is_active=True) | Q(pk=self.instance.category_id))
         self.fields["category"].queryset = categories
+        self.fields["price"].required = False
+        self.fields["has_sizes"].widget.attrs.update({"class": "form-check-input", "role": "switch"})
+        if self.instance.pk and not self.is_bound:
+            self.fields["has_sizes"].initial = self.instance.variants.exists()
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned.get("has_sizes") and not cleaned.get("price"):
+            self.add_error("price", "Enter a price, or switch on sizes and add them.")
+        return cleaned
 
     def clean_image(self):
         image = self.cleaned_data.get("image")
         if image and image.size > 5 * 1024 * 1024:
             raise ValidationError("Product images must be no larger than 5 MB.")
         return image
+
+
+class ProductVariantForm(forms.ModelForm):
+    class Meta:
+        model = ProductVariant
+        fields = ["name", "price", "stock_multiplier", "is_default", "is_available"]
+        widgets = {
+            "name": forms.TextInput(attrs={"class": "form-control", "placeholder": "e.g. Medium", "maxlength": 60}),
+            "price": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "min": "0.01", "placeholder": "0.00"}),
+            "stock_multiplier": forms.NumberInput(attrs={"class": "form-control", "step": "0.001", "min": "0.001"}),
+            "is_default": forms.CheckboxInput(attrs={"class": "variant-default-input"}),
+            "is_available": forms.CheckboxInput(attrs={"class": "form-check-input", "role": "switch"}),
+        }
+
+
+class BaseProductVariantFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        names = set()
+        kept = []
+        for form in self.forms:
+            if not form.cleaned_data or form.cleaned_data.get("DELETE"):
+                continue
+            name = (form.cleaned_data.get("name") or "").strip()
+            if not name:
+                continue
+            key = name.lower()
+            if key in names:
+                raise ValidationError(f"The size “{name}” is listed twice.")
+            names.add(key)
+            kept.append(form)
+        self.kept_forms = kept
+        defaults = [form for form in kept if form.cleaned_data.get("is_default")]
+        if len(defaults) > 1:
+            raise ValidationError("Choose only one default size.")
+
+
+ProductVariantFormSet = forms.inlineformset_factory(
+    Product,
+    ProductVariant,
+    form=ProductVariantForm,
+    formset=BaseProductVariantFormSet,
+    extra=0,
+    can_delete=True,
+    can_order=True,
+    max_num=12,
+    validate_max=True,
+)
 
 
 class ProductAddonForm(BootstrapModelForm):

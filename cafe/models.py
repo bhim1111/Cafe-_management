@@ -370,6 +370,56 @@ class Product(TenantOwnedModel):
     def is_in_stock(self):
         return self.stock_quantity is None or self.stock_quantity > 0
 
+    def active_variants(self):
+        """Sizes on sale, in menu order. Uses prefetched data when available."""
+        cache = getattr(self, "_prefetched_objects_cache", {})
+        variants = cache["variants"] if "variants" in cache else self.variants.all()
+        return [variant for variant in variants if variant.is_available]
+
+    @property
+    def has_variants(self):
+        return bool(self.active_variants())
+
+    @property
+    def price_range(self):
+        """(lowest, highest) price across sizes, or the single menu price."""
+        prices = [variant.price for variant in self.active_variants()]
+        if not prices:
+            return self.price, self.price
+        return min(prices), max(prices)
+
+
+class ProductVariant(TenantOwnedModel):
+    """A size or measure of a product (Medium / Large pizza, 60 ml / 180 ml whisky).
+
+    Exactly one size is chosen per order line; its price replaces the product
+    price, and recipe stock use is multiplied by ``stock_multiplier``.
+    """
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="variants")
+    name = models.CharField(max_length=60)
+    price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    stock_multiplier = models.DecimalField(
+        "Stock use",
+        max_digits=8,
+        decimal_places=3,
+        default=Decimal("1"),
+        validators=[MinValueValidator(Decimal("0.001"))],
+        help_text="How many times the product's recipe this size uses. 180 ml with a 60 ml recipe = 3.",
+    )
+    is_default = models.BooleanField(default=False)
+    is_available = models.BooleanField(default=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "price", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["product", "name"], name="unique_product_variant_name")
+        ]
+
+    def __str__(self):
+        return f"{self.product.name} ({self.name})"
+
 
 class ProductAddon(TenantOwnedModel):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="addons")
@@ -662,13 +712,22 @@ class OrderItem(TenantOwnedModel):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="items")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="order_items")
     product_name = models.CharField(max_length=120)
+    variant = models.ForeignKey(
+        ProductVariant, on_delete=models.SET_NULL, null=True, blank=True, related_name="order_items"
+    )
+    variant_name = models.CharField(max_length=60, blank=True)
     quantity = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     line_total = models.DecimalField(max_digits=10, decimal_places=2)
     stock_deducted = models.BooleanField(default=False)
 
     def __str__(self):
-        return f"{self.quantity} × {self.product_name}"
+        return f"{self.quantity} × {self.display_name}"
+
+    @property
+    def display_name(self):
+        """Name as shown on bills, KOTs and screens: "Pizza (Medium)"."""
+        return f"{self.product_name} ({self.variant_name})" if self.variant_name else self.product_name
 
 
 class OrderItemAddon(TenantOwnedModel):

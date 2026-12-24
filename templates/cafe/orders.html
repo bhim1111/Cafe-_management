@@ -93,7 +93,7 @@
     <h3 class="section-title">Bill <small>{{ selected_order.items.all|length }} item{{ selected_order.items.all|length|pluralize }}</small></h3>
     <div class="billing-items">
      {% for item in selected_order.items.all %}
-     <div class="billing-item"><span class="item-qty">{{ item.quantity }}×</span><div><strong>{{ item.product_name }}</strong>{% for addon in item.addons.all %}<small>+ {{ addon.addon_name }}</small>{% endfor %}<small>{{ cafe_brand.currency }} {{ item.unit_price|floatformat:2 }} each</small></div><strong class="item-total">{{ cafe_brand.currency }} {{ item.line_total|floatformat:2 }}</strong></div>
+     <div class="billing-item"><span class="item-qty">{{ item.quantity }}×</span><div><strong>{{ item.display_name }}</strong>{% for addon in item.addons.all %}<small>+ {{ addon.addon_name }}</small>{% endfor %}<small>{{ cafe_brand.currency }} {{ item.unit_price|floatformat:2 }} each</small></div><strong class="item-total">{{ cafe_brand.currency }} {{ item.line_total|floatformat:2 }}</strong></div>
      {% endfor %}
     </div>
     <div class="order-totals">

@@ -42,9 +42,22 @@
   let submittingOrder = false;
 
   const loyaltyRules = config.loyalty || {};
+  const menuNode = document.getElementById("posMenu");
+  const menu = menuNode ? JSON.parse(menuNode.textContent) : {};
   const productPrices = new Map(
     [...document.querySelectorAll(".product-tile")].map((tile) => [tile.dataset.product, {name: tile.dataset.name, price: Number(tile.dataset.price)}]),
   );
+
+  // A reward makes one unit free. Same rule as the server: the cheapest
+  // base price of that product in the cart, never more than its smallest size.
+  function rewardValueFor(productId) {
+    const lines = [...cart.values()].filter((item) => item.productId === String(productId));
+    if (!lines.length) return 0;
+    const sizes = menu[productId]?.sizes || [];
+    let value = Math.min(...lines.map((item) => item.basePrice));
+    if (sizes.length) value = Math.min(value, ...sizes.map((size) => Number(size.price)));
+    return value;
+  }
   let selectedCustomer = null;
   let selectedReward = null;
 
@@ -70,6 +83,7 @@
     const subtotal = [...cart.values()].reduce((sum, item) => sum + item.price * item.quantity, 0);
     const discount = Math.min(Math.max(Number(discountNode.value) || 0, 0), subtotal);
     if (selectedReward && !cartHasProduct(selectedReward.productId)) selectedReward = null;
+    if (selectedReward) selectedReward.value = rewardValueFor(selectedReward.productId);
     const rewardDiscount = selectedReward ? Math.min(selectedReward.value, Math.max(subtotal - discount, 0)) : 0;
     const availablePoints = selectedCustomer && loyaltyRules.enabled ? selectedCustomer.points : 0;
     const pointsEntered = Math.max(0, Math.floor(Number(loyaltyPointsNode?.value) || 0));
@@ -104,7 +118,7 @@
     if (!entries.length) {
       cartNode.innerHTML = '<div class="cart-empty"><i class="fa-solid fa-basket-shopping"></i><strong>Your basket is empty</strong><span>Choose an item from the menu to begin.</span></div>';
     } else {
-      cartNode.innerHTML = entries.map((item) => `<div class="cart-row" data-id="${item.id}"><div><div class="cart-product-name">${escapeHtml(item.name)}</div>${item.addons.length ? `<div class="cart-addons">${item.addons.map((addon) => escapeHtml(addon.name)).join(" · ")}</div>` : ""}<div class="cart-product-price">${money(item.price)} each</div><div class="quantity-control mt-2"><button type="button" data-action="minus" aria-label="Decrease quantity">−</button><span>${item.quantity}</span><button type="button" data-action="plus" aria-label="Increase quantity">+</button></div></div><strong class="cart-row-total">${money(item.price * item.quantity)}</strong></div>`).join("");
+      cartNode.innerHTML = entries.map((item) => `<div class="cart-row" data-id="${item.id}"><div><div class="cart-product-name">${escapeHtml(item.name)}${item.sizeName ? ` <span class="cart-size">${escapeHtml(item.sizeName)}</span>` : ""}</div>${item.addons.length ? `<div class="cart-addons">${item.addons.map((addon) => escapeHtml(addon.name)).join(" · ")}</div>` : ""}<div class="cart-product-price">${money(item.price)} each</div><div class="quantity-control mt-2"><button type="button" data-action="minus" aria-label="Decrease quantity">−</button><span>${item.quantity}</span><button type="button" data-action="plus" aria-label="Increase quantity">+</button></div></div><strong class="cart-row-total">${money(item.price * item.quantity)}</strong></div>`).join("");
     }
     const amounts = totals();
     document.getElementById("cartCount").setAttribute("aria-label", `${totalQuantity} ${totalQuantity === 1 ? "item" : "items"}`);
@@ -154,25 +168,29 @@
     if (searchEmptyNode) searchEmptyNode.hidden = productTiles.length === 0 || visibleCount > 0;
   }
 
-  function addTileToCart(tile) {
-    const id = tile.dataset.product;
-    const selectedAddons = [...tile.querySelectorAll(".addon-choice:checked")].map((choice) => ({
-      id: choice.value,
-      name: choice.dataset.name,
-      price: Number(choice.dataset.price),
-    }));
-    const addonKey = selectedAddons.map((addon) => addon.id).sort().join("-");
-    const cartKey = `${id}${addonKey ? `-${addonKey}` : ""}`;
-    const addonExtra = selectedAddons.reduce((sum, addon) => sum + addon.price, 0);
+  function defaultSize(product) {
+    const sizes = product?.sizes || [];
+    return sizes.find((size) => size.default) || sizes[0] || null;
+  }
+
+  function addToCart(productId, {size = null, addons = [], quantity = 1} = {}) {
+    const product = menu[productId] || {name: productPrices.get(productId)?.name || "Item", price: productPrices.get(productId)?.price || 0};
+    const addonKey = addons.map((addon) => addon.id).sort((a, b) => a - b).join("-");
+    const cartKey = [productId, size ? `s${size.id}` : "", addonKey].filter(Boolean).join("-");
+    const basePrice = Number(size ? size.price : product.price);
+    const addonExtra = addons.reduce((sum, addon) => sum + Number(addon.price), 0);
     const item = cart.get(cartKey) || {
       id: cartKey,
-      productId: id,
-      name: tile.dataset.name,
-      addons: selectedAddons,
-      price: Number(tile.dataset.price) + addonExtra,
+      productId: String(productId),
+      variantId: size ? size.id : null,
+      sizeName: size ? size.name : "",
+      name: product.name,
+      addons: addons.map((addon) => ({id: String(addon.id), name: addon.name, price: Number(addon.price)})),
+      basePrice,
+      price: basePrice + addonExtra,
       quantity: 0,
     };
-    if (item.quantity < 99) item.quantity += 1;
+    item.quantity = Math.min(item.quantity + quantity, 99);
     cart.set(cartKey, item);
     messageNode.textContent = "";
     render();
@@ -180,12 +198,176 @@
     void mobileCartBar.offsetWidth;
     mobileCartBar.classList.add("bump");
     if (navigator.vibrate && window.matchMedia("(pointer: coarse)").matches) navigator.vibrate(8);
+    const tile = document.querySelector(`.product-tile[data-product="${productId}"]`);
+    if (tile) {
+      tile.classList.remove("just-added");
+      void tile.offsetWidth;
+      tile.classList.add("just-added");
+    }
+  }
+
+  // ----- item picker: size, extras and quantity -----
+  const picker = document.getElementById("posPicker");
+  const pickerState = {productId: null, size: null, addons: new Set(), quantity: 1, opener: null};
+
+  function pickerTotal() {
+    const product = menu[pickerState.productId];
+    if (!product) return 0;
+    const base = Number(pickerState.size ? pickerState.size.price : product.price);
+    const extras = product.addons.filter((addon) => pickerState.addons.has(addon.id)).reduce((sum, addon) => sum + Number(addon.price), 0);
+    return (base + extras) * pickerState.quantity;
+  }
+
+  function renderPicker() {
+    const product = menu[pickerState.productId];
+    document.getElementById("pickerSizes").querySelectorAll("[data-size]").forEach((button) => {
+      const active = pickerState.size && Number(button.dataset.size) === pickerState.size.id;
+      button.classList.toggle("active", Boolean(active));
+      button.setAttribute("aria-checked", String(Boolean(active)));
+      button.tabIndex = active || (!pickerState.size && button === button.parentNode.firstElementChild) ? 0 : -1;
+    });
+    document.getElementById("pickerAddons").querySelectorAll("[data-addon]").forEach((button) => {
+      const active = pickerState.addons.has(Number(button.dataset.addon));
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    document.getElementById("pickerQty").textContent = pickerState.quantity;
+    picker.querySelector('[data-picker-qty="-1"]').disabled = pickerState.quantity <= 1;
+    const needsSize = product.sizes.length && !pickerState.size;
+    const addButton = document.getElementById("pickerAdd");
+    addButton.disabled = Boolean(needsSize);
+    addButton.querySelector("span").textContent = needsSize ? "Choose a size" : `Add ${pickerState.quantity > 1 ? pickerState.quantity + " " : ""}to order`;
+    document.getElementById("pickerTotal").textContent = needsSize ? "" : money(pickerTotal());
+  }
+
+  function openPicker(productId, opener) {
+    const product = menu[productId];
+    if (!product || !picker) return addToCart(productId);
+    Object.assign(pickerState, {productId, size: defaultSize(product), addons: new Set(), quantity: 1, opener});
+    document.getElementById("pickerName").textContent = product.name;
+    document.getElementById("pickerCategory").textContent = product.category;
+    const description = document.getElementById("pickerDescription");
+    description.textContent = product.description || "";
+    description.hidden = !product.description;
+    document.getElementById("pickerPhoto").innerHTML = product.image
+      ? `<img src="${escapeHtml(product.image)}" alt="">`
+      : '<i class="fa-solid fa-mug-hot" aria-hidden="true"></i>';
+    const lowest = product.sizes.length ? Math.min(...product.sizes.map((size) => Number(size.price))) : 0;
+    document.getElementById("pickerSizesSection").hidden = !product.sizes.length;
+    document.getElementById("pickerSizes").innerHTML = product.sizes.map((size) => {
+      const extra = Number(size.price) - lowest;
+      return `<button type="button" role="radio" class="pos-picker-size" data-size="${size.id}"><span class="pos-picker-size-check" aria-hidden="true"><i class="fa-solid fa-check"></i></span><b>${escapeHtml(size.name)}</b><strong>${money(size.price)}</strong>${extra > 0 ? `<small>+${money(extra)}</small>` : size.default ? "<small>Most popular</small>" : "<small>&nbsp;</small>"}</button>`;
+    }).join("");
+    document.getElementById("pickerAddonsSection").hidden = !product.addons.length;
+    document.getElementById("pickerAddons").innerHTML = product.addons.map((addon) => `<button type="button" class="pos-picker-addon" data-addon="${addon.id}" aria-pressed="false"><i class="fa-solid fa-plus" aria-hidden="true"></i>${escapeHtml(addon.name)}<small>+${money(addon.price)}</small></button>`).join("");
+    renderPicker();
+    picker.hidden = false;
+    document.body.classList.add("pos-picker-open");
+    requestAnimationFrame(() => picker.classList.add("is-open"));
+    const focusTarget = picker.querySelector(".pos-picker-size.active") || document.getElementById("pickerAdd");
+    setTimeout(() => focusTarget.focus({preventScroll: true}), 60);
+  }
+
+  function closePicker() {
+    if (!picker || picker.hidden) return;
+    picker.classList.remove("is-open");
+    document.body.classList.remove("pos-picker-open");
+    const panel = picker.querySelector(".pos-picker-panel");
+    panel.style.transform = "";
+    setTimeout(() => { picker.hidden = true; }, 220);
+    pickerState.opener?.focus({preventScroll: true});
+  }
+
+  if (picker) {
+    picker.addEventListener("click", (event) => {
+      if (event.target.closest("[data-picker-close]")) return closePicker();
+      const sizeButton = event.target.closest("[data-size]");
+      if (sizeButton) {
+        pickerState.size = menu[pickerState.productId].sizes.find((size) => size.id === Number(sizeButton.dataset.size));
+        return renderPicker();
+      }
+      const addonButton = event.target.closest("[data-addon]");
+      if (addonButton) {
+        const id = Number(addonButton.dataset.addon);
+        if (pickerState.addons.has(id)) pickerState.addons.delete(id); else pickerState.addons.add(id);
+        return renderPicker();
+      }
+      const qtyButton = event.target.closest("[data-picker-qty]");
+      if (qtyButton) {
+        pickerState.quantity = Math.min(Math.max(pickerState.quantity + Number(qtyButton.dataset.pickerQty), 1), 99);
+        return renderPicker();
+      }
+    });
+    document.getElementById("pickerAdd").addEventListener("click", () => {
+      const product = menu[pickerState.productId];
+      if (product.sizes.length && !pickerState.size) return;
+      addToCart(pickerState.productId, {
+        size: pickerState.size,
+        addons: product.addons.filter((addon) => pickerState.addons.has(addon.id)),
+        quantity: pickerState.quantity,
+      });
+      closePicker();
+    });
+    picker.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") return closePicker();
+      const sizeButton = event.target.closest("[data-size]");
+      if (sizeButton && ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(event.key)) {
+        event.preventDefault();
+        const buttons = [...picker.querySelectorAll("[data-size]")];
+        const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+        const next = buttons[(buttons.indexOf(sizeButton) + step + buttons.length) % buttons.length];
+        next.focus();
+        next.click();
+        return;
+      }
+      if (/^[1-9]$/.test(event.key) && !event.target.matches("input, textarea")) {
+        const buttons = [...picker.querySelectorAll("[data-size]")];
+        const button = buttons[Number(event.key) - 1];
+        if (button) { button.click(); button.focus(); }
+        return;
+      }
+      if (event.key === "Tab") {
+        const focusable = [...picker.querySelectorAll("button:not([disabled]):not([tabindex='-1'])")].filter((node) => node.offsetParent);
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    });
+    // Swipe the sheet down to close it on phones.
+    const panel = picker.querySelector(".pos-picker-panel");
+    let dragStart = null;
+    panel.addEventListener("touchstart", (event) => {
+      if (panel.scrollTop > 0 || !event.target.closest(".pos-picker-grip, .pos-picker-head")) return;
+      dragStart = event.touches[0].clientY;
+    }, {passive: true});
+    panel.addEventListener("touchmove", (event) => {
+      if (dragStart === null) return;
+      const distance = Math.max(event.touches[0].clientY - dragStart, 0);
+      panel.style.transform = `translateY(${distance}px)`;
+    }, {passive: true});
+    panel.addEventListener("touchend", (event) => {
+      if (dragStart === null) return;
+      const distance = event.changedTouches[0].clientY - dragStart;
+      dragStart = null;
+      if (distance > 90) closePicker(); else panel.style.transform = "";
+    });
   }
 
   document.querySelectorAll(".product-tile").forEach((tile) => {
+    const productId = tile.dataset.product;
+    const quickAdd = () => {
+      const product = menu[productId];
+      addToCart(productId, {size: defaultSize(product)});
+    };
     tile.addEventListener("click", (event) => {
-      if (event.target.closest(".addon-options")) return;
-      addTileToCart(tile);
+      if (event.target.closest(".add-product")) return quickAdd();
+      if (tile.dataset.picker) openPicker(productId, tile); else quickAdd();
+    });
+    tile.addEventListener("keydown", (event) => {
+      if (event.target !== tile || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      tile.click();
     });
   });
   document.querySelectorAll(".category-pill").forEach((button) => button.addEventListener("click", () => {
@@ -256,8 +438,9 @@
         method: "POST",
         headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
         body: JSON.stringify({
-          items: [...cart.values()].map(({productId, quantity, addons}) => ({
+          items: [...cart.values()].map(({productId, variantId, quantity, addons}) => ({
             product_id: productId,
+            variant_id: variantId,
             quantity,
             addon_ids: addons.map((addon) => addon.id),
           })),
@@ -353,7 +536,7 @@
         const items = (reward.item_names || []).join(" or ");
         return `<div class="pos-reward"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)} ready</span><small>Add ${items ? escapeHtml(items) : "a qualifying item"} to the order, then tap Use</small></div>`;
       }
-      const options = eligible.map((id) => `<option value="${id}">${escapeHtml(productPrices.get(id)?.name || "Item")} (${money(productPrices.get(id)?.price || 0)})</option>`).join("");
+      const options = eligible.map((id) => `<option value="${id}">${escapeHtml(productPrices.get(id)?.name || "Item")} (${money(rewardValueFor(id))})</option>`).join("");
       return `<div class="pos-reward"><span><i class="fa-solid fa-gift"></i> ${escapeHtml(reward.name)}</span><span class="pos-reward-apply">${eligible.length > 1 ? `<select class="form-select form-select-sm" data-reward-product="${reward.id}" aria-label="Free item">${options}</select>` : `<input type="hidden" data-reward-product="${reward.id}" value="${eligible[0]}">`}<button type="button" class="btn btn-sm btn-coffee" data-reward-apply="${reward.id}" ${selectedReward ? "disabled" : ""}>Use${eligible.length === 1 ? ` on ${escapeHtml(productPrices.get(eligible[0])?.name || "item")}` : ""}</button></span></div>`;
     }).join("");
   }
@@ -386,7 +569,7 @@
       if (apply) {
         const reward = selectedCustomer.rewards.find((item) => item.id === Number(apply.dataset.rewardApply));
         const productId = customerCardNode.querySelector(`[data-reward-product="${reward.id}"]`).value;
-        selectedReward = {id: reward.id, name: reward.name, productId, productName: productPrices.get(productId)?.name || "item", value: productPrices.get(productId)?.price || 0};
+        selectedReward = {id: reward.id, name: reward.name, productId, productName: productPrices.get(productId)?.name || "item", value: rewardValueFor(productId)};
         render();
       }
     });

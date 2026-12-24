@@ -24,6 +24,7 @@
   .k-item { display: flex; gap: 2mm; margin: 1.4mm 0; font-size: 1.2em; font-weight: 700; }
   .k-qty { min-width: 2.6em; }
   .k-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .k-size { font-weight: 900; white-space: nowrap; }
   .k-addon { padding-left: 3.2em; font-size: .95em; margin-top: -1mm; }
   .k-note { border: 2px solid #000; padding: 1.5mm; margin-top: 1.5mm; font-weight: 700; overflow-wrap: anywhere; }
   .screen-bar { display: flex; gap: 6px; justify-content: center; margin: 0 0 4mm; font-family: sans-serif; }
@@ -49,7 +50,7 @@
 {% if order.staff %}<div class="k-row"><span>By</span><span>{{ order.staff.get_full_name|default:order.staff.get_username }}</span></div>{% endif %}
 <div class="k-rule k-rule-solid"></div>
 {% for item in order.items.all %}
-<div class="k-item"><span class="k-qty">{{ item.quantity }} x</span><span class="k-name">{{ item.product_name }}</span></div>
+<div class="k-item"><span class="k-qty">{{ item.quantity }} x</span><span class="k-name">{{ item.product_name }}{% if item.variant_name %} <span class="k-size">[{{ item.variant_name|upper }}]</span>{% endif %}</span></div>
 {% for addon in item.addons.all %}<div class="k-addon">+ {{ addon.addon_name }}</div>{% endfor %}
 {% endfor %}
 <div class="k-rule k-rule-solid"></div>

@@ -106,21 +106,27 @@
     });
   }
 
-  function setQuantity(card, nextValue) {
-    const quantity = card.querySelector(".guest-quantity");
+  // Each card has one quantity control, or one per size.
+  function setQuantity(control, nextValue) {
+    const quantity = control.querySelector(".guest-quantity");
     quantity.value = String(Math.max(0, Math.min(99, Number.parseInt(nextValue, 10) || 0)));
+    control.closest(".guest-size-row")?.classList.toggle("is-picked", Number(quantity.value) > 0);
+  }
+
+  function controlsOf(card) {
+    return [...card.querySelectorAll(".guest-quantity-control")];
   }
 
   function getCart() {
     return cards.flatMap((card) => {
-      const quantity = Number.parseInt(card.querySelector(".guest-quantity").value, 10) || 0;
-      if (quantity < 1) return [];
       const addonIds = [...card.querySelectorAll(".guest-addon:checked")].map((addon) => addon.value);
-      return [{
-        product_id: card.dataset.productId,
-        quantity,
-        addon_ids: addonIds
-      }];
+      return controlsOf(card).flatMap((control) => {
+        const quantity = Number.parseInt(control.querySelector(".guest-quantity").value, 10) || 0;
+        if (quantity < 1) return [];
+        const line = {product_id: card.dataset.productId, quantity, addon_ids: addonIds};
+        if (control.dataset.variantId) line.variant_id = control.dataset.variantId;
+        return [line];
+      });
     });
   }
 
@@ -128,11 +134,13 @@
     let subtotal = 0;
     let itemCount = 0;
     cards.forEach((card) => {
-      const quantity = Number.parseInt(card.querySelector(".guest-quantity").value, 10) || 0;
       const addons = [...card.querySelectorAll(".guest-addon:checked")]
         .reduce((sum, addon) => sum + Number(addon.dataset.price), 0);
-      subtotal += (Number(card.dataset.price) + addons) * quantity;
-      itemCount += quantity;
+      controlsOf(card).forEach((control) => {
+        const quantity = Number.parseInt(control.querySelector(".guest-quantity").value, 10) || 0;
+        subtotal += (Number(control.dataset.price || card.dataset.price) + addons) * quantity;
+        itemCount += quantity;
+      });
     });
     const total = subtotal * (1 + taxRate / 100);
     countDisplay.textContent = String(itemCount);
@@ -141,16 +149,18 @@
   }
 
   cards.forEach((card) => {
-    card.querySelectorAll(".guest-quantity-step").forEach((button) => {
-      button.addEventListener("click", () => {
-        const quantity = card.querySelector(".guest-quantity");
-        setQuantity(card, Number(quantity.value) + Number(button.dataset.step));
+    controlsOf(card).forEach((control) => {
+      const quantity = control.querySelector(".guest-quantity");
+      control.querySelectorAll(".guest-quantity-step").forEach((button) => {
+        button.addEventListener("click", () => {
+          setQuantity(control, Number(quantity.value) + Number(button.dataset.step));
+          updateSummary();
+        });
+      });
+      quantity.addEventListener("input", (event) => {
+        setQuantity(control, event.target.value);
         updateSummary();
       });
-    });
-    card.querySelector(".guest-quantity").addEventListener("input", (event) => {
-      setQuantity(card, event.target.value);
-      updateSummary();
     });
     card.querySelectorAll(".guest-addon").forEach((addon) => {
       addon.addEventListener("change", updateSummary);
@@ -162,7 +172,10 @@
     initialCart.forEach((item) => {
       const card = cards.find((candidate) => candidate.dataset.productId === String(item.product_id));
       if (!card) return;
-      setQuantity(card, item.quantity);
+      const controls = controlsOf(card);
+      const control = controls.find((candidate) => candidate.dataset.variantId === String(item.variant_id || "")) || (!item.variant_id && controls.length === 1 ? controls[0] : null);
+      if (!control) return;
+      setQuantity(control, item.quantity);
       (item.addon_ids || []).forEach((addonId) => {
         const checkbox = [...card.querySelectorAll(".guest-addon")]
           .find((addon) => addon.value === String(addonId));

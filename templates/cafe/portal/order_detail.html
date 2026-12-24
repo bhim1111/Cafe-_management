@@ -5,7 +5,7 @@
 <h1 class="portal-title">Order #{{ order.short_number }}</h1>
 <p class="muted">{{ order.created_at|date:"l, d M Y · g:i A" }} · {{ order.get_order_type_display }} · {% if order.status == 'cancelled' %}<span class="status status-cancelled">Cancelled</span>{% else %}<span class="status status-{{ order.status }}">{{ order.get_status_display }}</span>{% endif %}</p>
 <section class="portal-section">
-  {% for item in order.items.all %}<div class="portal-line"><span>{{ item.quantity }} × {{ item.product_name }}{% for addon in item.addons.all %}<small>+ {{ addon.addon_name }}</small>{% endfor %}</span><b>{{ cafe.currency }} {{ item.line_total|floatformat:2 }}</b></div>{% endfor %}
+  {% for item in order.items.all %}<div class="portal-line"><span>{{ item.quantity }} × {{ item.display_name }}{% for addon in item.addons.all %}<small>+ {{ addon.addon_name }}</small>{% endfor %}</span><b>{{ cafe.currency }} {{ item.line_total|floatformat:2 }}</b></div>{% endfor %}
   <div class="portal-totals">
     <div><span>Subtotal</span><b>{{ cafe.currency }} {{ order.subtotal|floatformat:2 }}</b></div>
     {% if redemption %}<div><span>Free {{ redemption.product_name }} ({{ redemption.stamps_used }} stamps)</span><b>− {{ cafe.currency }} {{ order.reward_discount|floatformat:2 }}</b></div>{% endif %}

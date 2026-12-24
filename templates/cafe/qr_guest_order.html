@@ -80,7 +80,7 @@
                     <span class="guest-product-category">{{ category.name }}</span>
                     <h3>{{ product.name }}</h3>
                     {% if product.description %}<p>{{ product.description }}</p>{% endif %}
-                    <strong class="guest-product-price">{{ cafe_settings.currency }} {{ product.price|floatformat:2 }}</strong>
+                    {% with low_high=product.price_range %}<strong class="guest-product-price">{% if product.has_variants and low_high.0 != low_high.1 %}<small>from</small> {% endif %}{{ cafe_settings.currency }} {{ low_high.0|floatformat:2 }}</strong>{% endwith %}
                   </div>
                   {% if product.addons.all %}
                     <div class="guest-addons">
@@ -89,11 +89,26 @@
                       {% endfor %}
                     </div>
                   {% endif %}
-                  <div class="guest-quantity-control" aria-label="Quantity for {{ product.name }}">
+                  {% if product.has_variants %}
+                    <div class="guest-sizes" role="group" aria-label="Sizes of {{ product.name }}">
+                      {% for size in product.active_variants %}
+                        <div class="guest-size-row">
+                          <span class="guest-size-name">{{ size.name }}<b>{{ cafe_settings.currency }} {{ size.price|floatformat:2 }}</b></span>
+                          <div class="guest-quantity-control" data-variant-id="{{ size.pk }}" data-price="{{ size.price }}" aria-label="Quantity for {{ product.name }}, {{ size.name }}">
+                            <button type="button" class="guest-quantity-step" data-step="-1" aria-label="Remove one {{ size.name }} {{ product.name }}">−</button>
+                            <input class="guest-quantity" type="number" inputmode="numeric" min="0" max="99" value="0" aria-label="Quantity, {{ size.name }}">
+                            <button type="button" class="guest-quantity-step" data-step="1" aria-label="Add one {{ size.name }} {{ product.name }}">+</button>
+                          </div>
+                        </div>
+                      {% endfor %}
+                    </div>
+                  {% else %}
+                  <div class="guest-quantity-control" data-variant-id="" data-price="{{ product.price }}" aria-label="Quantity for {{ product.name }}">
                     <button type="button" class="guest-quantity-step" data-step="-1" aria-label="Remove one {{ product.name }}">−</button>
                     <input class="guest-quantity" type="number" inputmode="numeric" min="0" max="99" value="0" aria-label="Quantity">
                     <button type="button" class="guest-quantity-step" data-step="1" aria-label="Add one {{ product.name }}">+</button>
                   </div>
+                  {% endif %}
                 </article>
               {% endfor %}
             </div>
