@@ -208,6 +208,7 @@ class SubscriptionEvent(models.Model):
     """Platform-owner audit log of subscription changes (not tenant-scoped: only owners read it)."""
 
     class Kind(models.TextChoices):
+        ACTIVATED = "activated", "Activated by owner"
         PAYMENT = "payment", "Payment recorded"
         PAYMENT_VOID = "payment_void", "Payment voided"
         TRIAL_EXTENDED = "trial_extended", "Trial extended"

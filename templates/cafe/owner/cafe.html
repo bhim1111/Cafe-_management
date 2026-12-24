@@ -15,7 +15,10 @@
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reactivate"><button class="btn btn-light btn-sm">Reactivate</button></form>
 </div>
 {% endif %}
-{% if not restaurant.is_active %}<div class="alert alert-secondary">This cafe signed up but hasn't verified its email yet, so it has no access.</div>{% endif %}
+{% if needs_activation %}<div class="alert alert-warning d-flex justify-content-between align-items-center gap-3 flex-wrap">
+  <div><strong>Not activated yet.</strong> This cafe signed up but its email link wasn't opened (or the account was changed in Django admin), so it can't be used. If you know this cafe, activate it here instead: it switches on the cafe and its admin login and starts the 14-day free trial.</div>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="activate"><button class="btn btn-coffee btn-sm">Activate cafe now</button></form>
+</div>{% endif %}
 
 <div class="owner-stats">
   <div class="owner-stat"><small>{% if subscription.status == "trial" %}Trial ends{% else %}Paid until{% endif %}</small>

@@ -3748,6 +3748,51 @@ class OwnerConsoleTests(TestCase):
         self.assertContains(page, "Bank transfer")
         self.assertContains(page, "BANK-9")
 
+    def test_owner_activates_a_cafe_that_was_never_verified(self):
+        user_model = get_user_model()
+        pending = Restaurant.objects.create(name="Pending Cafe", slug="pending-cafe", is_active=False)
+        with restaurant_context(pending.pk):
+            pending_admin = user_model.objects.create_user(
+                username="pending-admin", password="long-safe-password", email="pending@example.com", is_active=False
+            )
+            StaffProfile.objects.create(user=pending_admin, role=StaffProfile.Role.ADMIN)
+        # Someone ticked "Active" on the user in Django admin: the cafe is still off and has no trial.
+        user_model.objects.filter(pk=pending_admin.pk).update(is_active=True)
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse("owner-cafe", args=[pending.pk]))
+        self.assertContains(page, "Activate cafe now")
+        response = self.client.post(reverse("owner-cafe", args=[pending.pk]), {"action": "activate"})
+        self.assertRedirects(response, reverse("owner-cafe", args=[pending.pk]))
+        pending.refresh_from_db()
+        self.assertTrue(pending.is_active)
+        subscription = RestaurantSubscription.all_objects.get(restaurant=pending)
+        self.assertEqual(subscription.status, RestaurantSubscription.Status.TRIAL)
+        self.assertGreater(subscription.trial_ends_at, timezone.now() + timedelta(days=13))
+        self.assertTrue(SubscriptionEvent.objects.filter(restaurant=pending, kind="activated").exists())
+        self.assertNotContains(self.client.get(reverse("owner-cafe", args=[pending.pk])), "Activate cafe now")
+        # Running it again changes nothing and logs nothing new.
+        self.client.post(reverse("owner-cafe", args=[pending.pk]), {"action": "activate"})
+        self.assertEqual(SubscriptionEvent.objects.filter(restaurant=pending, kind="activated").count(), 1)
+        self.client.force_login(pending_admin)
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
+
+    def test_account_without_a_cafe_gets_a_helpful_page_not_a_bare_403(self):
+        lonely = get_user_model().objects.create_user(username="no-cafe-user", password="long-safe-password")
+        self.client.force_login(lonely)
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 403)
+        self.assertContains(response, "isn't linked to any cafe", status_code=403)
+        self.assertContains(response, "Log out", status_code=403)
+        self.client.force_login(self.cafe_admin)
+        RestaurantSubscription.all_objects.filter(restaurant=self.cafe).update(
+            trial_ends_at=timezone.now() + timedelta(days=5)
+        )
+        from cafe.models import StaffProfile as Profile
+
+        Profile.all_objects.filter(user=self.cafe_admin).update(role=Profile.Role.CASHIER)
+        denied = self.client.get(reverse("settings"))
+        self.assertContains(denied, "Your role doesn't include this page", status_code=403)
+
     def test_owner_can_open_a_cafe_workspace(self):
         self.client.force_login(self.owner)
         response = self.client.post(self.cafe_url(), {"action": "open"})

@@ -271,6 +271,11 @@ class OwnerCafeView(OwnerRequiredMixin, View):
                 },
                 "portal_url": request.build_absolute_uri(reverse("portal-login", args=[restaurant.slug])),
                 "can_open_workspace": not StaffProfile.all_objects.filter(user=request.user).exists(),
+                "needs_activation": not restaurant.is_active
+                or subscription is None
+                or StaffProfile.all_objects.filter(
+                    restaurant=restaurant, role=StaffProfile.Role.ADMIN, user__is_active=False
+                ).exists(),
             },
             status=status,
         )
@@ -285,6 +290,17 @@ class OwnerCafeView(OwnerRequiredMixin, View):
                 messages.error(request, " ".join(exc.messages))
             else:
                 messages.success(request, f"{restaurant.name} is active again.")
+            return redirect("owner-cafe", pk=restaurant.pk)
+        if action == "activate":
+            try:
+                _, changed = platform_owner.activate_cafe(restaurant.pk, user=request.user)
+            except ValidationError as exc:
+                messages.error(request, " ".join(exc.messages))
+            else:
+                if changed:
+                    messages.success(request, f"{restaurant.name} is activated: {', '.join(changed)}.")
+                else:
+                    messages.info(request, f"{restaurant.name} was already active.")
             return redirect("owner-cafe", pk=restaurant.pk)
         if action == "open":
             if StaffProfile.all_objects.filter(user=request.user).exists():

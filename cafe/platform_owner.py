@@ -14,7 +14,9 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Restaurant, RestaurantSubscription, SubscriptionEvent, SubscriptionPayment
+from .models import Restaurant, RestaurantSubscription, StaffProfile, SubscriptionEvent, SubscriptionPayment
+
+TRIAL_DAYS = 14
 from .tenant_context import restaurant_context
 
 
@@ -211,3 +213,43 @@ def reactivate(restaurant_id, *, note="", user=None):
         subscription.save(update_fields=["suspended_at", "suspension_reason", "updated_at"])
         _log(restaurant_id, SubscriptionEvent.Kind.REACTIVATED, note.strip() or "Reactivated.", user)
     return subscription
+
+
+def activate_cafe(restaurant_id, *, user=None):
+    """Do what the signup email link does, for when email can't be delivered.
+
+    Switches the cafe and its admin login(s) on and starts the free trial if
+    there is no subscription yet. Safe to run more than once.
+    """
+    from django.contrib.auth import get_user_model
+
+    with restaurant_context(restaurant_id), transaction.atomic():
+        restaurant = Restaurant.objects.select_for_update().get(pk=restaurant_id)
+        admin_ids = list(
+            StaffProfile.all_objects.filter(restaurant_id=restaurant_id, role=StaffProfile.Role.ADMIN).values_list(
+                "user_id", flat=True
+            )
+        )
+        if not admin_ids:
+            raise ValidationError("This cafe has no admin account, so it cannot be activated.")
+        activated_users = get_user_model().objects.filter(pk__in=admin_ids, is_active=False).update(is_active=True)
+        changed = []
+        if not restaurant.is_active:
+            restaurant.is_active = True
+            restaurant.save(update_fields=["is_active"])
+            changed.append("cafe switched on")
+        if activated_users:
+            changed.append(f"{activated_users} admin login{'s' if activated_users != 1 else ''} switched on")
+        subscription, created = RestaurantSubscription.all_objects.get_or_create(
+            restaurant_id=restaurant_id,
+            defaults={
+                "status": RestaurantSubscription.Status.TRIAL,
+                "trial_ends_at": timezone.now() + timedelta(days=TRIAL_DAYS),
+            },
+        )
+        if created:
+            changed.append(f"{TRIAL_DAYS}-day trial started")
+        if not changed:
+            return subscription, []
+        _log(restaurant_id, SubscriptionEvent.Kind.ACTIVATED, "Activated without email: " + ", ".join(changed) + ".", user)
+    return subscription, changed
