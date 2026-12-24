@@ -464,8 +464,15 @@ class CafeSettingsForm(BootstrapModelForm):
         model = CafeSettings
         fields = [
             "name", "logo", "phone", "address", "currency", "tax_rate",
-            "receipt_footer", "accept_cash", "accept_card", "accept_digital", "accept_credit",
+            "receipt_footer", "pan_number", "receipt_paper_width", "auto_print_kot", "auto_print_receipt", "accept_cash", "accept_card", "accept_digital", "accept_credit",
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["receipt_paper_width"].required = False
+
+    def clean_receipt_paper_width(self):
+        return self.cleaned_data.get("receipt_paper_width") or CafeSettings.PaperWidth.MM80
 
     def clean_logo(self):
         logo = self.cleaned_data.get("logo")

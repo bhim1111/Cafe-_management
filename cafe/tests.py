@@ -1915,7 +1915,7 @@ class PageSmokeTests(TestCase):
         response = self.client.get(reverse("receipt", args=[order.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Masala chai")
-        self.assertContains(response, "Print receipt")
+        self.assertContains(response, "Print bill")
 
     def test_public_signup_is_available(self):
         self.client.logout()
@@ -3563,6 +3563,54 @@ class LoyaltyPortalTests(TestCase):
         self.assertEqual(orders_page.context["today_sales"], Decimal("0"))
         self.assertEqual(self.loyalty.ledger_mismatches(), [])
 
+    def test_full_refund_returns_redeemed_points_and_reward_stamps(self):
+        from cafe.refunds import create_refund
+
+        self.loyalty.manual_adjustment(self.customer.pk, points=200, stamps=10, reason="Setup", staff=self.admin)
+        order = self.sell(
+            [(self.coffee, 2), (self.cake, 1)],
+            customer=self.customer,
+            loyalty_points_to_redeem=200,
+            stamp_reward={"reward_id": self.reward.pk, "product_id": self.coffee.pk},
+        )
+        quantities = {item.pk: item.quantity for item in order.items.all()}
+        refund = create_refund(order_id=order.pk, quantities=quantities, method="cash", reason="Wrong", staff=self.manager)
+        self.assertEqual(refund.loyalty_result["points_returned"], 200)
+        self.assertEqual(refund.loyalty_result["stamps_returned"], 10)
+        self.customer.refresh_from_db()
+        self.assertEqual((self.customer.loyalty_points, self.customer.stamps_balance), (200, 10))
+        self.assertEqual(RewardRedemption.objects.get(order=order).status, RewardRedemption.Status.REVERSED)
+        self.assertEqual(self.loyalty.ledger_mismatches(), [])
+
+    def test_partial_refund_returns_points_in_proportion_and_reward_only_for_free_item(self):
+        from cafe.refunds import create_refund
+
+        self.loyalty.manual_adjustment(self.customer.pk, points=200, stamps=10, reason="Setup", staff=self.admin)
+        order = self.sell(
+            [(self.coffee, 1), (self.cake, 2)],
+            customer=self.customer,
+            loyalty_points_to_redeem=200,
+            stamp_reward={"reward_id": self.reward.pk, "product_id": self.coffee.pk},
+        )
+        cake_item = order.items.get(product=self.cake)
+        coffee_item = order.items.get(product=self.coffee)
+        first = create_refund(order_id=order.pk, quantities={cake_item.pk: 1}, method="cash", reason="x", staff=self.manager)
+        self.assertGreater(first.loyalty_result["points_returned"], 0)
+        self.assertLess(first.loyalty_result["points_returned"], 200)
+        self.assertEqual(first.loyalty_result["stamps_returned"], 0)
+        self.assertEqual(RewardRedemption.objects.get(order=order).status, RewardRedemption.Status.REDEEMED)
+        second = create_refund(order_id=order.pk, quantities={coffee_item.pk: 1}, method="cash", reason="x", staff=self.manager)
+        self.assertEqual(second.loyalty_result["stamps_returned"], 10)
+        self.assertEqual(RewardRedemption.objects.get(order=order).status, RewardRedemption.Status.REVERSED)
+        create_refund(order_id=order.pk, quantities={cake_item.pk: 1}, method="cash", reason="x", staff=self.manager)
+        from django.db.models import Sum
+
+        returned = PointsTransaction.objects.filter(order=order, kind="redeem_reversal").aggregate(t=Sum("points"))["t"]
+        self.assertEqual(returned, 200)
+        self.customer.refresh_from_db()
+        self.assertEqual((self.customer.loyalty_points, self.customer.stamps_balance), (200, 10))
+        self.assertEqual(self.loyalty.ledger_mismatches(), [])
+
     def test_refund_page_requires_manager(self):
         order = self.sell([(self.cake, 1)], customer=self.customer)
         self.client.force_login(self.cashier)
@@ -3655,8 +3703,98 @@ class LoyaltyPortalTests(TestCase):
         self.client.force_login(self.cashier)
         receipt = self.client.get(reverse("receipt", args=[order.pk]))
         self.assertContains(receipt, "Rewards club")
-        self.assertContains(receipt, "Points earned: 20")
-        self.assertContains(receipt, "Stamps earned: 2")
+        self.assertContains(receipt, "<span>Points earned</span><span>20</span>", html=False)
+        self.assertContains(receipt, "<span>Stamps earned</span><span>2</span>", html=False)
+
+    def test_thermal_bill_page_and_auto_print_after_payment(self):
+        settings_row = CafeSettings.objects.first() or CafeSettings.objects.create(name="Test cafe")
+        CafeSettings.objects.filter(pk=settings_row.pk).update(
+            pan_number="601234567", receipt_paper_width=58, auto_print_receipt=True
+        )
+        order = self.sell([(self.coffee, 2)], customer=self.customer)
+        self.client.force_login(self.cashier)
+        page = self.client.get(reverse("receipt-print", args=[order.pk]) + "?embed=1")
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page["X-Frame-Options"], "SAMEORIGIN")
+        self.assertContains(page, "size: 58mm auto")
+        self.assertContains(page, "PAN/VAT: 601234567")
+        self.assertContains(page, "window.print()")
+        self.assertNotContains(page, "Back to order")
+        direct = self.client.get(reverse("receipt-print", args=[order.pk]))
+        self.assertContains(direct, "Back to order")
+        self.assertNotContains(direct, "window.focus(); window.print();")
+        self.assertEqual(self.client.get(reverse("receipt", args=[order.pk])).status_code, 200)
+
+        unpaid = create_order_for_later_payment(
+            cart=[{"product_id": self.cake.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cashier,
+            customer_id=None,
+        )
+        self.assertContains(self.client.get(reverse("receipt-print", args=[unpaid.pk])), "BILL (UNPAID)")
+        paid = self.client.post(
+            reverse("order-pay", args=[unpaid.pk]), {"payment_method": "card", "amount_received": "0"}, follow=True
+        )
+        auto_url = reverse("receipt-print", args=[unpaid.pk]) + "?embed=1"
+        self.assertContains(paid, f'data-auto-print-url="{auto_url}"')
+        self.assertNotContains(self.client.get(reverse("order-detail", args=[unpaid.pk])), "data-auto-print-url")
+
+    def test_kot_ticket_has_no_prices_and_marks_reprints(self):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.coffee.pk, "quantity": 2}, {"product_id": self.cake.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="No sugar please",
+            staff=self.cashier,
+            customer_id=None,
+        )
+        self.client.force_login(self.cashier)
+        preview = self.client.get(reverse("kot-print", args=[order.pk]))
+        self.assertContains(preview, "KITCHEN ORDER TICKET")
+        self.assertContains(preview, "NOTE: No sugar please")
+        self.assertContains(preview, "<b>3</b>", html=False)
+        self.assertNotContains(preview, "200.00")
+        self.assertNotContains(preview, "300.00")
+        self.assertNotContains(preview, "REPRINT")
+        first = self.client.get(reverse("kot-print", args=[order.pk]) + "?embed=1")
+        self.assertEqual(first["X-Frame-Options"], "SAMEORIGIN")
+        self.assertNotContains(first, "REPRINT")
+        second = self.client.get(reverse("kot-print", args=[order.pk]) + "?embed=1")
+        self.assertContains(second, "REPRINT · COPY 2")
+        order.refresh_from_db()
+        self.assertEqual(order.kot_print_count, 2)
+        self.assertContains(self.client.get(reverse("order-detail", args=[order.pk])), "Reprint KOT")
+
+    def test_kitchen_can_print_kot_and_pos_can_auto_print_it(self):
+        kitchen_user = self.make_staff("kot-kitchen", StaffProfile.Role.KITCHEN)
+        order = self.sell([(self.cake, 1)])
+        Order.objects.filter(pk=order.pk).update(status=Order.Status.PENDING)
+        self.client.force_login(kitchen_user)
+        board = self.client.get(reverse("kitchen"))
+        self.assertContains(board, f'data-kot-new="{reverse("kot-print", args=[order.pk])}?embed=1"')
+        self.assertContains(board, "Auto-print new KOTs")
+        self.assertEqual(self.client.get(reverse("kot-print", args=[order.pk]) + "?embed=1").status_code, 200)
+        self.assertNotContains(self.client.get(reverse("kitchen")), "data-kot-new")
+        self.assertEqual(self.client.get(reverse("receipt-print", args=[order.pk])).status_code, 403)
+
+        settings_row = CafeSettings.objects.first() or CafeSettings.objects.create(name="Test cafe")
+        CafeSettings.objects.filter(pk=settings_row.pk).update(auto_print_kot=True)
+        self.client.force_login(self.cashier)
+        created = self.client.post(
+            reverse("order-create"),
+            data=json.dumps({"items": [{"product_id": self.cake.pk, "quantity": 1}], "order_type": "takeaway", "discount": "0"}),
+            content_type="application/json",
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        new_id = created.json()["order_id"]
+        detail = self.client.get(created.json()["order_url"])
+        self.assertContains(detail, f'data-auto-print-url="{reverse("kot-print", args=[new_id])}?embed=1"')
+
+    def test_thermal_bill_requires_transaction_staff(self):
+        order = self.sell([(self.cake, 1)])
+        self.assertEqual(self.client.get(reverse("receipt-print", args=[order.pk])).status_code, 302)
 
 
 class OwnerConsoleTests(TestCase):

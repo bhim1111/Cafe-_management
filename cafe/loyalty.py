@@ -7,7 +7,7 @@ the cached balance on Customer, with the customer row locked by
 select_for_update(), so concurrent tills cannot double-spend.
 """
 
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_FLOOR, ROUND_DOWN, Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -315,6 +315,33 @@ def _points_already_reversed(order):
     )
 
 
+def _points_already_returned(order):
+    """Redeemed points already given back for this order (by refunds or cancellation)."""
+    return (
+        order.points_transactions.filter(kind=PointsTransaction.Kind.REDEEM_REVERSAL).aggregate(total=Sum("points"))[
+            "total"
+        ]
+        or 0
+    )
+
+
+def _return_reward(customer, redemption, order, *, note, staff, refund=None):
+    _post_stamps(
+        customer,
+        StampTransaction.Kind.REDEEM_REVERSAL,
+        redemption.stamps_used,
+        order=order,
+        refund=refund,
+        redemption=redemption,
+        note=note,
+        staff=staff,
+    )
+    redemption.status = RewardRedemption.Status.REVERSED
+    redemption.reversed_at = timezone.now()
+    redemption.save(update_fields=["status", "reversed_at"])
+    return redemption.stamps_used
+
+
 def _stamps_already_reversed(order):
     return -(
         order.stamp_transactions.filter(kind=StampTransaction.Kind.EARN_REVERSAL).aggregate(total=Sum("stamps"))[
@@ -337,18 +364,19 @@ def reverse_for_cancellation(order, staff=None):
         return result
     customer = _lock_customer(order.customer_id)
 
-    if order.loyalty_points_redeemed and not order.points_transactions.filter(
+    points_left = order.loyalty_points_redeemed - _points_already_returned(order)
+    if points_left > 0 and not order.points_transactions.filter(
         kind=PointsTransaction.Kind.REDEEM_REVERSAL, refund__isnull=True
     ).exists():
         _post_points(
             customer,
             PointsTransaction.Kind.REDEEM_REVERSAL,
-            order.loyalty_points_redeemed,
+            points_left,
             order=order,
             note=f"Points returned: order {order.number} cancelled",
             staff=staff,
         )
-        result["points_returned"] = order.loyalty_points_redeemed
+        result["points_returned"] = points_left
 
     outstanding = order.loyalty_points_earned - _points_already_reversed(order)
     if outstanding > 0 and not order.points_transactions.filter(
@@ -368,19 +396,9 @@ def reverse_for_cancellation(order, staff=None):
 
     redemption = order.reward_redemptions.select_for_update().filter(status=RewardRedemption.Status.REDEEMED).first()
     if redemption:
-        _post_stamps(
-            customer,
-            StampTransaction.Kind.REDEEM_REVERSAL,
-            redemption.stamps_used,
-            order=order,
-            redemption=redemption,
-            note=f"Reward returned: order {order.number} cancelled",
-            staff=staff,
+        result["stamps_returned"] = _return_reward(
+            customer, redemption, order, note=f"Reward returned: order {order.number} cancelled", staff=staff
         )
-        redemption.status = RewardRedemption.Status.REVERSED
-        redemption.reversed_at = timezone.now()
-        redemption.save(update_fields=["status", "reversed_at"])
-        result["stamps_returned"] = redemption.stamps_used
 
     outstanding_stamps = order.stamps_earned - _stamps_already_reversed(order)
     if outstanding_stamps > 0 and not order.stamp_transactions.filter(
@@ -406,14 +424,54 @@ def reverse_for_refund(refund, staff=None):
     Points: the order keeps the points its remaining net value would have
     earned. Stamps: one stamp per refunded stamp-earning unit.
     """
+    from .refunds import refunded_quantities
+
     order = refund.order
-    result = {"points_removed": 0, "stamps_removed": 0}
+    result = {"points_removed": 0, "stamps_removed": 0, "points_returned": 0, "stamps_returned": 0}
     if not order.customer_id:
         return result
     rules = get_settings()
     customer = _lock_customer(order.customer_id)
     refunded_total = order.refunds.aggregate(total=Sum("amount"))["total"] or Decimal("0")
     paid = order.payment.paid_amount if hasattr(order, "payment") else order.total
+    refunded_units = refunded_quantities(order)
+    items = list(order.items.all())
+    fully_refunded = bool(items) and all(refunded_units.get(item.pk, 0) >= item.quantity for item in items)
+
+    # Points the customer spent on this order come back in proportion to the money refunded.
+    if order.loyalty_points_redeemed:
+        if fully_refunded:
+            due = order.loyalty_points_redeemed
+        elif paid > 0:
+            share = min(refunded_total / paid, Decimal("1"))
+            due = int((Decimal(order.loyalty_points_redeemed) * share).to_integral_value(rounding=ROUND_FLOOR))
+        else:
+            due = 0
+        to_return = due - _points_already_returned(order)
+        if to_return > 0:
+            _post_points(
+                customer,
+                PointsTransaction.Kind.REDEEM_REVERSAL,
+                to_return,
+                order=order,
+                refund=refund,
+                note=f"Points returned: refund on order {order.number}",
+                staff=staff,
+            )
+            result["points_returned"] = to_return
+
+    # The stamp reward comes back once every unit of the free item (or the whole order) is refunded.
+    redemption = order.reward_redemptions.select_for_update().filter(status=RewardRedemption.Status.REDEEMED).first()
+    if redemption:
+        reward_lines = [item for item in items if item.product_id == redemption.product_id]
+        free_item_refunded = bool(reward_lines) and all(
+            refunded_units.get(item.pk, 0) >= item.quantity for item in reward_lines
+        )
+        if fully_refunded or free_item_refunded:
+            result["stamps_returned"] = _return_reward(
+                customer, redemption, order, note=f"Reward returned: refund on order {order.number}", staff=staff, refund=refund
+            )
+
     remaining_spend = max(eligible_spend(order, paid) - refunded_total, Decimal("0"))
     should_keep = points_for_spend(remaining_spend, rules) if order.loyalty_points_earned else 0
     to_reverse = order.loyalty_points_earned - _points_already_reversed(order) - should_keep

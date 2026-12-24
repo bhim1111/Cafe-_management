@@ -352,3 +352,68 @@
     installGuide.hidden = true;
   });
 })();
+
+// Thermal printing (bills and KOTs): each ticket loads in a hidden frame and
+// prints itself, so only the ticket goes to the printer. Tickets queue up and
+// print one at a time.
+(() => {
+  const queue = [];
+  let busy = false;
+  const next = () => {
+    if (busy || !queue.length) return;
+    busy = true;
+    const url = queue.shift();
+    document.querySelectorAll("iframe.thermal-print-frame").forEach((old) => old.remove());
+    const frame = document.createElement("iframe");
+    frame.className = "thermal-print-frame";
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      busy = false;
+      window.setTimeout(next, 400);
+    };
+    frame.addEventListener("load", () => {
+      try { frame.contentWindow.addEventListener("afterprint", done); } catch (error) { /* other origin */ }
+      window.setTimeout(done, 20000); // fallback if the browser never reports the print finishing
+    });
+    frame.src = url;
+    document.body.appendChild(frame);
+  };
+  const print = (url) => {
+    if (!url || queue.includes(url)) return;
+    queue.push(url);
+    next();
+  };
+  window.cafeThermalPrint = print;
+  window.cafeThermalPrintBusy = () => busy || queue.length > 0;
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-thermal-print]");
+    if (!button) return;
+    event.preventDefault();
+    print(button.dataset.thermalPrint);
+  });
+  const auto = document.querySelector("[data-auto-print-url]");
+  if (auto) print(auto.dataset.autoPrintUrl);
+
+  // Kitchen display: optional auto-print of tickets that have never been printed.
+  const toggle = document.getElementById("kotAutoPrint");
+  if (toggle) {
+    const key = "cafe.kotAutoPrint";
+    toggle.checked = window.localStorage.getItem(key) === "1";
+    const printNew = () => {
+      if (!toggle.checked) return;
+      // Oldest first, so the kitchen gets tickets in the order they came in.
+      [...document.querySelectorAll("[data-kot-new]")].reverse().forEach((card) => print(card.dataset.kotNew));
+    };
+    toggle.addEventListener("change", () => {
+      window.localStorage.setItem(key, toggle.checked ? "1" : "0");
+      printNew();
+    });
+    printNew();
+  }
+})();

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bill {{ order.number }} · {{ cafe_brand.name }}</title>
+<style>
+  /* Thermal roll receipt: pure black, monospace, no colours or shadows. */
+  @page { size: {{ paper_mm }}mm auto; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+  body {
+    width: {{ paper_mm }}mm;
+    padding: 3mm {% if paper_mm == 58 %}2mm{% else %}4mm{% endif %} 6mm;
+    font: {% if paper_mm == 58 %}11px{% else %}12px{% endif %}/1.35 "Courier New", Courier, monospace;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  b { font-weight: 700; }
+  .rc-center { text-align: center; }
+  .rc-logo { max-width: 60%; max-height: 18mm; object-fit: contain; filter: grayscale(1) contrast(1.4); margin-bottom: 1mm; }
+  .rc-name { font-size: 1.35em; font-weight: 700; text-transform: uppercase; margin-bottom: .5mm; }
+  .rc-title { font-weight: 700; margin-top: 1.5mm; letter-spacing: 1px; }
+  .rc-rule { border-top: 1px dashed #000; margin: 1.6mm 0; }
+  .rc-rule-solid { border-top-style: solid; }
+  .rc-row { display: flex; justify-content: space-between; gap: 2mm; }
+  .rc-row > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .rc-row > :last-child { white-space: nowrap; text-align: right; }
+  .rc-head { font-weight: 700; }
+  .rc-item { margin: .8mm 0; }
+  .rc-sub { padding-left: 2mm; font-size: .92em; }
+  .rc-total { font-size: 1.25em; font-weight: 700; }
+  .rc-box { border: 1px dashed #000; padding: 1.5mm; margin-top: 1.5mm; text-align: center; }
+  .rc-thanks { font-weight: 700; }
+  .rc-cut { text-align: center; font-size: .85em; margin-top: 3mm; }
+  .screen-bar { display: flex; gap: 6px; justify-content: center; margin: 0 0 4mm; font-family: sans-serif; }
+  .screen-bar button, .screen-bar a { font: 600 12px sans-serif; padding: 7px 12px; border-radius: 6px; border: 1px solid #754b32; background: #754b32; color: #fff; text-decoration: none; cursor: pointer; }
+  .screen-bar a { background: #fff; color: #754b32; }
+  @media screen { html { background: #eee; } body { margin: 10px auto; box-shadow: 0 2px 10px #0002; } }
+  @media print { .screen-bar { display: none !important; } }
+</style>
+</head>
+<body>
+{% if not embedded %}<div class="screen-bar"><button type="button" onclick="window.print()">Print</button><a href="{% url 'order-detail' order.pk %}">Back to order</a></div>{% endif %}
+{% include "cafe/_receipt_body.html" with show_logo=True %}
+<div class="rc-cut">&nbsp;</div>
+{% if auto_print %}
+<script>
+  window.addEventListener("load", function () {
+    // Give the logo a moment to load so it is not missing from the printout.
+    setTimeout(function () { window.focus(); window.print(); }, 250);
+  });
+</script>
+{% endif %}
+</body>
+</html>

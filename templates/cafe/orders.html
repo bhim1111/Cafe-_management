@@ -61,7 +61,9 @@
    </div>
    <div class="workspace-actions">
     {% if not selected_order.payment.is_settled and selected_order.status == 'pending' and can_edit_order %}<a class="btn btn-sm btn-light" href="{% url 'order-edit' selected_order.pk %}"><i class="fa-solid fa-pen me-1" aria-hidden="true"></i>Edit details</a>{% endif %}
-    <a class="btn btn-sm btn-light" href="{% url 'receipt' selected_order.pk %}"><i class="fa-solid fa-print me-1" aria-hidden="true"></i>Receipt</a>
+    <button type="button" class="btn btn-sm btn-light" data-thermal-print="{% url 'kot-print' selected_order.pk %}?embed=1"><i class="fa-solid fa-fire-burner me-1" aria-hidden="true"></i>KOT</button>
+    <button type="button" class="btn btn-sm btn-coffee" data-thermal-print="{% url 'receipt-print' selected_order.pk %}?embed=1"><i class="fa-solid fa-print me-1" aria-hidden="true"></i>Print bill</button>
+    <a class="btn btn-sm btn-light" href="{% url 'receipt' selected_order.pk %}"><i class="fa-solid fa-receipt me-1" aria-hidden="true"></i>Receipt</a>
     <a class="btn btn-sm btn-light" href="{% url 'order-detail' selected_order.pk %}" title="Open full order page" aria-label="Open full order page"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></a>
    </div>
   </header>

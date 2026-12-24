@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KOT {{ order.number }}</title>
+<style>
+  /* Kitchen order ticket for a thermal roll: big, bold, black, no prices. */
+  @page { size: {{ paper_mm }}mm auto; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+  body {
+    width: {{ paper_mm }}mm;
+    padding: 3mm {% if paper_mm == 58 %}2mm{% else %}4mm{% endif %} 8mm;
+    font: {% if paper_mm == 58 %}12px{% else %}14px{% endif %}/1.35 "Courier New", Courier, monospace;
+  }
+  .k-center { text-align: center; }
+  .k-title { font-size: 1.5em; font-weight: 700; letter-spacing: 2px; }
+  .k-reprint { display: inline-block; border: 2px solid #000; padding: .5mm 2mm; font-weight: 700; margin-top: 1mm; }
+  .k-big { font-size: 1.45em; font-weight: 700; }
+  .k-rule { border-top: 1px dashed #000; margin: 1.8mm 0; }
+  .k-rule-solid { border-top: 2px solid #000; }
+  .k-row { display: flex; justify-content: space-between; gap: 2mm; }
+  .k-item { display: flex; gap: 2mm; margin: 1.4mm 0; font-size: 1.2em; font-weight: 700; }
+  .k-qty { min-width: 2.6em; }
+  .k-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .k-addon { padding-left: 3.2em; font-size: .95em; margin-top: -1mm; }
+  .k-note { border: 2px solid #000; padding: 1.5mm; margin-top: 1.5mm; font-weight: 700; overflow-wrap: anywhere; }
+  .screen-bar { display: flex; gap: 6px; justify-content: center; margin: 0 0 4mm; font-family: sans-serif; }
+  .screen-bar button, .screen-bar a { font: 600 12px sans-serif; padding: 7px 12px; border-radius: 6px; border: 1px solid #754b32; background: #754b32; color: #fff; text-decoration: none; cursor: pointer; }
+  .screen-bar a { background: #fff; color: #754b32; }
+  @media screen { html { background: #eee; } body { margin: 10px auto; box-shadow: 0 2px 10px #0002; } }
+  @media print { .screen-bar { display: none !important; } }
+</style>
+</head>
+<body>
+{% if not embedded %}<div class="screen-bar"><button type="button" onclick="window.print()">Print KOT</button><a href="{% url 'order-detail' order.pk %}">Back to order</a></div>{% endif %}
+<div class="k-center">
+  <div class="k-title">KOT</div>
+  <div>KITCHEN ORDER TICKET</div>
+  {% if is_reprint %}<div class="k-reprint">REPRINT · COPY {{ copy_number }}</div>{% endif %}
+</div>
+<div class="k-rule k-rule-solid"></div>
+<div class="k-center k-big">{% if order.table %}{{ order.table }}{% else %}{{ order.get_order_type_display|upper }}{% endif %}</div>
+{% if order.table %}<div class="k-center">{{ order.get_order_type_display }}</div>{% endif %}
+<div class="k-rule"></div>
+<div class="k-row"><span>Order</span><b>{{ order.number }}</b></div>
+<div class="k-row"><span>Time</span><span>{{ order.created_at|date:"d M, g:i A" }}</span></div>
+{% if order.staff %}<div class="k-row"><span>By</span><span>{{ order.staff.get_full_name|default:order.staff.get_username }}</span></div>{% endif %}
+<div class="k-rule k-rule-solid"></div>
+{% for item in order.items.all %}
+<div class="k-item"><span class="k-qty">{{ item.quantity }} x</span><span class="k-name">{{ item.product_name }}</span></div>
+{% for addon in item.addons.all %}<div class="k-addon">+ {{ addon.addon_name }}</div>{% endfor %}
+{% endfor %}
+<div class="k-rule k-rule-solid"></div>
+<div class="k-row"><span>Total items</span><b>{{ item_count }}</b></div>
+{% if order.notes %}<div class="k-note">NOTE: {{ order.notes }}</div>{% endif %}
+<div class="k-rule"></div>
+<div class="k-center">Printed {{ printed_at|date:"g:i A" }}</div>
+{% if auto_print %}
+<script>
+  window.addEventListener("load", function () {
+    setTimeout(function () { window.focus(); window.print(); }, 150);
+  });
+</script>
+{% endif %}
+</body>
+</html>

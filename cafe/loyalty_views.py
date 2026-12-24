@@ -392,6 +392,11 @@ class OrderRefundView(ManagerRequiredMixin, View):
         note = ""
         result = getattr(refund, "loyalty_result", {}) or {}
         if result.get("points_removed") or result.get("stamps_removed"):
-            note = f" {result.get('points_removed', 0)} points and {result.get('stamps_removed', 0)} stamps were taken back."
+            note += f" {result.get('points_removed', 0)} earned points and {result.get('stamps_removed', 0)} earned stamps were taken back."
+        if result.get("points_returned") or result.get("stamps_returned"):
+            note += (
+                f" {result.get('points_returned', 0)} points and {result.get('stamps_returned', 0)} reward stamps "
+                "the customer had used were given back."
+            )
         messages.success(request, f"Refunded {refund.amount} ({refund.get_method_display()}).{note}")
         return redirect("order-detail", pk=pk)

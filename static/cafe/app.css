@@ -718,3 +718,23 @@ body{background:#fbfaef;color:var(--ink)}
 @keyframes posRewardPulse{50%{box-shadow:0 0 0 4px rgba(240,195,109,.35)}}
 .receipt-reward-ready{border:1px dashed #333;padding:6px 8px;margin:6px 0;text-align:center}
 .reward-ready-banner{display:flex;gap:10px;align-items:center;background:#fff4d6;border:1px solid #f0c36d;color:#5c4100;border-radius:12px;padding:10px 14px;margin-bottom:12px}
+/* Thermal receipt preview (same layout as the printed bill) */
+.receipt-printer-note{max-width:420px;margin:-6px auto 12px;font-size:10px;color:#8e857d;text-align:center}
+.thermal-preview{font:12px/1.35 "Courier New",Courier,monospace;color:#000;padding:14px 15px}
+.thermal-preview.thermal-58{width:58mm;font-size:11px;padding:12px 9px}
+.thermal-preview .rc-center{text-align:center}
+.thermal-preview .rc-logo{max-width:60%;max-height:18mm;object-fit:contain;filter:grayscale(1);margin-bottom:4px}
+.thermal-preview .rc-name{font-size:1.35em;font-weight:700;text-transform:uppercase}
+.thermal-preview .rc-title{font-weight:700;margin-top:5px;letter-spacing:1px}
+.thermal-preview .rc-rule{border-top:1px dashed #000;margin:6px 0}
+.thermal-preview .rc-rule-solid{border-top-style:solid}
+.thermal-preview .rc-row{display:flex;justify-content:space-between;gap:8px}
+.thermal-preview .rc-row>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.thermal-preview .rc-row>:last-child{white-space:nowrap;text-align:right}
+.thermal-preview .rc-head,.thermal-preview .rc-thanks{font-weight:700}
+.thermal-preview .rc-item{margin:3px 0}
+.thermal-preview .rc-sub{padding-left:8px;font-size:.92em}
+.thermal-preview .rc-total{font-size:1.25em;font-weight:700}
+.thermal-preview .rc-box{border:1px dashed #000;padding:5px;margin-top:5px;text-align:center}
+@media print{.thermal-preview.thermal-58{width:58mm}}
+.kot-auto-toggle{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:600;color:#766d65;background:#fff;border:1px solid var(--line);border-radius:30px;padding:7px 11px;cursor:pointer}.kot-auto-toggle input{accent-color:var(--coffee)}

@@ -313,7 +313,7 @@ class PortalRewardsView(PortalView):
                 "rewards": loyalty.available_rewards(self.customer),
                 "unlocked_rewards": loyalty.unlocked_rewards(self.customer),
                 "example_item": next(
-                    (r.items[0].name.lower() for r in loyalty.available_rewards(self.customer) if r.items), ""
+                    (r.items[0].name for r in loyalty.available_rewards(self.customer) if r.items), ""
                 ),
                 "points_value": loyalty.discount_for_points(self.customer.available_loyalty_points, self.rules),
                 "redemptions": self.customer.reward_redemptions.select_related("reward", "order")[:20],
@@ -347,7 +347,7 @@ class PortalStampsView(PortalView):
                 "rewards": loyalty.available_rewards(self.customer),
                 "unlocked_rewards": loyalty.unlocked_rewards(self.customer),
                 "example_item": next(
-                    (r.items[0].name.lower() for r in loyalty.available_rewards(self.customer) if r.items), ""
+                    (r.items[0].name for r in loyalty.available_rewards(self.customer) if r.items), ""
                 ),
                 "stamp_products": Product.objects.filter(earns_stamp=True, is_available=True).order_by("name"),
             },

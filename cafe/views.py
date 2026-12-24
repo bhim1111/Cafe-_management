@@ -17,6 +17,7 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.db.models import Case, Count, F, IntegerField, Prefetch, ProtectedError, Q, Sum, When
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -1982,19 +1983,84 @@ def receipt(request, pk):
         role = getattr(getattr(request.user, "staffprofile", None), "role", None)
         if role not in TransactionStaffRequiredMixin.allowed_roles:
             raise PermissionDenied
+    return render(request, "cafe/receipt.html", _receipt_context(pk))
+
+
+def _receipt_context(pk):
     order = get_object_or_404(
-        Order.objects.select_related("payment", "table", "customer").prefetch_related("items__addons"),
+        Order.objects.select_related("payment", "table", "customer", "staff").prefetch_related("items__addons", "refunds"),
         pk=pk,
     )
+    cafe_settings = CafeSettings.current()
+    return {
+        "order": order,
+        "cafe_settings": cafe_settings,
+        "paper_mm": cafe_settings.receipt_paper_width or CafeSettings.PaperWidth.MM80,
+        "loyalty_rules": loyalty.get_settings(),
+        "reward_redemption": order.reward_redemptions.filter(status="redeemed").first(),
+        "unlocked_rewards": loyalty.unlocked_rewards(order.customer) if order.customer_id else [],
+    }
+
+
+@xframe_options_sameorigin
+def receipt_print(request, pk):
+    """Bare receipt sized for a 58/80 mm thermal printer.
+
+    ``?embed=1`` is used by the hidden print frame (no buttons, prints at once);
+    ``?autoprint=1`` opens the print window when the page is opened directly.
+    """
+    if not request.user.is_authenticated:
+        from django.contrib.auth.views import redirect_to_login
+
+        return redirect_to_login(request.get_full_path())
+    if not request.user.is_superuser:
+        role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+        if role not in TransactionStaffRequiredMixin.allowed_roles:
+            raise PermissionDenied
+    context = _receipt_context(pk)
+    embedded = request.GET.get("embed") == "1"
+    context.update({"embedded": embedded, "auto_print": embedded or request.GET.get("autoprint") == "1"})
+    return render(request, "cafe/receipt_thermal.html", context)
+
+
+KOT_ROLES = ("admin", "manager", "cashier", "waiter", "kitchen")
+
+
+@xframe_options_sameorigin
+def kot_print(request, pk):
+    """Kitchen order ticket for a thermal printer: items, add-ons and notes, no prices.
+
+    Each real print (``?embed=1``, from the print frame) is counted, so a
+    second copy is marked REPRINT and the kitchen does not cook it twice.
+    """
+    if not request.user.is_authenticated:
+        from django.contrib.auth.views import redirect_to_login
+
+        return redirect_to_login(request.get_full_path())
+    if not request.user.is_superuser:
+        role = getattr(getattr(request.user, "staffprofile", None), "role", None)
+        if role not in KOT_ROLES:
+            raise PermissionDenied
+    order = get_object_or_404(
+        Order.objects.select_related("table", "staff").prefetch_related("items__addons"), pk=pk
+    )
+    embedded = request.GET.get("embed") == "1"
+    previous_prints = order.kot_print_count
+    if embedded:
+        Order.objects.filter(pk=order.pk).update(kot_print_count=F("kot_print_count") + 1)
+    cafe_settings = CafeSettings.current()
     return render(
         request,
-        "cafe/receipt.html",
+        "cafe/kot_thermal.html",
         {
             "order": order,
-            "cafe_settings": CafeSettings.current(),
-            "loyalty_rules": loyalty.get_settings(),
-            "reward_redemption": order.reward_redemptions.filter(status="redeemed").first(),
-            "unlocked_rewards": loyalty.unlocked_rewards(order.customer) if order.customer_id else [],
+            "paper_mm": cafe_settings.receipt_paper_width or CafeSettings.PaperWidth.MM80,
+            "is_reprint": previous_prints > 0,
+            "copy_number": previous_prints + 1,
+            "item_count": sum(item.quantity for item in order.items.all()),
+            "printed_at": timezone.localtime(),
+            "embedded": embedded,
+            "auto_print": embedded or request.GET.get("autoprint") == "1",
         },
     )
 
@@ -2060,6 +2126,8 @@ class CreateOrderView(CafeRoleRequiredMixin, View):
         except (ValueError, TypeError, ValidationError) as exc:
             message = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Invalid order request."
             return JsonResponse({"error": message}, status=400)
+        if CafeSettings.current().auto_print_kot:
+            request.session["auto_print_url"] = reverse("kot-print", args=[order.pk]) + "?embed=1"
         return JsonResponse(
             {
                 "order_id": order.pk,
@@ -2096,6 +2164,8 @@ class OrderPaymentView(CafeRoleRequiredMixin, View):
             if ready:
                 suffix += f" Reward ready to claim: {', '.join(reward.name for reward in ready)}."
             messages.success(request, f"Payment for order {order.number} recorded.{suffix}")
+            if CafeSettings.current().auto_print_receipt:
+                request.session["auto_print_url"] = reverse("receipt-print", args=[order.pk]) + "?embed=1"
         next_url = request.POST.get("next", "")
         if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
             return redirect(next_url)

@@ -287,6 +287,27 @@ class CafeSettings(TenantOwnedModel):
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
     )
     receipt_footer = models.CharField(max_length=180, default="Thank you for visiting!")
+    pan_number = models.CharField(
+        "PAN / VAT number", max_length=20, blank=True, help_text="Printed at the top of every bill. Leave blank to hide."
+    )
+
+    class PaperWidth(models.IntegerChoices):
+        MM80 = 80, "80 mm (standard thermal roll)"
+        MM58 = 58, "58 mm (small thermal roll)"
+
+    receipt_paper_width = models.PositiveSmallIntegerField(
+        "Receipt printer paper", choices=PaperWidth.choices, default=PaperWidth.MM80
+    )
+    auto_print_kot = models.BooleanField(
+        "Print the KOT automatically when an order is sent to the kitchen",
+        default=False,
+        help_text="Opens the print window for the kitchen order ticket as soon as the POS saves an order.",
+    )
+    auto_print_receipt = models.BooleanField(
+        "Print the bill automatically after payment",
+        default=False,
+        help_text="Opens the print window for the thermal printer as soon as a payment is recorded.",
+    )
     accept_cash = models.BooleanField(default=True)
     accept_card = models.BooleanField(default=True)
     accept_digital = models.BooleanField(default=True)
@@ -562,6 +583,7 @@ class Order(TenantOwnedModel):
     customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="orders")
     staff = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     notes = models.CharField(max_length=500, blank=True)
+    kot_print_count = models.PositiveSmallIntegerField(default=0, editable=False)
     subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     loyalty_discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))

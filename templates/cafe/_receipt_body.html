@@ -1,0 +1,54 @@
+{% with cur=cafe_brand.currency %}
+<div class="rc-center">
+  {% if cafe_brand.logo and show_logo %}<img class="rc-logo" src="{{ cafe_brand.logo.url }}" alt="">{% endif %}
+  <div class="rc-name">{{ cafe_brand.name }}</div>
+  {% if cafe_brand.address %}<div>{{ cafe_brand.address }}</div>{% endif %}
+  {% if cafe_brand.phone %}<div>Tel: {{ cafe_brand.phone }}</div>{% endif %}
+  {% if cafe_brand.pan_number %}<div>PAN/VAT: {{ cafe_brand.pan_number }}</div>{% endif %}
+  <div class="rc-title">{% if order.payment.is_settled %}INVOICE{% else %}BILL (UNPAID){% endif %}</div>
+</div>
+<div class="rc-rule"></div>
+<div class="rc-row"><span>Bill no.</span><b>{{ order.number }}</b></div>
+<div class="rc-row"><span>Date</span><span>{{ order.created_at|date:"d M Y, g:i A" }}</span></div>
+<div class="rc-row"><span>Type</span><span>{{ order.get_order_type_display }}{% if order.table %} · {{ order.table }}{% endif %}</span></div>
+{% if order.customer %}<div class="rc-row"><span>Customer</span><span>{{ order.customer.name }}</span></div>{% endif %}
+{% if order.staff %}<div class="rc-row"><span>Cashier</span><span>{{ order.staff.get_full_name|default:order.staff.get_username }}</span></div>{% endif %}
+<div class="rc-rule"></div>
+<div class="rc-row rc-head"><span>Item</span><span>Amount</span></div>
+{% for item in order.items.all %}
+<div class="rc-item">
+  <div class="rc-row"><span>{{ item.product_name }}</span><b>{{ item.line_total|floatformat:2 }}</b></div>
+  <div class="rc-sub">{{ item.quantity }} × {{ item.unit_price|floatformat:2 }}</div>
+  {% for addon in item.addons.all %}<div class="rc-sub">+ {{ addon.addon_name }} {{ addon.unit_price|floatformat:2 }}</div>{% endfor %}
+</div>
+{% endfor %}
+<div class="rc-rule"></div>
+<div class="rc-row"><span>Subtotal</span><span>{{ order.subtotal|floatformat:2 }}</span></div>
+{% if order.manual_discount %}<div class="rc-row"><span>Discount</span><span>-{{ order.manual_discount|floatformat:2 }}</span></div>{% endif %}
+{% if order.reward_discount %}<div class="rc-row"><span>Stamp reward{% if reward_redemption %} ({{ reward_redemption.product_name }}){% endif %}</span><span>-{{ order.reward_discount|floatformat:2 }}</span></div>{% endif %}
+{% if order.loyalty_discount %}<div class="rc-row"><span>Points used ({{ order.loyalty_points_redeemed }})</span><span>-{{ order.loyalty_discount|floatformat:2 }}</span></div>{% endif %}
+{% if order.tax %}<div class="rc-row"><span>Tax{% if cafe_brand.tax_rate %} ({{ cafe_brand.tax_rate|floatformat:"-2" }}%){% endif %}</span><span>{{ order.tax|floatformat:2 }}</span></div>{% endif %}
+<div class="rc-rule rc-rule-solid"></div>
+<div class="rc-row rc-total"><span>TOTAL {{ cur }}</span><span>{{ order.total|floatformat:2 }}</span></div>
+<div class="rc-rule rc-rule-solid"></div>
+{% if order.payment.is_settled %}
+<div class="rc-row"><span>Paid by</span><span>{{ order.payment.get_method_display }}</span></div>
+<div class="rc-row"><span>Paid</span><span>{{ order.payment.paid_amount|floatformat:2 }}</span></div>
+{% if order.payment.credit_due %}<div class="rc-row"><span>Added to customer credit</span><span>{{ order.payment.credit_due|floatformat:2 }}</span></div>{% endif %}
+{% if order.payment.method == 'cash' %}<div class="rc-row"><span>Cash received</span><span>{{ order.payment.amount_received|floatformat:2 }}</span></div><div class="rc-row"><span>Change</span><span>{{ order.payment.change|floatformat:2 }}</span></div>{% endif %}
+{% else %}
+<div class="rc-row rc-total"><span>BALANCE DUE</span><span>{{ order.payment.amount|floatformat:2 }}</span></div>
+{% endif %}
+{% for refund in order.refunds.all %}<div class="rc-row"><span>Refunded {{ refund.created_at|date:"d M" }} ({{ refund.get_method_display }})</span><span>-{{ refund.amount|floatformat:2 }}</span></div>{% endfor %}
+{% if order.customer %}
+<div class="rc-rule"></div>
+<div class="rc-center"><b>Rewards club · {{ order.customer.name }}</b></div>
+{% if order.loyalty_points_earned %}<div class="rc-row"><span>Points earned</span><span>{{ order.loyalty_points_earned }}</span></div>{% elif not order.payment.is_settled %}<div class="rc-sub">Points are added when paid</div>{% endif %}
+{% if order.stamps_earned %}<div class="rc-row"><span>Stamps earned</span><span>{{ order.stamps_earned }}</span></div>{% endif %}
+<div class="rc-row"><span>Points balance</span><span>{{ order.customer.available_loyalty_points }}</span></div>
+{% if loyalty_rules.stamps_enabled %}<div class="rc-row"><span>Stamps</span><span>{{ order.customer.available_stamps }}</span></div>{% endif %}
+{% if unlocked_rewards %}<div class="rc-box"><b>REWARD READY</b><br>{% for reward in unlocked_rewards %}{{ reward.name }}{% if not forloop.last %}, {% endif %}{% endfor %}<br>Give your mobile number at the counter on your next visit to claim it.</div>{% endif %}
+{% endif %}
+<div class="rc-rule"></div>
+<div class="rc-center rc-thanks">{{ cafe_brand.receipt_footer|linebreaksbr }}</div>
+{% endwith %}

@@ -137,6 +137,18 @@ python manage.py loyalty_maintenance   # run daily: checks balances against the 
 
 Cafes that already used points keep their old rules after the migration. Review them under *Loyalty → Settings*. Two customers who shared a phone number, and customers with landline numbers, cannot use the portal until their number is fixed. The loyalty dashboard shows how many there are.
 
+## Thermal printing: bills and KOT
+
+Bills and KOTs (kitchen order tickets) print on ordinary 58 mm or 80 mm thermal receipt printers through the browser. No extra software is needed.
+
+- **Cafe settings:** choose the receipt printer paper (80 mm or 58 mm). Add a PAN / VAT number if it should appear on bills. Two switches are optional:
+  - **Print the KOT automatically when an order is sent to the kitchen** (from the POS)
+  - **Print the bill automatically after payment**
+- **Print bill:** the button is on the order page, the Orders list and the Receipt page. Only the bill is printed, not the app around it.
+- **Print KOT:** the button is on the order page, the Orders list and every Kitchen display ticket. A KOT shows the table or order type, the items with add-ons, the total item count and the order note, but no prices. A second copy is marked **REPRINT · COPY 2**, so the kitchen doesn't make the order twice.
+- **Kitchen display:** tick **Auto-print new KOTs on this screen** on the computer connected to the kitchen printer. Every new order prints once, including QR and waiter orders. Leave it on for one screen only.
+- **One-time printer setup:** install the printer's driver and set it as the default printer. In the print window, set margins to **None** and turn off **Headers and footers**. To print with no dialog at all, start Chrome with `--kiosk-printing`.
+
 ## Roles
 
 - **Admin / Manager:** product, category, table, inventory, supplier/recipe, expense and settings maintenance; operational screens.
