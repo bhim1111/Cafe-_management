@@ -3316,6 +3316,21 @@ class LoyaltyPortalTests(TestCase):
         self.assertContains(on_hold, "but the free item isn")
         self.assertNotContains(on_hold, "0 more stamps")
 
+    def test_reward_form_tells_look_alike_products_apart_and_refuses_archived_only(self):
+        archived = Product.objects.create(
+            category=self.coffee.category, name="Latte", price=Decimal("220"), is_available=False
+        )
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse("reward-edit", args=[self.reward.pk]))
+        self.assertContains(page, "Latte — Loyalty drinks · 200.00")
+        self.assertContains(page, "Latte — Loyalty drinks · 220.00 (archived, not on the POS)")
+        response = self.client.post(
+            reverse("reward-edit", args=[self.reward.pk]),
+            {"name": "Free coffee", "description": "", "stamps_required": 10, "products": [archived.pk], "is_active": "on"},
+        )
+        self.assertContains(response, "Tick at least one product that is on the menu", status_code=200)
+        self.assertEqual(list(self.reward.products.all()), [self.coffee])
+
     # ----- registration & OTP -----
 
     def test_customer_self_registration_with_otp(self):

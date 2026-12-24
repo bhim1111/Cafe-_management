@@ -727,6 +727,14 @@ class PortalProfileForm(BootstrapModelForm):
         return name
 
 
+def product_choice_label(product):
+    """Tell look-alike products apart in tick lists: name, category, price and whether it's archived."""
+    label = f"{product.name} — {product.category.name} · {product.price:,.2f}"
+    if not product.is_available:
+        label += " (archived, not on the POS)"
+    return label
+
+
 class LoyaltySettingsForm(BootstrapModelForm):
     stamp_products = forms.ModelMultipleChoiceField(
         queryset=Product.objects.none(),
@@ -755,6 +763,7 @@ class LoyaltySettingsForm(BootstrapModelForm):
         self.fields["stamp_products"].queryset = Product.objects.select_related("category").order_by(
             "category__name", "name"
         )
+        self.fields["stamp_products"].label_from_instance = product_choice_label
         self.fields["stamp_products"].initial = Product.objects.filter(earns_stamp=True)
         self.fields["stamp_products"].widget.attrs.pop("class", None)
 
@@ -798,8 +807,21 @@ class RewardForm(BootstrapModelForm):
         self.fields["name"].widget.attrs["placeholder"] = "e.g. Free Coffee"
         self.fields["description"].widget.attrs["placeholder"] = "e.g. Any hot coffee on us after 10 stamps"
         self.fields["stamps_required"].widget.attrs["placeholder"] = "e.g. 10"
-        self.fields["products"].queryset = Product.objects.select_related("category").order_by("category__name", "name")
+        self.fields["products"].queryset = Product.objects.select_related("category").order_by(
+            "-is_available", "category__name", "name"
+        )
+        self.fields["products"].label_from_instance = product_choice_label
         self.fields["products"].widget.attrs.pop("class", None)
+
+    def clean(self):
+        cleaned = super().clean()
+        products = cleaned.get("products")
+        if cleaned.get("is_active") and products is not None and not any(p.is_available for p in products):
+            self.add_error(
+                "products",
+                "Tick at least one product that is on the menu (not archived), or customers can't claim this reward.",
+            )
+        return cleaned
 
 
 class LoyaltyAdjustmentForm(forms.Form):
