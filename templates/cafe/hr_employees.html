@@ -30,7 +30,7 @@
       <td>{{ cafe_brand.currency }} {{ employee.pay_rate|floatformat:2 }} <small class="muted">{{ employee.pay_rate_label }}</small></td>
       <td>{% if employee.user %}{{ employee.user.get_username }}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td>{% if employee.pk in paid_this_month %}<span class="status status-ready">Paid</span>{% elif employee.is_active %}<span class="status status-pending">Not paid</span>{% else %}—{% endif %}</td>
-      <td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'employee-edit' employee.pk %}">Edit</a></td>
+      <td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'employee-edit' employee.pk %}">Edit</a><form method="post" action="{% url 'employee-delete' employee.pk %}" class="d-inline ms-1" onsubmit="return confirm('Delete {{ employee.full_name|escapejs }} permanently? This cannot be undone.');">{% csrf_token %}<button class="btn btn-sm btn-light text-danger">Delete</button></form></td>
     </tr>
   {% empty %}
     <tr><td colspan="8" class="empty-state">No employees yet. Add your team to start running payroll.</td></tr>

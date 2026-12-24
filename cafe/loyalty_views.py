@@ -27,7 +27,7 @@ from .models import (
     pin_problem,
 )
 from .refunds import can_refund, create_refund, refundable_items, refunded_amount
-from .views import AdminOnlyMixin, CafeRoleRequiredMixin, ManagerRequiredMixin
+from .views import AdminOnlyMixin, CafeRoleRequiredMixin, ManagerRequiredMixin, SafeDeleteView
 
 POS_CUSTOMER_ROLES = ("admin", "manager", "cashier")
 
@@ -400,3 +400,13 @@ class OrderRefundView(ManagerRequiredMixin, View):
             )
         messages.success(request, f"Refunded {refund.amount} ({refund.get_method_display()}).{note}")
         return redirect("order-detail", pk=pk)
+
+
+class RewardDeleteView(AdminOnlyMixin, SafeDeleteView):
+    model = Reward
+    success_url_name = "loyalty-settings"
+    keep_hint = "Rewards that were claimed are kept for loyalty history. Edit it and untick Active instead."
+    ignore_relations = ()
+
+    def label(self, obj):
+        return f"Reward “{obj.name}”"

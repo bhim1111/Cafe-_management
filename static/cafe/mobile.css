@@ -1,0 +1,231 @@
+/* ==========================================================================
+   Mobile & PWA layer. Loaded last; everything phone-specific lives here.
+   ========================================================================== */
+
+:root {
+  --tabbar-h: 62px;
+  --brand: #630132;
+  --brand-dark: #480024;
+  --paper: #fffef7;
+}
+
+/* ---- Global touch polish (all sizes) ---- */
+html { -webkit-text-size-adjust: 100%; }
+body { -webkit-tap-highlight-color: transparent; }
+a, button, .btn, label, summary, [role="button"] { touch-action: manipulation; }
+
+/* Thin loading bar shown while the next page loads */
+.nav-progress {
+  position: fixed; z-index: 2000; top: 0; left: 0; height: 3px; width: 0;
+  background: linear-gradient(90deg, var(--brand), #c2185b);
+  box-shadow: 0 0 8px rgba(99, 1, 50, .45);
+  opacity: 0; pointer-events: none;
+  transition: width .25s ease, opacity .3s ease;
+}
+.nav-progress.running { opacity: 1; width: 80%; transition: width 8s cubic-bezier(.1, .7, .2, 1), opacity .2s; }
+.nav-progress.done { opacity: 0; width: 100%; transition: width .2s ease, opacity .35s ease .15s; }
+
+/* Busy state for buttons after a form is sent */
+.btn.is-busy, button.is-busy { position: relative; pointer-events: none; opacity: .75; }
+.btn.is-busy::after, button.is-busy::after {
+  content: ""; display: inline-block; width: .95em; height: .95em; margin-left: .5em; vertical-align: -.12em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: m-spin .7s linear infinite;
+}
+@keyframes m-spin { to { transform: rotate(360deg); } }
+
+/* Toasts that fade out on their own */
+.alert.auto-hide { transition: opacity .4s ease, transform .4s ease, max-height .4s ease, margin .4s ease, padding .4s ease; }
+.alert.auto-hide.gone { opacity: 0; transform: translateY(-8px); max-height: 0; margin: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
+
+.topbar-title { display: none; }
+.cart-sheet-close { display: none !important; }
+.tabbar { display: none; }
+
+/* ==========================================================================
+   Phones and small tablets (sidebar becomes a drawer at 850px)
+   ========================================================================== */
+@media (max-width: 850px) {
+  /* Stop iOS zooming into inputs: it zooms when the font is under 16px */
+  input.form-control, select.form-select, textarea.form-control, .form-control, .form-select,
+  input[type="text"], input[type="search"], input[type="number"], input[type="tel"], input[type="email"],
+  input[type="password"], input[type="date"], select, textarea { font-size: 16px !important; }
+
+  /* ---- Compact app bar: one row, page title, icon actions ---- */
+  .topbar {
+    height: auto; min-height: 56px; flex-wrap: nowrap; gap: 6px;
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+  }
+  .topbar .crumb { display: none; }
+  .topbar-title {
+    display: block; flex: 1; min-width: 0; font-weight: 700; font-size: 17px; letter-spacing: -.2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink, #2b1d24);
+  }
+  .topbar { flex-wrap: nowrap !important; align-items: center !important; }
+  .top-actions { gap: 6px; margin-left: 0 !important; flex-shrink: 0; width: auto !important; }
+  .top-actions .today-label { display: none; }
+  .top-actions .btn { min-width: 42px; min-height: 42px; padding: 8px 11px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; }
+  .top-actions .btn .btn-label { display: none; }
+  .top-actions .btn i.me-1 { margin-right: 0 !important; }
+  .top-actions .btn .badge { margin-left: 4px !important; }
+
+  /* Page headings are repeated in the app bar, so keep them small */
+  .page-content { padding: 14px max(12px, env(safe-area-inset-right)) 24px max(12px, env(safe-area-inset-left)); }
+  .page-heading { margin-bottom: 14px; gap: 10px; flex-wrap: wrap; }
+  .page-heading h1 { font-size: 22px !important; margin-bottom: 2px; }
+  .page-heading .muted { font-size: 13px; }
+  .page-heading .eyebrow { display: none; }
+
+  /* ---- Bottom tab bar ---- */
+  body.has-tabbar .main-area { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .tabbar {
+    position: fixed; z-index: 40; left: 0; right: 0; bottom: 0;
+    display: flex; align-items: stretch; justify-content: space-around;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
+    background: rgba(255, 254, 247, .96); border-top: 1px solid #e7dfcf;
+    box-shadow: 0 -6px 18px rgba(43, 29, 36, .06);
+    backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  }
+  .tabbar a, .tabbar button {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border: 0; background: transparent; color: #8a7d84; font-family: inherit; font-weight: 600; font-size: 11px; line-height: 1.1; text-decoration: none;
+    border-radius: 14px; margin: 5px 2px; transition: color .15s, background-color .15s, transform .12s;
+  }
+  .tabbar i { font-size: 19px; }
+  .tabbar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .tabbar a.active { color: var(--brand); background: #f6ecef; }
+  .tabbar a:active, .tabbar button:active { transform: scale(.94); }
+  body.nav-open .tabbar { visibility: hidden; }
+
+  /* Drawer sits above the tab bar */
+  .sidebar { z-index: 60; }
+  .sidebar-backdrop { z-index: 55; }
+
+  /* Install banner: compact */
+  .pos-install-guide { margin: 8px 12px 0; padding: 10px 12px; }
+  .pos-install-guide .pos-install-copy p:not([id]) { display: none; }
+  .pos-install-guide .eyebrow { display: none; }
+
+  /* Messages float at the top so they never push the page around */
+  .toast-stack {
+    position: fixed; z-index: 70; left: 10px; right: 10px;
+    top: calc(64px + env(safe-area-inset-top)); pointer-events: none;
+  }
+  .toast-stack .alert { pointer-events: auto; box-shadow: 0 10px 28px rgba(43, 29, 36, .16); font-size: 14px; margin-bottom: 8px; }
+
+  /* Comfortable touch targets */
+  .btn { min-height: 40px; }
+  .btn-sm { min-height: 36px; }
+  .data-table td, .data-table th { padding-top: 12px; padding-bottom: 12px; }
+  .table-responsive { -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+  .form-check-input { width: 1.25em; height: 1.25em; }
+
+  /* Tap feedback */
+  .btn:active, .product-tile:active, .category-pill:active, .metric-card:active { transform: scale(.97); }
+  .btn, .product-tile, .category-pill { transition: transform .12s ease, background-color .15s, box-shadow .15s; }
+
+  /* Horizontal chip rows scroll smoothly instead of wrapping */
+  .category-pills, .filter-tabs {
+    flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+    margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px;
+  }
+  .category-pills::-webkit-scrollbar, .filter-tabs::-webkit-scrollbar { display: none; }
+  .category-pill { scroll-snap-align: start; flex-shrink: 0; min-height: 40px; font-size: 14px; padding: 8px 15px; }
+
+  /* ---- POS ---- */
+  body.page-pos .page-heading { display: none; }
+  body.page-pos .top-actions .btn-coffee { display: none; }
+  .pos-search-box, .pos-toolbar .search-wrap { width: 100% !important; max-width: none !important; flex: 1; }
+  .pos-menu-hint { display: none; }
+  .pos-toolbar { position: sticky; z-index: 6; top: calc(56px + env(safe-area-inset-top)); margin: -14px -12px 10px; padding: 10px 12px 8px; background: rgba(251, 250, 239, .96); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .pos-toolbar { grid-template-columns: minmax(0, 1fr) !important; justify-content: stretch !important; }
+  .pos-search-row { flex-direction: row !important; align-items: center !important; width: 100%; }
+  .pos-search-count { display: none; }
+  .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px; }
+  .product-tile { padding: 8px; border-radius: 14px; }
+  .product-photo { height: 92px !important; border-radius: 10px; font-size: 22px; }
+  .product-tile > strong { min-height: 0; font-size: 14px; line-height: 1.25; }
+  .product-price { font-size: 14px; }
+  .product-category { font-size: 10px; margin-top: 7px; }
+  .add-product { width: 34px; height: 34px; font-size: 14px; border-radius: 10px; }
+
+  /* Cart becomes a bottom sheet opened from the cart bar */
+  .pos-layout { padding-bottom: 90px; }
+  .cart-panel {
+    position: fixed !important; z-index: 50; left: 0; right: 0; bottom: 0; top: auto;
+    max-height: 88vh; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain;
+    border-radius: 20px 20px 0 0; border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateY(105%); transition: transform .3s cubic-bezier(.2, .8, .2, 1);
+    box-shadow: 0 -18px 40px rgba(43, 29, 36, .22);
+  }
+  .cart-panel.sheet-open { transform: translateY(0); }
+  .cart-panel::before {
+    content: ""; display: block; width: 42px; height: 5px; border-radius: 3px; background: #d9cfd3;
+    margin: 9px auto 0;
+  }
+  .cart-items { max-height: none; }
+  .cart-sheet-close { display: inline-flex !important; }
+  .pos-sheet-backdrop { position: fixed; inset: 0; z-index: 45; background: rgba(30, 18, 24, .38); opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .pos-sheet-backdrop.show { opacity: 1; pointer-events: auto; }
+  body.sheet-locked { overflow: hidden; }
+
+  .pos-mobile-cart-bar, .pos-mobile-cart-bar.cart-visible {
+    display: flex !important; z-index: 42;
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)) !important;
+    left: 10px !important; right: 10px !important;
+    padding: 10px 10px 10px 16px !important; border-radius: 16px; border: 1px solid #e7dfcf;
+    box-shadow: 0 10px 30px rgba(43, 29, 36, .18) !important;
+  }
+  .pos-mobile-cart-bar strong { font-size: 15px !important; }
+  .pos-mobile-cart-bar small { font-size: 13px !important; }
+  .pos-mobile-cart-bar > a, .pos-mobile-cart-bar > button { min-height: 46px; padding: 10px 16px !important; border-radius: 12px !important; font-size: 15px !important; border: 0; display: flex; align-items: center; gap: 9px; background: var(--brand); color: var(--paper); font-weight: 700; }
+  .pos-mobile-cart-bar.is-empty { opacity: .0; transform: translateY(20px); pointer-events: none; }
+  .pos-mobile-cart-bar { transition: opacity .2s, transform .2s; }
+  .pos-mobile-cart-bar.bump { animation: m-bump .35s ease; }
+  @keyframes m-bump { 40% { transform: scale(1.04); } }
+
+  /* Larger text inside the cart */
+  .cart-heading h2 { font-size: 17px; }
+  .cart-heading p, .cart-product-price, .bill-line, .bill-line strong, .discount-row, .small-label { font-size: 13px !important; }
+  .cart-product-name, .cart-row-total { font-size: 14px !important; }
+  .order-type { font-size: 12px; padding: 10px 3px; }
+  .quantity-control button { width: 34px; height: 34px; border-radius: 10px; font-size: 16px; }
+  .quantity-control span { font-size: 15px; min-width: 18px; text-align: center; }
+  .total-line strong { font-size: 19px !important; }
+  .checkout-btn { min-height: 52px; font-size: 16px; border-radius: 14px; }
+  .discount-input input { font-size: 16px !important; width: 96px; }
+
+  /* Save button stays reachable on long forms */
+  .form-actions {
+    position: sticky; z-index: 5; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    margin: 18px -18px -18px; padding: 12px 18px; background: rgba(255, 254, 247, .96);
+    border-top: 1px solid #efe7d8; border-radius: 0 0 13px 13px;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .form-actions .btn { flex: 1; min-height: 48px; font-size: 15px; }
+
+  /* Kitchen: tickets full width, bigger text for across-the-room reading */
+  .ticket-items div { font-size: 16px; }
+  .ticket-number { font-size: 16px; }
+}
+
+/* Very small phones */
+@media (max-width: 360px) {
+  .tabbar span { font-size: 10px; }
+  .product-photo { height: 76px !important; }
+}
+
+/* Installed app (standalone): no browser chrome, so respect the notch everywhere */
+@media (display-mode: standalone) {
+  body { overscroll-behavior-y: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress, .cart-panel, .pos-mobile-cart-bar, .tabbar a { transition: none !important; animation: none !important; }
+}
+
+@media print {
+  .tabbar, .nav-progress, .pos-mobile-cart-bar, .pos-sheet-backdrop { display: none !important; }
+}

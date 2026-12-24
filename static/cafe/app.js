@@ -305,7 +305,10 @@
   const isStandalone = window.matchMedia("(display-mode: standalone)").matches
     || navigator.standalone === true;
 
-  if (!isStandalone && (isIosDevice || window.matchMedia("(pointer: coarse)").matches)) {
+  const dismissKey = "cafe.installDismissedAt";
+  const dismissedAt = Number(window.localStorage.getItem(dismissKey) || 0);
+  const recentlyDismissed = Date.now() - dismissedAt < 14 * 24 * 60 * 60 * 1000;
+  if (!isStandalone && !recentlyDismissed && (isIosDevice || window.matchMedia("(pointer: coarse)").matches)) {
     installGuide.hidden = false;
   }
 
@@ -337,11 +340,13 @@
 
   document.getElementById("posInstallDismiss").addEventListener("click", () => {
     installGuide.hidden = true;
+    window.localStorage.setItem(dismissKey, String(Date.now()));
   });
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     installPromptEvent = event;
+    if (recentlyDismissed) return;
     installGuide.hidden = false;
     installAction.textContent = "Install POS";
     installSteps.hidden = true;
@@ -416,4 +421,92 @@
     });
     printNew();
   }
+})();
+
+
+// ---------------------------------------------------------------------------
+// Mobile app feel: page title in the app bar, "More" tab, loading bar,
+// no double taps on forms, and messages that fade away.
+(() => {
+  const title = document.getElementById("topbarTitle");
+  const heading = document.querySelector(".page-content .page-heading h1, .page-content h1");
+  if (title && heading) title.textContent = heading.dataset.appTitle || heading.textContent.trim().replace(/\s+/g, " ");
+
+  const more = document.getElementById("tabbarMore");
+  const menuToggle = document.getElementById("menuToggle");
+  if (more && menuToggle) more.addEventListener("click", () => menuToggle.click());
+
+  // Loading bar
+  const bar = document.getElementById("navProgress");
+  const startProgress = () => {
+    if (!bar) return;
+    bar.classList.remove("done");
+    void bar.offsetWidth; // restart the transition
+    bar.classList.add("running");
+  };
+  const resetProgress = () => {
+    if (!bar) return;
+    bar.classList.remove("running");
+    bar.classList.add("done");
+  };
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[href]");
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (link.target && link.target !== "_self") return;
+    if (link.hasAttribute("download") || link.dataset.noProgress !== undefined) return;
+    const url = new URL(link.href, window.location.href);
+    if (url.origin !== window.location.origin) return;
+    if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return;
+    if (link.getAttribute("href").startsWith("#") || link.getAttribute("href").startsWith("javascript:")) return;
+    startProgress();
+  });
+
+  // Forms: show progress and stop a second tap from sending the form twice.
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (event.defaultPrevented || !(form instanceof HTMLFormElement) || form.target === "_blank") return;
+    if (form.dataset.sending === "1") {
+      event.preventDefault();
+      return;
+    }
+    form.dataset.sending = "1";
+    startProgress();
+    const button = event.submitter || form.querySelector("button[type=submit], button:not([type]), input[type=submit]");
+    // Disable after the browser has read the form, so the button's own name/value is still sent.
+    window.setTimeout(() => {
+      if (button) {
+        button.classList.add("is-busy");
+        button.setAttribute("aria-busy", "true");
+      }
+    }, 0);
+    // If the page does not navigate (download, validation, slow network), let staff try again.
+    window.setTimeout(() => {
+      delete form.dataset.sending;
+      if (button) {
+        button.classList.remove("is-busy");
+        button.removeAttribute("aria-busy");
+      }
+      resetProgress();
+    }, 12000);
+  }, false);
+
+  // Coming back with the Back button restores the old page from cache: reset it.
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    resetProgress();
+    document.querySelectorAll("form[data-sending]").forEach((form) => delete form.dataset.sending);
+    document.querySelectorAll(".is-busy").forEach((node) => {
+      node.classList.remove("is-busy");
+      node.removeAttribute("aria-busy");
+    });
+  });
+
+  // Success and info messages fade out; warnings and errors stay until closed.
+  document.querySelectorAll(".toast-stack .alert-success, .toast-stack .alert-info").forEach((alert) => {
+    alert.classList.add("auto-hide");
+    window.setTimeout(() => {
+      alert.classList.add("gone");
+      window.setTimeout(() => alert.remove(), 500);
+    }, 4500);
+  });
 })();

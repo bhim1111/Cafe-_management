@@ -48,6 +48,7 @@ from .models import (
     RestaurantSubscription,
     StaffAttendance,
     StaffProfile,
+    Supplier,
     StockMovement,
     SubscriptionEvent,
     SubscriptionPayment,
@@ -1440,7 +1441,10 @@ class PageSmokeTests(TestCase):
 
     def test_shared_layout_has_responsive_mobile_navigation(self):
         response = self.client.get(reverse("dashboard"))
-        self.assertContains(response, '<meta name="viewport" content="width=device-width, initial-scale=1">')
+        self.assertContains(response, '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">')
+        self.assertContains(response, '<nav class="tabbar" aria-label="Quick navigation">')
+        self.assertContains(response, 'id="tabbarMore"')
+        self.assertContains(response, "cafe/mobile.")
         self.assertContains(response, 'id="sidebarBackdrop"')
         self.assertContains(response, 'aria-controls="sidebar" aria-expanded="false"')
 
@@ -4355,3 +4359,85 @@ class ConcurrentRedemptionTests(TransactionTestCase):
             customer.refresh_from_db()
             self.assertEqual(PointsTransaction.objects.filter(kind="redeem").count(), 1)
             self.assertEqual(customer.loyalty_points, 20)  # 100 spent, then 20 earned on the 450 paid
+
+
+class SafeDeleteTests(TestCase):
+    """Delete buttons everywhere: unused records go, records with history are kept."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="crud-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = user_model.objects.create_user(username="crud-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        self.client.force_login(self.manager)
+
+    def delete(self, name, obj):
+        return self.client.post(reverse(name, args=[obj.pk]), follow=True)
+
+    def test_unused_records_can_be_deleted(self):
+        category = Category.objects.create(name="Empty category")
+        holder = Category.objects.create(name="Holder")
+        product = Product.objects.create(category=holder, name="Holder item", price=Decimal("10"))
+        addon = ProductAddon.objects.create(product=product, name="Extra shot", price=Decimal("5"))
+        table = CafeTable.objects.create(name="Patio", number=91, seats=2)
+        ingredient = Ingredient.objects.create(name="Unused syrup", unit="ml")
+        supplier = Supplier.objects.create(name="Unused supplier")
+        expense = Expense.objects.create(category="Misc", description="Typo entry", amount=Decimal("50"))
+        customer = Customer.objects.create(name="Mistake", phone="9800000091")
+        for url, obj, model in [
+            ("category-delete", category, Category),
+            ("addon-delete", addon, ProductAddon),
+            ("table-delete", table, CafeTable),
+            ("ingredient-delete", ingredient, Ingredient),
+            ("supplier-delete", supplier, Supplier),
+            ("expense-delete", expense, Expense),
+            ("customer-delete", customer, Customer),
+        ]:
+            response = self.delete(url, obj)
+            self.assertContains(response, "was deleted", msg_prefix=url)
+            self.assertFalse(model.objects.filter(pk=obj.pk).exists(), url)
+
+    def test_records_with_history_are_kept(self):
+        category = Category.objects.create(name="Busy category")
+        product = Product.objects.create(category=category, name="Busy latte", price=Decimal("100"))
+        table = CafeTable.objects.create(name="Window", number=92, seats=2)
+        customer = Customer.objects.create(name="Regular", phone="9800000092")
+        create_order_for_later_payment(
+            cart=[{"product_id": product.pk, "quantity": 1}],
+            order_type=Order.Type.DINE_IN,
+            discount="0",
+            notes="",
+            staff=self.manager,
+            table_id=table.pk,
+            customer_id=customer.pk,
+        )
+        response = self.delete("category-delete", category)
+        self.assertContains(response, "can&#x27;t be deleted because it is linked to 1 product")
+        response = self.delete("customer-delete", customer)
+        self.assertContains(response, "can&#x27;t be deleted")
+        self.assertContains(response, "1 order")
+        self.assertContains(self.delete("table-delete", table), "can&#x27;t be deleted")
+        for model, obj in [(Category, category), (Customer, customer), (CafeTable, table)]:
+            self.assertTrue(model.objects.filter(pk=obj.pk).exists())
+
+    def test_cashier_cannot_delete_and_archived_items_can_be_restored(self):
+        table = CafeTable.objects.create(name="Old corner", number=93, seats=4, is_active=False)
+        supplier = Supplier.objects.create(name="Old supplier", is_active=False)
+        self.assertContains(self.client.get(reverse("tables")), "Archived tables")
+        self.assertContains(self.client.get(reverse("inventory")), "ARCHIVED SUPPLIERS")
+        self.client.post(reverse("table-restore", args=[table.pk]))
+        self.client.post(reverse("supplier-restore", args=[supplier.pk]))
+        table.refresh_from_db()
+        supplier.refresh_from_db()
+        self.assertTrue(table.is_active and supplier.is_active)
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.post(reverse("table-delete", args=[table.pk])).status_code, 403)
+        self.assertTrue(CafeTable.objects.filter(pk=table.pk).exists())

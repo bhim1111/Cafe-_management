@@ -100,6 +100,7 @@
     cartCountLabel.textContent = totalQuantity === 1 ? "item" : "items";
     mobileCartCount.textContent = totalQuantity;
     mobileCartCountLabel.textContent = totalQuantity === 1 ? "item" : "items";
+    mobileCartBar.classList.toggle("is-empty", totalQuantity === 0);
     if (!entries.length) {
       cartNode.innerHTML = '<div class="cart-empty"><i class="fa-solid fa-basket-shopping"></i><strong>Your basket is empty</strong><span>Choose an item from the menu to begin.</span></div>';
     } else {
@@ -175,6 +176,10 @@
     cart.set(cartKey, item);
     messageNode.textContent = "";
     render();
+    mobileCartBar.classList.remove("bump");
+    void mobileCartBar.offsetWidth;
+    mobileCartBar.classList.add("bump");
+    if (navigator.vibrate && window.matchMedia("(pointer: coarse)").matches) navigator.vibrate(8);
   }
 
   document.querySelectorAll(".product-tile").forEach((tile) => {
@@ -511,6 +516,48 @@
     const cookie = document.cookie.split("; ").find((row) => row.startsWith(`${name}=`));
     return cookie ? decodeURIComponent(cookie.split("=")[1]) : "";
   }
+
+  // Phone layout: the order is a bottom sheet opened from the cart bar.
+  const sheetQuery = window.matchMedia("(max-width: 850px)");
+  const sheetBackdrop = document.getElementById("posSheetBackdrop");
+  const openCartButton = document.getElementById("posOpenCart");
+  const closeCartButton = document.getElementById("posCloseCart");
+  function setSheet(open) {
+    if (!sheetQuery.matches) {
+      if (open) cartPanel.scrollIntoView({behavior: "smooth", block: "start"});
+      return;
+    }
+    cartPanel.classList.toggle("sheet-open", open);
+    sheetBackdrop.hidden = false;
+    sheetBackdrop.classList.toggle("show", open);
+    document.body.classList.toggle("sheet-locked", open);
+    openCartButton.setAttribute("aria-expanded", String(open));
+    if (!open) window.setTimeout(() => { if (!cartPanel.classList.contains("sheet-open")) sheetBackdrop.hidden = true; }, 300);
+  }
+  openCartButton.addEventListener("click", () => setSheet(true));
+  closeCartButton.addEventListener("click", () => setSheet(false));
+  sheetBackdrop.addEventListener("click", () => setSheet(false));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && cartPanel.classList.contains("sheet-open")) setSheet(false);
+  });
+  sheetQuery.addEventListener("change", () => setSheet(false));
+  // Drag the sheet down from its top to close it.
+  let dragStartY = null;
+  cartPanel.addEventListener("touchstart", (event) => {
+    dragStartY = cartPanel.scrollTop <= 0 ? event.touches[0].clientY : null;
+  }, {passive: true});
+  cartPanel.addEventListener("touchmove", (event) => {
+    if (dragStartY === null) return;
+    const distance = event.touches[0].clientY - dragStartY;
+    if (distance > 0) cartPanel.style.transform = `translateY(${distance}px)`;
+  }, {passive: true});
+  cartPanel.addEventListener("touchend", (event) => {
+    if (dragStartY === null) return;
+    const distance = event.changedTouches[0].clientY - dragStartY;
+    cartPanel.style.transform = "";
+    dragStartY = null;
+    if (distance > 90) setSheet(false);
+  });
 
   render();
   if ("IntersectionObserver" in window) {

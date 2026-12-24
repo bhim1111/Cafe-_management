@@ -24,16 +24,47 @@ const OFFLINE_PAGE = `<!doctype html>
 </body>
 </html>`;
 
+// Static files (CSS, JS, icons, fonts) are cached so the app opens fast even on
+// a slow connection. Pages and data are always fetched fresh from the server.
+const STATIC_CACHE = "cafe-pos-static-v1";
+const CDN_HOSTS = ["cdn.jsdelivr.net", "cdnjs.cloudflare.com"];
+
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter((name) => name.startsWith("cafe-pos-static-") && name !== STATIC_CACHE).map((name) => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
+
+function isCacheableAsset(url) {
+  if (url.origin === self.location.origin) {
+    // Hashed file names (app.1a2b3c4d5e6f.css) never change, so they are safe to keep.
+    return url.pathname.startsWith("/static/") && /\.[0-9a-f]{12}\.[a-z0-9]+$/i.test(url.pathname);
+  }
+  return CDN_HOSTS.includes(url.hostname);
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(STATIC_CACHE);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  const response = await fetch(request);
+  if (response && (response.ok || response.type === "opaque")) cache.put(request, response.clone());
+  return response;
+}
 
 self.addEventListener("fetch", (event) => {
   const {request} = event;
+  if (request.method === "GET" && request.mode !== "navigate") {
+    const url = new URL(request.url);
+    if (isCacheableAsset(url)) event.respondWith(cacheFirst(request));
+    return;
+  }
   if (request.method !== "GET" && request.method !== "POST") return;
   if (request.mode !== "navigate") return;
 

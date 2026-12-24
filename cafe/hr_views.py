@@ -24,7 +24,7 @@ from .payroll import (
     undo_payslip_payment,
     update_net_pay,
 )
-from .views import ManagerRequiredMixin
+from .views import ManagerRequiredMixin, SafeDeleteView
 
 
 def _payroll_url(start):
@@ -231,3 +231,12 @@ class PayslipActionView(ManagerRequiredMixin, View):
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
         return redirect(_payroll_url(payslip.period_start))
+
+
+class EmployeeDeleteView(ManagerRequiredMixin, SafeDeleteView):
+    model = Employee
+    success_url_name = "hr"
+    keep_hint = "Employees with payslips are kept for payroll records. Edit them and untick Active instead."
+
+    def label(self, obj):
+        return obj.full_name

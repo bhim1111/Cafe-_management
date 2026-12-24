@@ -958,6 +958,149 @@ class ProductDeleteView(ManagerRequiredMixin, View):
         return redirect("products")
 
 
+class SafeDeleteView(View):
+    """Delete a record only when nothing else refers to it.
+
+    Anything linked to sales, stock, payroll or loyalty history is kept, and the
+    message tells staff to archive it instead. Subclasses set ``model``,
+    ``success_url_name`` and optionally ``keep_hint`` or ``extra_blockers``.
+    """
+
+    model = None
+    success_url_name = ""
+    keep_hint = "Archive it instead to hide it."
+    ignore_relations = ()
+
+    def label(self, obj):
+        return str(obj)
+
+    def extra_blockers(self, obj):
+        return []
+
+    def blockers(self, obj):
+        found = list(self.extra_blockers(obj))
+        for relation in obj._meta.related_objects:
+            accessor = relation.get_accessor_name()
+            if accessor in self.ignore_relations:
+                continue
+            related = relation.related_model
+            manager = related._base_manager if not hasattr(related, "all_objects") else related.all_objects
+            if relation.many_to_many:
+                count = getattr(obj, accessor).count()
+            else:
+                count = manager.filter(**{relation.field.name: obj}).count()
+            if count:
+                name = related._meta.verbose_name if count == 1 else related._meta.verbose_name_plural
+                found.append(f"{count} {name}")
+        return found
+
+    def post(self, request, pk):
+        obj = get_object_or_404(self.model, pk=pk)
+        name = self.label(obj)
+        blockers = self.blockers(obj)
+        if blockers:
+            messages.error(
+                request, f"{name} can't be deleted because it is linked to {', '.join(blockers)}. {self.keep_hint}"
+            )
+            return redirect(self.success_url_name)
+        try:
+            with transaction.atomic():
+                obj.delete()
+        except ProtectedError:
+            messages.error(request, f"{name} is used by other records and can't be deleted. {self.keep_hint}")
+        else:
+            messages.success(request, f"{name} was deleted.")
+        return redirect(self.success_url_name)
+
+
+class RestoreView(View):
+    """Bring an archived record back (sets its active flag again)."""
+
+    model = None
+    success_url_name = ""
+    flag = "is_active"
+
+    def post(self, request, pk):
+        obj = get_object_or_404(self.model, pk=pk)
+        setattr(obj, self.flag, True)
+        obj.save(update_fields=[self.flag])
+        messages.success(request, f"{getattr(obj, 'display_name', obj)} has been restored.")
+        return redirect(self.success_url_name)
+
+
+class CategoryRestoreView(ManagerRequiredMixin, RestoreView):
+    model = Category
+    success_url_name = "categories"
+
+
+class TableRestoreView(ManagerRequiredMixin, RestoreView):
+    model = CafeTable
+    success_url_name = "tables"
+
+
+class IngredientRestoreView(ManagerRequiredMixin, RestoreView):
+    model = Ingredient
+    success_url_name = "inventory"
+
+
+class SupplierRestoreView(ManagerRequiredMixin, RestoreView):
+    model = Supplier
+    success_url_name = "inventory"
+
+
+class CategoryDeleteView(ManagerRequiredMixin, SafeDeleteView):
+    model = Category
+    success_url_name = "categories"
+    keep_hint = "Move or delete its products first, or archive the category."
+
+
+class ProductAddonDeleteView(ManagerRequiredMixin, SafeDeleteView):
+    model = ProductAddon
+    success_url_name = "addons"
+
+    def label(self, obj):
+        return f"{obj.name} ({obj.product.name})"
+
+
+class TableDeleteView(ManagerRequiredMixin, SafeDeleteView):
+    model = CafeTable
+    success_url_name = "tables"
+    keep_hint = "Tables with past orders are kept for the order history. Archive it instead."
+
+    def label(self, obj):
+        return obj.display_name
+
+    def extra_blockers(self, obj):
+        return ["a reservation"] if obj.is_reserved else []
+
+
+class IngredientDeleteView(ManagerRequiredMixin, SafeDeleteView):
+    model = Ingredient
+    success_url_name = "inventory"
+    keep_hint = "Stock items with history are kept for your stock records. Archive it instead."
+
+
+class SupplierDeleteView(ManagerRequiredMixin, SafeDeleteView):
+    model = Supplier
+    success_url_name = "inventory"
+    keep_hint = "Suppliers with purchases are kept for your purchase records. Archive it instead."
+
+
+class ExpenseDeleteView(ManagerRequiredMixin, SafeDeleteView):
+    model = Expense
+    success_url_name = "expenses"
+    keep_hint = "It was recorded by payroll. Reopen or edit the payslip instead."
+
+    def label(self, obj):
+        return f"Expense “{obj.description}” ({obj.amount:,.2f})"
+
+
+class CustomerDeleteView(ManagerRequiredMixin, SafeDeleteView):
+    model = Customer
+    success_url_name = "customers"
+    keep_hint = "Customers with orders, credit or loyalty history are kept for your records. Edit their details instead."
+
+
 class ProductAddonListView(ManagerRequiredMixin, TemplateView):
     template_name = "cafe/addons.html"
 
@@ -1251,6 +1394,11 @@ class TableListView(TransactionStaffRequiredMixin, ListView):
     template_name = "cafe/tables.html"
     context_object_name = "tables"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["archived_tables"] = CafeTable.objects.filter(is_active=False)
+        return context
+
     def get_queryset(self):
         active_orders = Order.objects.filter(status__in=Order.OPEN_STATUSES).select_related("table")
         return CafeTable.objects.filter(is_active=True).prefetch_related(
@@ -1437,7 +1585,14 @@ class POSManifestView(View):
                 "display": "standalone",
                 "background_color": "#f5f5db",
                 "theme_color": "#630132",
+                "orientation": "any",
+                "description": "Point of sale, orders, kitchen and billing for your cafe.",
                 "icons": _cafe_pwa_icons(),
+                "shortcuts": [
+                    {"name": "New order", "short_name": "POS", "url": reverse("pos")},
+                    {"name": "Orders & billing", "short_name": "Orders", "url": reverse("orders")},
+                    {"name": "Kitchen display", "short_name": "Kitchen", "url": reverse("kitchen")},
+                ],
             }
         )
         response["Content-Type"] = "application/manifest+json"
@@ -1585,6 +1740,7 @@ class InventoryView(ManagerRequiredMixin, TemplateView):
             movements=StockMovement.objects.select_related("ingredient", "created_by")[:20],
             recipes=Recipe.objects.select_related("product", "ingredient"),
             suppliers=Supplier.objects.filter(is_active=True),
+            archived_suppliers=Supplier.objects.filter(is_active=False),
             purchases=Purchase.objects.select_related("supplier", "ingredient")[:10],
         )
         return context
