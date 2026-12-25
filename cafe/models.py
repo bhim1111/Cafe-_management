@@ -1152,6 +1152,43 @@ class RewardRedemption(TenantOwnedModel):
         return f"{self.customer} · {self.reward.name}"
 
 
+
+class RewardClaim(TenantOwnedModel):
+    """A customer asked from the portal to use a stamp reward.
+
+    Staff are alerted at once. Serving it at the POS records the normal
+    RewardRedemption (stamps come off then); staff can also decline it.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Waiting for staff"
+        SERVED = "served", "Served"
+        DECLINED = "declined", "Declined"
+        CANCELLED = "cancelled", "Cancelled"
+
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="reward_claims")
+    reward = models.ForeignKey(Reward, on_delete=models.CASCADE, related_name="claims")
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    product_name = models.CharField(max_length=120)
+    note = models.CharField(max_length=80, blank=True)
+    code = models.CharField(max_length=6)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    redemption = models.ForeignKey(RewardRedemption, on_delete=models.SET_NULL, null=True, blank=True, related_name="claims")
+    decline_reason = models.CharField(max_length=160, blank=True)
+    handled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    handled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.customer} · {self.reward.name} ({self.get_status_display()})"
+
+    @property
+    def is_open(self):
+        return self.status == self.Status.PENDING
+
 class Refund(TenantOwnedModel):
     class Method(models.TextChoices):
         CASH = "cash", "Cash"

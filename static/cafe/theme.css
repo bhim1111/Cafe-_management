@@ -540,3 +540,69 @@ textarea.form-control { min-height: 84px; }
 }
 .report-metrics .metric-card { min-height: 0; height: 100%; }
 .report-metrics .metric-card > strong { font-size: clamp(18px, 1.45vw, 22px); white-space: nowrap; }
+
+/* ==========================================================================
+   Reward claims: live alerts, top-bar bell, claims page
+   ========================================================================== */
+.nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #ff4d6d; color: #fff; font-size: 11px; font-weight: 800; display: inline-grid; place-items: center; box-shadow: 0 0 0 2px rgba(255, 255, 255, .15); }
+.nav-badge[hidden] { display: none; }
+.claim-bell { position: relative; background: linear-gradient(180deg, #fff6f9, #fbe9f0); border: 1px solid #efc6d6; color: var(--brand); font-weight: 700; }
+.claim-bell:hover { background: var(--brand-100); color: var(--brand-700); }
+.claim-bell[hidden] { display: none !important; }
+.claim-bell-count { margin-left: 6px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #e11d48; color: #fff; font-size: 11px; font-weight: 800; display: inline-grid; place-items: center; }
+.claim-bell i { transform-origin: 50% 10%; }
+.claim-bell.ring i { animation: claim-ring 1s ease-in-out 2; }
+@keyframes claim-ring { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(18deg); } 30% { transform: rotate(-16deg); } 45% { transform: rotate(12deg); } 60% { transform: rotate(-8deg); } 75% { transform: rotate(4deg); } }
+
+.claim-alerts { position: fixed; z-index: 1080; right: 18px; top: 78px; width: min(380px, calc(100vw - 24px)); display: grid; gap: 10px; pointer-events: none; }
+.claim-alert {
+  pointer-events: auto; position: relative; display: flex; gap: 12px; padding: 14px 40px 14px 14px;
+  background: #fff; border: 1px solid #efd3df; border-radius: 16px;
+  box-shadow: 0 22px 50px rgba(77, 1, 39, .22), 0 4px 12px rgba(31, 24, 28, .08);
+  animation: claim-in .45s cubic-bezier(.2, .9, .25, 1.15) both; overflow: hidden;
+}
+.claim-alert::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: linear-gradient(180deg, #e11d48, var(--brand)); }
+.claim-alert.leaving { animation: claim-out .26s ease forwards; }
+.claim-alert-icon { flex: none; width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: #fff; font-size: 19px; background: linear-gradient(145deg, #e11d48, var(--brand)); box-shadow: 0 6px 16px rgba(225, 29, 72, .35); animation: claim-wiggle 1.2s ease-in-out .3s 2; }
+.claim-alert-body { min-width: 0; display: grid; gap: 2px; }
+.claim-alert-body small { color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+.claim-alert-body small b { color: var(--brand); letter-spacing: .1em; }
+.claim-alert-body strong { font-size: 14.5px; letter-spacing: -.01em; }
+.claim-alert-body span { color: var(--ink-2); font-size: 13px; }
+.claim-alert-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.claim-alert-close { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
+.claim-alert-close:hover { background: var(--surface-2); color: var(--ink); }
+@keyframes claim-in { from { opacity: 0; transform: translateX(40px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes claim-out { to { opacity: 0; transform: translateX(40px) scale(.96); } }
+@keyframes claim-wiggle { 0%, 100% { transform: rotate(0) scale(1); } 20% { transform: rotate(-12deg) scale(1.08); } 40% { transform: rotate(10deg) scale(1.08); } 60% { transform: rotate(-6deg); } 80% { transform: rotate(3deg); } }
+
+.claim-live-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-size: 12.5px; font-weight: 700; }
+.claim-live-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 0 rgba(29, 122, 79, .5); animation: claim-pulse 1.8s infinite; }
+@keyframes claim-pulse { 70% { box-shadow: 0 0 0 8px rgba(29, 122, 79, 0); } 100% { box-shadow: 0 0 0 0 rgba(29, 122, 79, 0); } }
+.claim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.claim-card { border: 1px solid #efd3df; border-radius: var(--r-lg); padding: 14px; background: linear-gradient(180deg, #fff, #fffafc); display: grid; gap: 10px; animation: claim-in .4s var(--ease) both; }
+.claim-card-top { display: flex; align-items: center; gap: 10px; }
+.claim-card-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, #e11d48, var(--brand)); }
+.claim-card-who { flex: 1; min-width: 0; }
+.claim-card-who strong, .claim-card-who small { display: block; }
+.claim-card-who small { color: var(--muted); }
+.claim-code { font: 800 15px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; padding: 6px 8px; border-radius: 8px; border: 1px dashed #d9a9bf; color: var(--brand); background: #fff; }
+.claim-card-what { display: grid; padding: 10px 12px; border-radius: 10px; background: var(--brand-50); }
+.claim-card-what b { color: var(--brand); }
+.claim-card-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: 12.5px; }
+.claim-card-actions { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.claim-card-actions > .btn { flex: 1; }
+.claim-decline { flex: 1; }
+.claim-decline > summary { list-style: none; width: 100%; }
+.claim-decline > summary::-webkit-details-marker { display: none; }
+.claim-decline[open] { flex-basis: 100%; }
+.claim-decline form { margin-top: 8px; }
+.claim-empty { grid-column: 1 / -1; }
+@media (max-width: 850px) {
+  .claim-alerts { top: calc(64px + env(safe-area-inset-top)); right: 12px; left: 12px; width: auto; }
+  .claim-bell .btn-label { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .claim-alert, .claim-alert-icon, .claim-card, .claim-bell.ring i, .claim-live-dot { animation: none !important; }
+}
+.checkout-message.is-good { color: var(--ok) !important; background: var(--ok-bg); border-radius: 10px; padding: 8px 10px; font-weight: 600; }

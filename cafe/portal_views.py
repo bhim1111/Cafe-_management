@@ -24,6 +24,7 @@ from .models import (
     PointsTransaction,
     Product,
     Restaurant,
+    RewardClaim,
     RewardRedemption,
     StampTransaction,
     normalize_mobile,
@@ -306,19 +307,59 @@ class PortalRewardsView(PortalView):
     template_name = "cafe/portal/rewards.html"
 
     def get(self, request):
+        claims = list(self.customer.reward_claims.select_related("reward")[:6])
+        open_by_reward = {claim.reward_id: claim for claim in claims if claim.is_open}
+        rewards = loyalty.available_rewards(self.customer)
+        for reward in rewards:
+            reward.open_claim = open_by_reward.get(reward.pk)
         return self.render(
             request,
             {
                 "active": "rewards",
-                "rewards": loyalty.available_rewards(self.customer),
+                "rewards": rewards,
                 "unlocked_rewards": loyalty.unlocked_rewards(self.customer),
-                "example_item": next(
-                    (r.items[0].name for r in loyalty.available_rewards(self.customer) if r.items), ""
-                ),
+                "example_item": next((r.items[0].name for r in rewards if r.items), ""),
                 "points_value": loyalty.discount_for_points(self.customer.available_loyalty_points, self.rules),
                 "redemptions": self.customer.reward_redemptions.select_related("reward", "order")[:20],
+                "claims": claims,
+                "has_open_claim": bool(open_by_reward),
             },
         )
+
+
+class PortalRewardClaimView(PortalView):
+    """The customer taps "Claim now": staff are alerted straight away."""
+
+    def post(self, request):
+        if ratelimit.hit("portal-claim", f"{self.restaurant.pk}:{self.customer.pk}", 12, 60 * 60):
+            messages.error(request, "Too many claims in a short time. Please ask the staff at the counter.")
+            return redirect(self.url("portal-rewards") + "#claims")
+        try:
+            claim = loyalty.create_claim(
+                self.customer,
+                reward_id=request.POST.get("reward_id"),
+                product_id=request.POST.get("product_id"),
+                note=request.POST.get("note", ""),
+            )
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+        else:
+            messages.success(
+                request,
+                f"Claim sent! The staff have been told. Show code {claim.code} at the counter if they ask.",
+            )
+        return redirect(self.url("portal-rewards") + "#claims")
+
+
+class PortalRewardClaimCancelView(PortalView):
+    def post(self, request, pk):
+        try:
+            loyalty.cancel_claim(self.customer, pk)
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+        else:
+            messages.success(request, "Claim cancelled. Your stamps are still on your card.")
+        return redirect(self.url("portal-rewards") + "#claims")
 
 
 class PortalPointsView(PortalView):

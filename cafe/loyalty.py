@@ -21,6 +21,7 @@ from .models import (
     PointsTransaction,
     Product,
     Reward,
+    RewardClaim,
     RewardRedemption,
     StampTransaction,
 )
@@ -206,6 +207,7 @@ def redeem_for_new_order(order, customer, *, points, redemption_data, staff):
             note=f"{reward.name}: free {product.name} on order {order.number}",
             staff=staff,
         )
+        serve_claim_for_redemption(redemption, claim_id=redemption_data.get("claim_id"), staff=staff)
 
 
 def prepare_stamp_reward(customer, reward_request, product_prices, rules):
@@ -240,7 +242,13 @@ def prepare_stamp_reward(customer, reward_request, product_prices, rules):
             f"{customer.name} has {customer.stamps_balance} of the {reward.stamps_required} stamps needed."
         )
     product = Product.objects.get(pk=product_id)
-    return {"reward": reward, "product": product, "value": product_prices[product_id]}
+    claim_id = str(reward_request.get("claim_id") or "")
+    return {
+        "reward": reward,
+        "product": product,
+        "value": product_prices[product_id],
+        "claim_id": int(claim_id) if claim_id.isdigit() else None,
+    }
 
 
 def award_for_payment(order, customer, paid_amount, staff=None):
@@ -572,3 +580,101 @@ def ledger_mismatches():
         if points != customer.loyalty_points or stamps != customer.stamps_balance:
             problems.append((customer, points, stamps))
     return problems
+
+
+# --------------------------------------------------------------------------- reward claims from the portal
+
+MAX_OPEN_CLAIMS = 3
+CLAIM_CODE_CHARS = "ACDEFGHJKMNPQRTUVWXY34679"  # no look-alikes such as 0/O or 1/I
+
+
+def _claim_code():
+    import secrets
+
+    return "".join(secrets.choice(CLAIM_CODE_CHARS) for _ in range(4))
+
+
+def create_claim(customer, *, reward_id, product_id, note=""):
+    """A signed-in customer asks to use a reward. Stamps are not taken until staff serve it."""
+    rules = get_settings()
+    if not (rules.is_enabled and rules.stamps_enabled):
+        raise ValidationError("Stamp rewards are switched off at this cafe right now.")
+    try:
+        reward_id, product_id = int(str(reward_id)), int(str(product_id))
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("Choose a reward and a free item.") from exc
+    with transaction.atomic():
+        customer = _lock_customer(customer)
+        reward = next((item for item in available_rewards(customer) if item.pk == reward_id), None)
+        if reward is None:
+            raise ValidationError("That reward is not available any more.")
+        if not reward.enough_stamps:
+            raise ValidationError(f"You need {reward.stamps_short} more stamp{'s' if reward.stamps_short != 1 else ''} for {reward.name}.")
+        product = next((item for item in reward.items if item.pk == product_id), None)
+        if product is None:
+            raise ValidationError(f"Choose one of the free items for {reward.name}.")
+        open_claims = customer.reward_claims.filter(status=RewardClaim.Status.PENDING)
+        if open_claims.filter(reward=reward).exists():
+            raise ValidationError(f"You have already sent a claim for {reward.name}. The staff will be with you shortly.")
+        if open_claims.count() >= MAX_OPEN_CLAIMS:
+            raise ValidationError("You already have claims waiting. Please wait for the staff to serve them first.")
+        return RewardClaim.objects.create(
+            customer=customer,
+            reward=reward,
+            product=product,
+            product_name=product.name,
+            note=(note or "").strip()[:80],
+            code=_claim_code(),
+        )
+
+
+def cancel_claim(customer, claim_id):
+    with transaction.atomic():
+        claim = (
+            RewardClaim.objects.select_for_update()
+            .filter(pk=claim_id, customer=customer, status=RewardClaim.Status.PENDING)
+            .first()
+        )
+        if claim is None:
+            raise ValidationError("This claim can't be cancelled any more.")
+        claim.status = RewardClaim.Status.CANCELLED
+        claim.handled_at = timezone.now()
+        claim.save(update_fields=["status", "handled_at"])
+        return claim
+
+
+def decline_claim(claim_id, *, staff, reason=""):
+    with transaction.atomic():
+        claim = RewardClaim.objects.select_for_update().filter(pk=claim_id, status=RewardClaim.Status.PENDING).first()
+        if claim is None:
+            raise ValidationError("This claim was already handled.")
+        claim.status = RewardClaim.Status.DECLINED
+        claim.decline_reason = (reason or "").strip()[:160]
+        claim.handled_by = staff
+        claim.handled_at = timezone.now()
+        claim.save(update_fields=["status", "decline_reason", "handled_by", "handled_at"])
+        return claim
+
+
+def serve_claim_for_redemption(redemption, *, claim_id=None, staff=None):
+    """Mark the customer's waiting claim for this reward as served by this order."""
+    claims = RewardClaim.objects.select_for_update().filter(
+        customer_id=redemption.customer_id, reward_id=redemption.reward_id, status=RewardClaim.Status.PENDING
+    )
+    claim = None
+    if claim_id:
+        claim = claims.filter(pk=claim_id).first()
+    if claim is None:
+        claim = claims.order_by("created_at").first()
+    if claim is None:
+        return None
+    claim.status = RewardClaim.Status.SERVED
+    claim.redemption = redemption
+    claim.handled_by = staff
+    claim.handled_at = timezone.now()
+    claim.save(update_fields=["status", "redemption", "handled_by", "handled_at"])
+    return claim
+
+
+def pending_claims():
+    return RewardClaim.objects.filter(status=RewardClaim.Status.PENDING).select_related("customer", "reward").order_by("created_at")

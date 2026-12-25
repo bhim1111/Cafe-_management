@@ -6,16 +6,16 @@
   <div><small>Points</small><strong>{{ customer.available_loyalty_points }}</strong><span>= {{ cafe.currency }} {{ points_value|floatformat:2 }} off your bill</span></div>
   <a class="portal-points-side-link" href="{% url 'portal-points' portal_slug %}">Points history <i class="fa-solid fa-chevron-right"></i></a>
 </section>
-{% if unlocked_rewards %}<div class="portal-unlocked"><i class="fa-solid fa-gift"></i><div><strong>You have {{ unlocked_rewards|length }} reward{{ unlocked_rewards|pluralize }} ready to claim!</strong><span>See "How to claim" below.</span></div></div>{% endif %}
+{% if unlocked_rewards %}<div class="portal-unlocked"><i class="fa-solid fa-gift"></i><div><strong>You have {{ unlocked_rewards|length }} reward{{ unlocked_rewards|pluralize }} ready to claim!</strong><span>Tap <b>Claim now</b> on a reward below. The staff are told straight away.</span></div></div>{% endif %}
 <section class="portal-section portal-howto" id="how-to-claim">
   <h2 class="h6"><i class="fa-solid fa-circle-question me-1"></i> How to claim</h2>
   {% if rules.stamps_enabled %}
   <p class="portal-howto-title">A free item with your stamps</p>
   <ol>
-    <li>Order at the counter as usual and include the free item{% if example_item %} (for example: {{ example_item }}){% endif %}.</li>
-    <li>Tell the cashier your mobile number: <b>{{ customer.mobile|default:customer.phone }}</b>.</li>
-    <li>Say you'd like to use your reward. The cashier taps <b>Use</b> and that item becomes free.</li>
-    <li>The stamps for that reward are taken off your card. Extra stamps stay on it.</li>
+    <li>When a reward says <b>Ready to claim</b>, tap <b>Claim now</b>, choose your free item{% if example_item %} (for example: {{ example_item }}){% endif %} and tell us where you're sitting.</li>
+    <li>The staff get an alert straight away and prepare it for you. You'll see a short code: show it at the counter if they ask.</li>
+    <li>Or simply tell the cashier your mobile number (<b>{{ customer.mobile|default:customer.phone }}</b>) and say you'd like to use your reward.</li>
+    <li>The stamps come off your card only when the free item is served. Extra stamps stay on it.</li>
   </ol>
   {% endif %}
   <p class="portal-howto-title">A discount with your points</p>
@@ -31,16 +31,54 @@
   <h2 class="h6">Stamp rewards</h2>
   <div class="portal-rewards">
   {% for reward in rewards %}
+    <div class="portal-reward-wrap{% if reward.unlocked %} unlocked{% endif %}">
     <article class="portal-reward{% if reward.unlocked %} unlocked{% endif %}">
       <span class="portal-reward-icon"><i class="fa-solid {% if reward.unlocked %}fa-gift{% else %}fa-lock{% endif %}"></i></span>
       <div><strong>{{ reward.name }}</strong><small>{% if reward.description %}{{ reward.description }} · {% endif %}{{ reward.stamps_required }} stamps</small>
         <small class="portal-reward-items">{% if reward.unavailable %}Free items aren't available right now. Ask the staff.{% else %}Choose from: {% for product in reward.items %}{{ product.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</small></div>
-      <span class="portal-reward-state">{% if reward.unlocked %}Ready to claim{% elif reward.enough_stamps %}On hold{% else %}{{ reward.stamps_short }} to go{% endif %}</span>
+      <span class="portal-reward-state">{% if reward.open_claim %}Claim sent{% elif reward.unlocked %}Ready to claim{% elif reward.enough_stamps %}On hold{% else %}{{ reward.stamps_short }} to go{% endif %}</span>
     </article>
+    {% if reward.open_claim %}
+    <div class="portal-claim-sent" role="status">
+      <span class="portal-claim-pulse" aria-hidden="true"></span>
+      <div><strong>Claim sent · waiting for the staff</strong><small>Free {{ reward.open_claim.product_name }}{% if reward.open_claim.note %} · {{ reward.open_claim.note }}{% endif %} · {% with ago=reward.open_claim.created_at|timesince %}{% if ago|first == "0" %}sent just now{% else %}sent {{ ago }} ago{% endif %}{% endwith %}</small></div>
+      <span class="portal-claim-code" title="Show this code at the counter if asked">{{ reward.open_claim.code }}</span>
+      <form method="post" action="{% url 'portal-reward-claim-cancel' portal_slug reward.open_claim.pk %}">{% csrf_token %}<button class="portal-claim-cancel" type="submit">Cancel</button></form>
+    </div>
+    {% elif reward.unlocked %}
+    <details class="portal-claim">
+      <summary><i class="fa-solid fa-hand-sparkles"></i> Claim now</summary>
+      <form method="post" action="{% url 'portal-reward-claim' portal_slug %}" class="portal-claim-form">
+        {% csrf_token %}
+        <input type="hidden" name="reward_id" value="{{ reward.pk }}">
+        <p class="portal-claim-label">Choose your free item</p>
+        <div class="portal-claim-items">
+          {% for product in reward.items %}<label class="portal-claim-item"><input type="radio" name="product_id" value="{{ product.pk }}" {% if forloop.first %}checked{% endif %} required><span>{{ product.name }}</span></label>{% endfor %}
+        </div>
+        <label class="portal-claim-label" for="claimNote{{ reward.pk }}">Where are you? <small>optional</small></label>
+        <input class="form-control" id="claimNote{{ reward.pk }}" name="note" maxlength="80" placeholder="e.g. Table 4, or at the counter" autocomplete="off">
+        <button class="btn btn-coffee portal-submit w-100 mt-3" type="submit"><i class="fa-solid fa-paper-plane me-1"></i> Send claim to staff</button>
+        <small class="portal-claim-help">Your stamps come off only when the staff serve your free item.</small>
+      </form>
+    </details>
+    {% endif %}
+    </div>
   {% empty %}
     <p class="portal-empty"><i class="fa-solid fa-gift"></i><span>No stamp rewards are running right now.</span></p>
   {% endfor %}
   </div>
+</section>
+{% endif %}
+{% if claims %}
+<section class="portal-section" id="claims">
+  <h2 class="h6">Your claims</h2>
+  <ul class="portal-list">
+  {% for claim in claims %}
+    <li><span class="portal-list-icon {% if claim.status == 'served' %}plus{% endif %}"><i class="fa-solid {% if claim.status == 'pending' %}fa-hourglass-half{% elif claim.status == 'served' %}fa-check{% elif claim.status == 'declined' %}fa-xmark{% else %}fa-ban{% endif %}"></i></span>
+      <div><strong>{{ claim.reward.name }} · {{ claim.product_name }}</strong><small>{{ claim.created_at|date:"d M, g:i A" }} · code {{ claim.code }}{% if claim.status == 'declined' and claim.decline_reason %} · {{ claim.decline_reason }}{% endif %}</small></div>
+      <b class="portal-claim-status is-{{ claim.status }}">{{ claim.get_status_display }}</b></li>
+  {% endfor %}
+  </ul>
 </section>
 {% endif %}
 <section class="portal-section">
@@ -54,3 +92,10 @@
   </ul>
 </section>
 {% endblock %}
+{% block scripts %}{% if has_open_claim %}<script>
+// While a claim is waiting, check for the staff's answer every 20 seconds (not while the customer is typing).
+setInterval(() => {
+  const busy = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+  if (!document.hidden && !busy && !document.querySelector("details.portal-claim[open]")) location.reload();
+}, 20000);
+</script>{% endif %}{% endblock %}

@@ -449,7 +449,7 @@
           customer_id: customerNode.value || null,
           discount: amounts.discount.toFixed(2),
           loyalty_points_to_redeem: amounts.loyaltyPointsRedeemed,
-          stamp_reward: selectedReward && amounts.rewardDiscount > 0 ? {reward_id: selectedReward.id, product_id: selectedReward.productId} : null,
+          stamp_reward: selectedReward && amounts.rewardDiscount > 0 ? {reward_id: selectedReward.id, product_id: selectedReward.productId, claim_id: selectedReward.claimId || null} : null,
           notes: orderNotesNode.value,
         }),
       });
@@ -748,5 +748,43 @@
       mobileCartBar.classList.toggle("cart-visible", entry.isIntersecting);
     });
     cartVisibility.observe(cartPanel);
+  }
+
+  // ----- "Serve at POS" from a customer's reward claim -----
+  const claimNode = document.getElementById("posClaim");
+  const claim = claimNode ? JSON.parse(claimNode.textContent) : null;
+  if (claim) {
+    const say = (text, good = false) => {
+      if (!messageNode) return;
+      messageNode.textContent = text;
+      messageNode.classList.toggle("is-good", good);
+      if (good) {
+        // Any later message (an error, for example) goes back to the normal style.
+        const watcher = new MutationObserver(() => {
+          if (messageNode.textContent !== text) { messageNode.classList.remove("is-good"); watcher.disconnect(); }
+        });
+        watcher.observe(messageNode, {childList: true, characterData: true, subtree: true});
+      }
+    };
+    if (claim.status !== "pending") {
+      say(`Claim ${claim.code} from ${claim.customer.name} was already ${claim.status_label.toLowerCase()}.`);
+    } else {
+      selectCustomer(claim.customer);
+      const productId = String(claim.product_id);
+      const product = menu[productId];
+      const reward = (claim.customer.rewards || []).find((item) => item.id === claim.reward_id && item.unlocked);
+      if (!product) {
+        say(`${claim.product} is not on the POS menu right now (sold out or hidden). Offer another item from the reward, or decline the claim.`);
+      } else if (!reward) {
+        say(`${claim.customer.name} no longer has enough stamps for ${claim.reward}. Decline the claim with a reason.`);
+      } else {
+        addToCart(productId, {size: defaultSize(product)});
+        selectedReward = {id: reward.id, name: reward.name, productId, productName: claim.product, value: rewardValueFor(productId), claimId: claim.id};
+        render();
+        say(`🎁 Claim ${claim.code}: free ${claim.product} for ${claim.customer.name} is on this order${claim.note ? ` (${claim.note})` : ""}. Add anything else, then send it to the kitchen.`, true);
+        if (typeof setSheet === "function") setSheet(true);
+      }
+    }
+    if (window.history.replaceState) window.history.replaceState(null, "", window.location.pathname);
   }
 })();

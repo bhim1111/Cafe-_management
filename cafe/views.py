@@ -70,6 +70,7 @@ from .models import (
     Recipe,
     Restaurant,
     RestaurantSubscription,
+    RewardClaim,
     StaffAttendance,
     StockMovement,
     StaffProfile,
@@ -819,8 +820,32 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
             loyalty_rules=loyalty_rules_payload(loyalty.get_settings()),
             selected_table_id=selected_table.pk if selected_table else "",
             initial_order_type=Order.Type.DINE_IN if selected_table else Order.Type.TAKEAWAY,
+            pos_claim=self.claim_payload(is_waiter),
         )
         return context
+
+    def claim_payload(self, is_waiter):
+        """?claim=<id>: open the POS ready to serve a customer's reward claim."""
+        claim_id = self.request.GET.get("claim", "")
+        if is_waiter or not claim_id.isdigit():
+            return None
+        claim = RewardClaim.objects.select_related("customer", "reward").filter(pk=int(claim_id)).first()
+        if claim is None:
+            return None
+        from .loyalty_views import customer_payload
+
+        return {
+            "id": claim.pk,
+            "code": claim.code,
+            "status": claim.status,
+            "status_label": claim.get_status_display(),
+            "reward_id": claim.reward_id,
+            "reward": claim.reward.name,
+            "product_id": claim.product_id,
+            "product": claim.product_name,
+            "note": claim.note,
+            "customer": customer_payload(claim.customer),
+        }
 
 
 class ProductListView(ManagerRequiredMixin, ListView):

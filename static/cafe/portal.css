@@ -96,3 +96,35 @@
 .portal-unlocked a{color:inherit;font-weight:700;text-decoration:underline}
 .portal-stamp-full{background:#fff4d6;border:1px solid #f0c36d;border-radius:10px;padding:8px 10px;color:#5c4100}
 .portal-stamp-full i{color:#b7791f}
+
+/* Claim a reward from the portal */
+.portal-reward-wrap{display:grid;gap:0;border-radius:12px}
+.portal-reward-wrap.unlocked .portal-reward{border-bottom-left-radius:0;border-bottom-right-radius:0}
+.portal-claim,.portal-claim-sent{border:1px solid #9cc7a7;border-top:0;border-radius:0 0 12px 12px;background:#fff}
+.portal-claim>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;padding:11px;font-weight:700;color:#fff;background:#630132;border-radius:0 0 11px 11px;transition:background-color .15s}
+.portal-claim>summary::-webkit-details-marker{display:none}
+.portal-claim>summary:hover{background:#4d0127}
+.portal-claim[open]>summary{border-radius:0;background:#4d0127}
+.portal-claim-form{padding:14px}
+.portal-claim-label{display:block;font-size:12px;font-weight:700;color:#463b41;margin:0 0 6px}
+.portal-claim-label small{font-weight:500;color:#8a7d82}
+.portal-claim-items{display:grid;gap:6px;margin-bottom:12px}
+.portal-claim-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid #ebe5e2;border-radius:10px;cursor:pointer;font-weight:600;transition:border-color .15s,background-color .15s}
+.portal-claim-item input{accent-color:#630132;width:18px;height:18px}
+.portal-claim-item:has(input:checked){border-color:#630132;background:#fbf4f7}
+.portal-claim-help{display:block;text-align:center;color:#8a7d82;font-size:12px;margin-top:8px}
+.portal-claim-sent{display:flex;align-items:center;gap:12px;padding:12px;background:#f3faf5}
+.portal-claim-sent>div{flex:1;min-width:0}
+.portal-claim-sent strong,.portal-claim-sent small{display:block}
+.portal-claim-sent small{font-size:12px;color:#5d6f62}
+.portal-claim-pulse{width:12px;height:12px;flex:none;border-radius:50%;background:#2f9a5a;box-shadow:0 0 0 0 rgba(47,154,90,.5);animation:portal-pulse 1.6s infinite}
+@keyframes portal-pulse{70%{box-shadow:0 0 0 10px rgba(47,154,90,0)}100%{box-shadow:0 0 0 0 rgba(47,154,90,0)}}
+.portal-claim-code{font:800 16px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;padding:7px 9px;border-radius:8px;background:#fff;border:1px dashed #2f6b45;color:#2f6b45}
+.portal-claim-sent form{margin:0}
+.portal-claim-cancel{border:0;background:none;color:#a33a3a;font-size:12px;font-weight:700;padding:4px}
+.portal-claim-status{font-size:12px;white-space:nowrap}
+.portal-claim-status.is-pending{color:#a36100}
+.portal-claim-status.is-served{color:#2f6b45}
+.portal-claim-status.is-declined{color:#a33a3a}
+.portal-claim-status.is-cancelled{color:#8a7d82}
+@media (prefers-reduced-motion:reduce){.portal-claim-pulse{animation:none}}

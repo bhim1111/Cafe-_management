@@ -21,6 +21,7 @@ from .models import (
     Product,
     Refund,
     Reward,
+    RewardClaim,
     RewardRedemption,
     StampTransaction,
     normalize_mobile,
@@ -410,3 +411,64 @@ class RewardDeleteView(AdminOnlyMixin, SafeDeleteView):
 
     def label(self, obj):
         return f"Reward “{obj.name}”"
+
+
+# --------------------------------------------------------------------------- reward claims from the portal
+
+
+def claim_payload(claim):
+    from django.utils.timesince import timesince
+
+    return {
+        "id": claim.pk,
+        "code": claim.code,
+        "customer": claim.customer.name,
+        "mobile": claim.customer.mobile or claim.customer.phone,
+        "reward": claim.reward.name,
+        "product": claim.product_name,
+        "note": claim.note,
+        "created_at": claim.created_at.isoformat(),
+        "waiting": "just now" if timesince(claim.created_at).startswith("0") else timesince(claim.created_at).split(",")[0] + " ago",
+        "serve_url": f"{reverse('pos')}?claim={claim.pk}",
+    }
+
+
+class RewardClaimFeedView(CafeRoleRequiredMixin, View):
+    """Polled by every staff screen so a new claim shows up within seconds."""
+
+    allowed_roles = POS_CUSTOMER_ROLES
+
+    def get(self, request):
+        claims = list(loyalty.pending_claims()[:20])
+        response = JsonResponse({"pending": len(claims), "claims": [claim_payload(claim) for claim in claims]})
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class RewardClaimListView(CafeRoleRequiredMixin, TemplateView):
+    template_name = "cafe/reward_claims.html"
+    allowed_roles = POS_CUSTOMER_ROLES
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            pending=loyalty.pending_claims(),
+            recent=(
+                RewardClaim.objects.exclude(status=RewardClaim.Status.PENDING)
+                .select_related("customer", "reward", "handled_by", "redemption__order")[:30]
+            ),
+        )
+        return context
+
+
+class RewardClaimDeclineView(CafeRoleRequiredMixin, View):
+    allowed_roles = POS_CUSTOMER_ROLES
+
+    def post(self, request, pk):
+        try:
+            claim = loyalty.decline_claim(pk, staff=request.user, reason=request.POST.get("reason", ""))
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+        else:
+            messages.success(request, f"Claim from {claim.customer.name} declined. Their stamps were not touched.")
+        return redirect("reward-claims")

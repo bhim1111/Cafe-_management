@@ -53,6 +53,7 @@ from .models import (
     StockMovement,
     SubscriptionEvent,
     SubscriptionPayment,
+    RewardClaim,
 )
 from .billing import _signature, _verify_transaction_status
 from .email_backends import ResendEmailBackend
@@ -4910,3 +4911,166 @@ class ReportDateRangeTests(TestCase):
         self.assertEqual(response.context["order_count"], 2)
         self.assertEqual(response.context["orders_change"], 100)
         self.assertContains(response, 'class="report-preset active"')
+
+
+class RewardClaimTests(TestCase):
+    """Customers claim a reward from the portal; staff are alerted and serve it at the POS."""
+
+    def setUp(self):
+        from cafe import loyalty as loyalty_service
+
+        self.loyalty = loyalty_service
+        cache.clear()
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        CafeSettings.objects.update(tax_rate=Decimal("0"))
+        rules = loyalty_service.get_settings()
+        rules.is_enabled = True
+        rules.portal_enabled = True
+        rules.stamps_enabled = True
+        rules.stamp_card_size = 10
+        rules.save()
+        make = get_user_model().objects.create_user
+        self.admin = make(username="claim-admin", password="long-safe-password")
+        StaffProfile.objects.create(user=self.admin, role=StaffProfile.Role.ADMIN)
+        self.cashier = make(username="claim-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        self.kitchen = make(username="claim-kitchen", password="long-safe-password")
+        StaffProfile.objects.create(user=self.kitchen, role=StaffProfile.Role.KITCHEN)
+        category = Category.objects.create(name="Claim drinks")
+        self.latte = Product.objects.create(category=category, name="Claim latte", price=Decimal("220"))
+        self.cake = Product.objects.create(category=category, name="Claim cake", price=Decimal("300"))
+        self.reward = Reward.objects.create(name="Free drink", stamps_required=5)
+        self.reward.products.add(self.latte)
+        self.customer = Customer.objects.create(name="Sita Rai", phone="9801234567")
+        self.customer.set_portal_pin("4826")
+        self.customer.save()
+        self.loyalty.manual_adjustment(self.customer.pk, stamps=6, reason="Test stamps", staff=self.admin)
+
+    def portal(self, name, *args):
+        return reverse(name, args=[self.restaurant.slug, *args])
+
+    def sign_in(self):
+        self.client.post(self.portal("portal-login"), {"mobile": "9801234567", "pin": "4826"})
+
+    def claim(self, product=None, note="Table 4"):
+        return self.client.post(
+            self.portal("portal-reward-claim"),
+            {"reward_id": self.reward.pk, "product_id": (product or self.latte).pk, "note": note},
+        )
+
+    def test_customer_claims_and_staff_feed_shows_it_at_once(self):
+        self.sign_in()
+        page = self.client.get(self.portal("portal-rewards"))
+        self.assertContains(page, "Claim now")
+        response = self.claim()
+        self.assertRedirects(response, self.portal("portal-rewards") + "#claims", fetch_redirect_response=False)
+        claim = RewardClaim.objects.get()
+        self.assertEqual((claim.status, claim.product_name, claim.note), ("pending", "Claim latte", "Table 4"))
+        self.assertEqual(len(claim.code), 4)
+        # Stamps are not touched until the claim is served
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.stamps_balance, 6)
+        page = self.client.get(self.portal("portal-rewards"))
+        self.assertContains(page, "Claim sent")
+        self.assertContains(page, claim.code)
+
+        staff = Client()
+        staff.force_login(self.cashier)
+        feed = staff.get(reverse("reward-claims-feed")).json()
+        self.assertEqual(feed["pending"], 1)
+        self.assertEqual(feed["claims"][0]["customer"], "Sita Rai")
+        self.assertEqual(feed["claims"][0]["product"], "Claim latte")
+        self.assertIn(f"?claim={claim.pk}", feed["claims"][0]["serve_url"])
+        listing = staff.get(reverse("reward-claims"))
+        self.assertContains(listing, "Serve at POS")
+        # Every staff page for POS roles carries the live alert hook
+        self.assertContains(staff.get(reverse("orders")), 'id="claimAlerts"')
+
+    def test_claim_rules(self):
+        self.sign_in()
+        self.claim(product=self.cake)  # not part of this reward
+        self.assertFalse(RewardClaim.objects.exists())
+        self.claim()
+        self.claim()  # a second claim for the same reward is refused
+        self.assertEqual(RewardClaim.objects.count(), 1)
+        # Not enough stamps
+        RewardClaim.objects.all().delete()
+        self.loyalty.manual_adjustment(self.customer.pk, stamps=-3, reason="Test", staff=self.admin)
+        self.claim()
+        self.assertFalse(RewardClaim.objects.exists())
+
+    def test_customer_can_cancel_and_staff_can_decline(self):
+        self.sign_in()
+        self.claim()
+        claim = RewardClaim.objects.get()
+        self.client.post(self.portal("portal-reward-claim-cancel", claim.pk))
+        claim.refresh_from_db()
+        self.assertEqual(claim.status, "cancelled")
+
+        self.claim()
+        second = RewardClaim.objects.get(status="pending")
+        staff = Client()
+        staff.force_login(self.cashier)
+        staff.post(reverse("reward-claim-decline", args=[second.pk]), {"reason": "Customer is not in the cafe"})
+        second.refresh_from_db()
+        self.assertEqual((second.status, second.decline_reason, second.handled_by), ("declined", "Customer is not in the cafe", self.cashier))
+        page = self.client.get(self.portal("portal-rewards"))
+        self.assertContains(page, "Customer is not in the cafe")
+
+    def test_serving_at_pos_uses_the_reward_and_closes_the_claim(self):
+        self.sign_in()
+        self.claim()
+        claim = RewardClaim.objects.get()
+        staff = Client()
+        staff.force_login(self.cashier)
+        pos = staff.get(reverse("pos"), {"claim": claim.pk})
+        self.assertEqual(pos.context["pos_claim"]["id"], claim.pk)
+        self.assertEqual(pos.context["pos_claim"]["customer"]["name"], "Sita Rai")
+        self.assertContains(pos, 'id="posClaim"')
+
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.latte.pk, "quantity": 1}, {"product_id": self.cake.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cashier,
+            customer_id=self.customer.pk,
+            stamp_reward={"reward_id": self.reward.pk, "product_id": self.latte.pk, "claim_id": claim.pk},
+        )
+        claim.refresh_from_db()
+        self.assertEqual(claim.status, "served")
+        self.assertEqual(claim.redemption.order, order)
+        self.assertEqual(claim.handled_by, self.cashier)
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.stamps_balance, 1)
+        self.assertEqual(order.reward_discount, Decimal("220"))
+        self.assertEqual(staff.get(reverse("reward-claims-feed")).json()["pending"], 0)
+
+    def test_reward_used_at_counter_without_claim_id_still_closes_the_claim(self):
+        self.sign_in()
+        self.claim()
+        create_order_for_later_payment(
+            cart=[{"product_id": self.latte.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cashier,
+            customer_id=self.customer.pk,
+            stamp_reward={"reward_id": self.reward.pk, "product_id": self.latte.pk},
+        )
+        self.assertEqual(RewardClaim.objects.get().status, "served")
+
+    def test_only_counter_roles_see_claims(self):
+        staff = Client()
+        staff.force_login(self.kitchen)
+        self.assertEqual(staff.get(reverse("reward-claims-feed")).status_code, 403)
+        self.assertEqual(staff.get(reverse("reward-claims")).status_code, 403)
+        self.assertNotContains(staff.get(reverse("kitchen")), 'id="claimAlerts"')
+        anonymous = Client()
+        self.assertEqual(anonymous.get(reverse("reward-claims-feed")).status_code, 302)

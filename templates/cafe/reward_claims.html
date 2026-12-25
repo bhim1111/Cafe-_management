@@ -1,0 +1,63 @@
+{% extends "cafe/base.html" %}
+{% block title %}Reward claims · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> <b class="crumb-page">Reward claims</b>{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">LOYALTY</p><h1>Reward claims</h1><p class="muted">Customers claim rewards from their phone. Serve them at the POS, or decline with a reason.</p></div>
+  <span class="claim-live-pill"><span class="claim-live-dot" aria-hidden="true"></span> Live · updates by itself</span>
+</div>
+
+<div class="panel-card mb-3">
+  <div class="panel-header"><div><h2>Waiting now <span class="badge rounded-pill text-bg-danger ms-1" data-claim-count>{{ pending|length }}</span></h2><p>Oldest first. "Serve at POS" adds the free item and applies the reward for you.</p></div></div>
+  <div class="claim-grid" id="claimGrid">
+  {% for claim in pending %}
+    <article class="claim-card" data-claim-id="{{ claim.pk }}">
+      <div class="claim-card-top">
+        <span class="claim-card-icon"><i class="fa-solid fa-gift"></i></span>
+        <div class="claim-card-who"><strong>{{ claim.customer.name }}</strong><small>{{ claim.customer.mobile|default:claim.customer.phone }}</small></div>
+        <span class="claim-code" title="The customer sees this code on their phone">{{ claim.code }}</span>
+      </div>
+      <div class="claim-card-what"><b>{{ claim.reward.name }}</b><span>Free {{ claim.product_name }}</span></div>
+      <div class="claim-card-meta">{% if claim.note %}<span><i class="fa-solid fa-location-dot"></i> {{ claim.note }}</span>{% endif %}<span><i class="fa-regular fa-clock"></i> {% with ago=claim.created_at|timesince %}{% if ago|first == "0" %}just now{% else %}{{ ago }} ago{% endif %}{% endwith %}</span></div>
+      <div class="claim-card-actions">
+        <a class="btn btn-coffee" href="{% url 'pos' %}?claim={{ claim.pk }}"><i class="fa-solid fa-cash-register me-1"></i> Serve at POS</a>
+        <details class="claim-decline">
+          <summary class="btn btn-light">Decline</summary>
+          <form method="post" action="{% url 'reward-claim-decline' claim.pk %}">{% csrf_token %}
+            <label class="form-label" for="reason{{ claim.pk }}">Reason the customer will see</label>
+            <input class="form-control" id="reason{{ claim.pk }}" name="reason" maxlength="160" placeholder="e.g. Customer not in the cafe" list="declineReasons">
+            <button class="btn btn-outline-danger w-100 mt-2" type="submit">Decline claim</button>
+          </form>
+        </details>
+      </div>
+    </article>
+  {% empty %}
+    <div class="empty-state claim-empty"><i class="fa-solid fa-mug-hot"></i><div><strong>No claims waiting</strong></div>New claims appear here and pop up on every staff screen within a few seconds.</div>
+  {% endfor %}
+  </div>
+  <datalist id="declineReasons"><option value="Customer is not in the cafe"><option value="Item is not available right now"><option value="Claimed by mistake"></datalist>
+</div>
+
+<div class="panel-card">
+  <div class="panel-header"><div><h2>Recently handled</h2><p>The last 30 claims that were served, declined or cancelled.</p></div></div>
+  <div class="table-responsive"><table class="table data-table">
+    <thead><tr><th>When</th><th>Customer</th><th>Reward</th><th>Result</th><th>By</th></tr></thead>
+    <tbody>{% for claim in recent %}<tr>
+      <td>{{ claim.created_at|date:"d M, g:i A" }}</td>
+      <td><strong>{{ claim.customer.name }}</strong></td>
+      <td>{{ claim.reward.name }} · {{ claim.product_name }}</td>
+      <td><span class="status {% if claim.status == 'served' %}status-ready{% elif claim.status == 'declined' %}status-cancelled{% else %}status-completed{% endif %}">{{ claim.get_status_display }}</span>{% if claim.redemption.order %} <a class="order-link" href="{% url 'order-detail' claim.redemption.order.pk %}">#{{ claim.redemption.order.short_number }}</a>{% endif %}{% if claim.decline_reason %}<small class="d-block muted">{{ claim.decline_reason }}</small>{% endif %}</td>
+      <td>{% if claim.handled_by %}{{ claim.handled_by.get_full_name|default:claim.handled_by.username }}{% elif claim.status == 'cancelled' %}Customer{% endif %}</td>
+    </tr>{% empty %}<tr><td colspan="5" class="empty-state">Nothing handled yet.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+// Reload when the waiting list changes (not while someone is typing a reason).
+document.addEventListener("cafe:claims", (event) => {
+  const shown = [...document.querySelectorAll("[data-claim-id]")].map((node) => Number(node.dataset.claimId)).sort().join(",");
+  const now = event.detail.claims.map((claim) => claim.id).sort().join(",");
+  const busy = document.querySelector("details.claim-decline[open]");
+  if (shown !== now && !busy) location.reload();
+});
+</script>{% endblock %}
