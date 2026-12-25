@@ -398,3 +398,100 @@ textarea.form-control { min-height: 84px; }
 .queue-search input, .billing-search .form-control { border-color: #e3dcd8; }
 .order-search-input input { border: 1px solid #e3dcd8 !important; border-radius: 11px !important; background: var(--surface-2) !important; outline: 0; transition: border-color .15s, box-shadow .15s, background-color .15s; }
 .order-search-input input:focus { border-color: var(--brand-500) !important; background: #fff !important; box-shadow: var(--ring); }
+
+/* ==========================================================================
+   Touch & hover effects (paired with effects.js)
+   ========================================================================== */
+.fx-host { position: relative; }
+.fx-ripple-box { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 0; }
+.fx-ripple {
+  position: absolute; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(143, 26, 82, .22) 0%, rgba(143, 26, 82, .10) 45%, transparent 70%);
+  transform: scale(0); opacity: 1; animation: fx-ripple .65s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+.btn-coffee .fx-ripple, .btn-primary .fx-ripple, .btn-danger .fx-ripple, .btn-success .fx-ripple, .category-pill.active .fx-ripple,
+.side-nav .fx-ripple, .guest-submit .fx-ripple, .pos-mobile-cart-bar .fx-ripple, .portal-submit .fx-ripple {
+  background: radial-gradient(circle, rgba(255, 255, 255, .38) 0%, rgba(255, 255, 255, .14) 45%, transparent 70%);
+}
+@keyframes fx-ripple { to { transform: scale(1); opacity: 0; } }
+
+/* Light that follows the mouse */
+.fx-lit {
+  background-image: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(143, 26, 82, .055), transparent 45%) !important;
+}
+.product-tile.fx-lit, .metric-card.fx-lit {
+  border-color: #dcc4d0;
+  background-image: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(143, 26, 82, .08), transparent 55%) !important;
+}
+
+/* 3D tilt: smooth in and out */
+.product-tile, .metric-card { will-change: auto; transform-style: preserve-3d; }
+.fx-tilting { transition: transform .08s linear, box-shadow .2s, border-color .2s !important; box-shadow: 0 18px 40px rgba(31, 24, 28, .12), 0 3px 8px rgba(31, 24, 28, .06) !important; }
+
+@media (hover: hover) and (pointer: fine) {
+  /* Shine sweep on main buttons */
+  .btn-coffee:not(:disabled):not(.disabled), .btn-primary:not(:disabled):not(.disabled), .guest-submit:not(:disabled), .checkout-btn:not(:disabled) {
+    background-image: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, .22) 50%, transparent 65%), linear-gradient(180deg, #74053d 0%, var(--brand) 100%);
+    background-size: 250% 100%, 100% 100%; background-position: 130% 0, 0 0; background-repeat: no-repeat;
+  }
+  .btn-coffee:not(:disabled):not(.disabled):hover, .btn-primary:not(:disabled):not(.disabled):hover, .guest-submit:not(:disabled):hover, .checkout-btn:not(:disabled):hover {
+    background-position: -30% 0, 0 0; transform: translateY(-1px);
+    transition: background-position .7s var(--ease), box-shadow .2s, transform .2s var(--ease);
+  }
+  .btn-light:hover, .btn-outline-coffee:hover { transform: translateY(-1px); box-shadow: var(--sh-2); }
+
+  /* Sidebar: icon nudges, label slides */
+  .side-nav a i { transition: color .15s, transform .25s var(--ease); }
+  .side-nav a:hover i { transform: translateX(2px) scale(1.08); }
+  .side-nav a:not(.active):hover { padding-left: 14px; }
+  .side-nav a { transition: background-color .15s, color .15s, padding-left .25s var(--ease); }
+
+  /* Product photo zoom */
+  .product-photo img, .product-photo > i { transition: transform .5s var(--ease); }
+  .product-tile:hover .product-photo img { transform: scale(1.06); }
+  .product-tile:hover .product-photo > i { transform: scale(1.12) rotate(-4deg); }
+  .add-product { transition: transform .25s var(--ease), background-color .15s, color .15s; }
+  .product-tile:hover .add-product { transform: scale(1.1) rotate(90deg); }
+
+  /* Metric icon pop */
+  .metric-icon, .summary-icon { transition: transform .3s var(--ease); }
+  .metric-card:hover .metric-icon, .billing-summary > div:hover .summary-icon { transform: translateY(-2px) scale(1.08) rotate(-4deg); }
+
+  /* Table rows: accent bar */
+  .data-table tbody tr > td:first-child { box-shadow: inset 0 0 0 transparent; transition: box-shadow .2s var(--ease), background-color .12s; }
+  .data-table tbody tr:hover > td:first-child { box-shadow: inset 3px 0 0 var(--brand-500); }
+
+  /* Pills lift */
+  .category-pill:hover, .filter-tabs a:hover { transform: translateY(-1px); }
+
+  /* Animated underline for text links */
+  .order-link, .text-coffee:not(.btn), .panel-header a:not(.btn) {
+    background-image: linear-gradient(currentColor, currentColor); background-size: 0% 1.5px;
+    background-position: 0 100%; background-repeat: no-repeat; transition: background-size .3s var(--ease);
+  }
+  .order-link:hover, .text-coffee:not(.btn):hover, .panel-header a:not(.btn):hover { background-size: 100% 1.5px; }
+
+  /* Icon buttons spin a touch */
+  .icon-btn i { transition: transform .3s var(--ease); }
+  .icon-btn:hover i { transform: scale(1.1); }
+}
+
+/* Touch: firm press feedback */
+@media (hover: none) {
+  .btn:active, .product-tile:active, .category-pill:active, .metric-card:active, .tabbar a:active, .queue-card:active { transform: scale(.965); transition: transform .08s; }
+  .tabbar a:active i, .tabbar button:active i { transform: scale(.88); }
+  .tabbar i { transition: transform .15s var(--ease); }
+  .tabbar a.active i { animation: fx-pop .35s var(--ease); }
+  @keyframes fx-pop { 40% { transform: scale(1.18); } }
+}
+
+/* Keyboard users: clear focus ring */
+.btn:focus-visible, .product-tile:focus-visible, .category-pill:focus-visible, .side-nav a:focus-visible, .tabbar a:focus-visible {
+  outline: 2px solid var(--brand-500); outline-offset: 2px; box-shadow: var(--ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-ripple-box { display: none; }
+  .fx-tilting { transform: none !important; }
+  .btn, .product-tile, .side-nav a, .side-nav a i, .add-product, .metric-icon { transition: none !important; transform: none !important; }
+}

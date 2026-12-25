@@ -25,5 +25,6 @@
   {% if messages %}{% for message in messages %}<div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %}" role="alert">{{ message }}</div>{% endfor %}{% endif %}
   {% block content %}{% endblock %}
 </main>
+  <script src="{% static 'cafe/effects.js' %}" defer></script>
 </body>
 </html>
