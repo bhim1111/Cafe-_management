@@ -133,6 +133,7 @@ urlpatterns = [
     path("customers/<int:pk>/edit/", views.CustomerUpdateView.as_view(), name="customer-edit"),
     path("customers/<int:pk>/delete/", views.CustomerDeleteView.as_view(), name="customer-delete"),
     path("customers/<int:pk>/credit/pay/", views.CreditRepaymentView.as_view(), name="credit-repayment"),
+    path("customers/<int:pk>/credit/limit/", views.CustomerCreditLimitView.as_view(), name="customer-credit-limit"),
     path("credits/", views.CreditManagementView.as_view(), name="credits"),
     path("credits/<int:pk>/adjust/", views.CreditAdjustmentView.as_view(), name="credit-adjustment"),
     path("reports/", views.ReportsView.as_view(), name="reports"),

@@ -2070,6 +2070,39 @@ class CreditManagementView(ManagerRequiredMixin, TemplateView):
         return context
 
 
+class CustomerCreditLimitView(ManagerRequiredMixin, View):
+    """Turn on customer credit, or change the limit, straight from the bill (JSON)."""
+
+    @transaction.atomic
+    def post(self, request, pk):
+        customer = get_object_or_404(Customer.objects.select_for_update(), pk=pk)
+        try:
+            limit = Decimal(str(request.POST.get("credit_limit", "")).replace(",", "").strip())
+        except (InvalidOperation, ValueError):
+            return JsonResponse({"error": "Enter the credit limit as a number."}, status=400)
+        if not limit.is_finite() or limit <= 0 or limit > Decimal("99999999.99"):
+            return JsonResponse({"error": "The credit limit must be more than zero."}, status=400)
+        limit = limit.quantize(Decimal("0.01"))
+        if limit < customer.credit_balance:
+            return JsonResponse(
+                {"error": f"{customer.name} already owes {customer.credit_balance}. The limit can't be lower than that."},
+                status=400,
+            )
+        customer.allows_credit = True
+        customer.credit_limit = limit
+        customer.save(update_fields=["allows_credit", "credit_limit"])
+        return JsonResponse(
+            {
+                "id": customer.pk,
+                "name": customer.name,
+                "allows_credit": True,
+                "credit_limit": str(customer.credit_limit),
+                "credit_balance": str(customer.credit_balance),
+                "available_credit": str(customer.available_credit),
+            }
+        )
+
+
 class CreditRepaymentView(ManagerRequiredMixin, View):
     @transaction.atomic
     def post(self, request, pk):

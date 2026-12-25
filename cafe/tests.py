@@ -4753,3 +4753,64 @@ class ConfirmationMessageTests(TestCase):
         tags = [tag for tag, _ in self.messages_of(response)]
         self.assertIn("danger", tags)
         self.assertContains(response, "alert-danger")
+
+
+class CustomerCreditBillingTests(TestCase):
+    """Billing: put an order on a customer's credit, turning credit on from the bill."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        CafeSettings.objects.update(tax_rate=Decimal("0"), accept_credit=True)
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="credit-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = user_model.objects.create_user(username="credit-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        category = Category.objects.create(name="Credit food")
+        self.product = Product.objects.create(category=category, name="Thakali set", price=Decimal("450"))
+        self.customer = Customer.objects.create(name="Hari Office", phone="9811122233")
+        self.order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 2}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.manager,
+        )
+
+    def test_bill_shows_credit_state_and_manager_can_turn_it_on(self):
+        self.client.force_login(self.manager)
+        page = self.client.get(reverse("order-detail", args=[self.order.pk]))
+        self.assertContains(page, "Hari Office · 9811122233 — credit off")
+        self.assertContains(page, 'data-credit-enable')
+        url = reverse("customer-credit-limit", args=[self.customer.pk])
+        self.assertEqual(self.client.post(url, {"credit_limit": "0"}).status_code, 400)
+        data = self.client.post(url, {"credit_limit": "5000"}).json()
+        self.assertEqual((data["allows_credit"], data["available_credit"]), (True, "5000.00"))
+        response = self.client.post(
+            reverse("order-pay", args=[self.order.pk]),
+            {"payment_method": "credit", "customer_id": self.customer.pk, "amount_received": "0"},
+            follow=True,
+        )
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.credit_balance, Decimal("900.00"))
+        self.assertTrue(self.order.payment.__class__.objects.get(order=self.order).is_settled)
+        # The limit can't go below what the customer already owes.
+        error = self.client.post(url, {"credit_limit": "500"})
+        self.assertEqual(error.status_code, 400)
+        self.assertIn("already owes", error.json()["error"])
+
+    def test_cashier_cannot_change_limits_but_sees_how_to_get_help(self):
+        self.client.force_login(self.cashier)
+        page = self.client.get(reverse("order-detail", args=[self.order.pk]))
+        self.assertContains(page, "data-credit-ask")
+        self.assertNotContains(page, "data-credit-enable")
+        response = self.client.post(reverse("customer-credit-limit", args=[self.customer.pk]), {"credit_limit": "5000"})
+        self.assertIn(response.status_code, (302, 403))
+        self.customer.refresh_from_db()
+        self.assertFalse(self.customer.allows_credit)

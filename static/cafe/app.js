@@ -286,11 +286,127 @@
       updateChangePreview();
     }
 
+    // ----- Customer credit: show what will go on the account, and let a manager
+    // turn credit on (or raise the limit) without leaving the bill.
+    const creditStatus = form.querySelector("[data-credit-status]");
+    const creditEnable = form.querySelector("[data-credit-enable]");
+    const creditAsk = form.querySelector("[data-credit-ask]");
+    const limitInput = form.querySelector("[data-credit-limit-input]");
+    const enableButton = form.querySelector("[data-credit-enable-button]");
+    const enableLabel = form.querySelector("[data-credit-enable-label]");
+    const submitButton = form.querySelector(".payment-submit");
+    let limitTouched = false;
+    limitInput?.addEventListener("input", () => { limitTouched = true; });
+    customer?.addEventListener("change", () => { limitTouched = false; });
+    const fmt = (value) => `${currency}${Number(value || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+
+    function creditNeeded() {
+      if (method() === "credit") return total;
+      if (partialCredit?.checked) {
+        const paid = Number(amount.value);
+        return Number.isFinite(paid) && paid > 0 && paid < total ? Math.round((total - paid) * 100) / 100 : 0;
+      }
+      return 0;
+    }
+
+    function updateCredit() {
+      if (!creditStatus || !customer) return;
+      const usingCredit = method() === "credit" || Boolean(partialCredit?.checked);
+      const option = customer.selectedOptions[0];
+      let ok = true;
+      let html = "";
+      let fix = false;
+      if (usingCredit) {
+        const need = creditNeeded();
+        if (!option || !option.value) {
+          ok = false;
+          html = '<i class="fa-solid fa-circle-info"></i><span>Choose the customer who will owe this amount.</span>';
+        } else {
+          const name = option.dataset.name || "This customer";
+          const limit = Number(option.dataset.limit) || 0;
+          const balance = Number(option.dataset.balance) || 0;
+          const left = Math.max(0, limit - balance);
+          if (!option.dataset.allows) {
+            ok = false;
+            fix = true;
+            html = `<i class="fa-solid fa-lock"></i><span><strong>${escapeText(name)} can't buy on credit yet.</strong> Credit is turned off for this customer.</span>`;
+          } else if (need > left + 0.001) {
+            ok = false;
+            fix = true;
+            html = `<i class="fa-solid fa-triangle-exclamation"></i><span><strong>Not enough credit left.</strong> ${escapeText(name)} owes ${fmt(balance)} of a ${fmt(limit)} limit, so only ${fmt(left)} is left.</span>`;
+          } else if (need > 0) {
+            html = `<i class="fa-solid fa-circle-check"></i><span><strong>${fmt(need)}</strong> goes on ${escapeText(name)}'s account. New balance ${fmt(balance + need)} of ${fmt(limit)}.</span>`;
+          } else {
+            html = `<i class="fa-solid fa-circle-info"></i><span>${escapeText(name)} has ${fmt(left)} of credit left.</span>`;
+          }
+          if (fix && limitInput && !limitTouched) {
+            const suggested = Math.max(5000, Math.ceil((balance + need) / 1000) * 1000);
+            limitInput.value = String(Math.max(suggested, limit));
+          }
+          if (enableButton) enableButton.textContent = option.dataset.allows ? "Raise limit" : "Turn on credit";
+          if (enableLabel) enableLabel.textContent = option.dataset.allows ? `New credit limit for ${name}` : `Credit limit for ${name}`;
+        }
+      }
+      creditStatus.innerHTML = html;
+      creditStatus.className = `payment-credit-status${html ? (ok ? " is-ok" : " is-problem") : ""}`;
+      if (creditEnable) creditEnable.hidden = !(usingCredit && fix);
+      if (creditAsk) creditAsk.hidden = !(usingCredit && fix);
+      if (submitButton) submitButton.disabled = usingCredit && !ok;
+    }
+
+    function escapeText(value) {
+      return String(value).replace(/[&<>"']/g, (ch) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]));
+    }
+
+    enableButton?.addEventListener("click", async () => {
+      const option = customer.selectedOptions[0];
+      if (!option || !option.value) return;
+      const body = new FormData();
+      body.append("credit_limit", limitInput.value);
+      body.append("csrfmiddlewaretoken", form.querySelector('[name="csrfmiddlewaretoken"]').value);
+      enableButton.disabled = true;
+      const label = enableButton.textContent;
+      enableButton.textContent = "Saving…";
+      try {
+        const response = await fetch(creditEnable.dataset.url.replace(/\/0\//, `/${option.value}/`), {
+          method: "POST",
+          body,
+          headers: {"X-Requested-With": "fetch"},
+          credentials: "same-origin",
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Credit could not be turned on.");
+        option.dataset.allows = "1";
+        option.dataset.limit = data.credit_limit;
+        option.dataset.balance = data.credit_balance;
+        option.textContent = option.textContent.replace(/ — .*$/, ` — ${currency}${Math.floor(Number(data.available_credit)).toLocaleString()} credit left`);
+        limitTouched = false;
+        updateCredit();
+      } catch (error) {
+        creditStatus.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i><span>${escapeText(error.message)}</span>`;
+        creditStatus.className = "payment-credit-status is-problem";
+      } finally {
+        enableButton.disabled = false;
+        if (enableButton.textContent === "Saving…") enableButton.textContent = label;
+      }
+    });
+    limitInput?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        enableButton?.click();
+      }
+    });
+
     form.addEventListener("change", (event) => {
       if (event.target.name === "payment_method" || event.target === partialCredit) updatePaymentFields();
+      updateCredit();
     });
-    amount.addEventListener("input", updateChangePreview);
+    amount.addEventListener("input", () => {
+      updateChangePreview();
+      updateCredit();
+    });
     updatePaymentFields();
+    updateCredit();
   });
 
   // On phones the bill sits below the order list: bring it into view after choosing an order.

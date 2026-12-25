@@ -794,3 +794,17 @@ kbd{font-family:inherit;font-size:11px;background:#f6f1ea;color:#5c4a52;border:1
 .alert-success.app-toast .app-toast-icon{color:#2f7a4f}
 .alert-danger.app-toast .app-toast-icon,.alert-error.app-toast .app-toast-icon{color:#b42318}
 .alert-warning.app-toast .app-toast-icon{color:#a15c07}
+/* Billing: customer credit status and inline "turn on credit" */
+.payment-credit-status:empty{display:none}
+.payment-credit-status{display:flex;gap:9px;align-items:flex-start;margin-top:9px;padding:10px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;background:#f4f1ec;color:#4a3f45}
+.payment-credit-status i{margin-top:2px;flex-shrink:0}
+.payment-credit-status.is-ok{background:#ecf6ef;color:#1f5f3a}
+.payment-credit-status.is-problem{background:#fdf0ee;color:#8f2a1e}
+.payment-credit-enable{margin-top:10px;padding:12px;border:1px dashed #d9c4cd;border-radius:12px;background:#fffdf8}
+.payment-credit-enable .form-label{font-size:12px;font-weight:700;margin-bottom:6px}
+.payment-credit-enable-row{display:flex;gap:8px;margin-bottom:6px}
+.payment-credit-enable-row .input-group{flex:1}
+.payment-credit-enable-row .btn{white-space:nowrap}
+.payment-credit-enable small{font-size:11px}
+.payment-credit-ask{margin-top:9px;font-size:12px;color:#6b5d64}
+.payment-submit:disabled{opacity:.55;cursor:not-allowed}

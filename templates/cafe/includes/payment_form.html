@@ -18,8 +18,21 @@ Used by the Orders & Billing workspace and the order detail page.
  </fieldset>
  {% if cafe_brand.accept_credit %}
  <div class="payment-credit-customer" hidden>
-  <label class="form-label" for="paymentCustomer{{ order.pk }}">Customer</label>
-  <select class="form-select" id="paymentCustomer{{ order.pk }}" name="customer_id"><option value="">Select customer</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>{% endfor %}</select>
+  <label class="form-label" for="paymentCustomer{{ order.pk }}">Who will owe this amount?</label>
+  <select class="form-select" id="paymentCustomer{{ order.pk }}" name="customer_id"><option value="">Select customer</option>{% for customer in customers %}<option value="{{ customer.pk }}" data-name="{{ customer.name|escape }}" data-allows="{% if customer.allows_credit %}1{% endif %}" data-limit="{{ customer.credit_limit }}" data-balance="{{ customer.credit_balance }}" {% if order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %} — {% if customer.allows_credit %}{{ cafe_brand.currency }} {{ customer.available_credit|floatformat:0 }} credit left{% else %}credit off{% endif %}</option>{% endfor %}</select>
+  <div class="payment-credit-status" data-credit-status aria-live="polite"></div>
+  {% if request.user.is_superuser or request.user.staffprofile.role == "admin" or request.user.staffprofile.role == "manager" %}
+  <div class="payment-credit-enable" data-credit-enable data-url="{% url 'customer-credit-limit' 0 %}" hidden>
+   <label class="form-label" for="creditLimit{{ order.pk }}" data-credit-enable-label>Credit limit</label>
+   <div class="payment-credit-enable-row">
+    <div class="input-group"><span class="input-group-text">{{ cafe_brand.currency }}</span><input class="form-control" id="creditLimit{{ order.pk }}" type="number" inputmode="decimal" min="1" step="1" data-credit-limit-input></div>
+    <button type="button" class="btn btn-outline-coffee" data-credit-enable-button>Turn on credit</button>
+   </div>
+   <small class="text-muted">The most this customer may owe at one time. You can change it later in Customers.</small>
+  </div>
+  {% else %}
+  <div class="payment-credit-ask" data-credit-ask hidden><i class="fa-solid fa-user-shield me-1" aria-hidden="true"></i>Ask a manager to turn on credit (or raise the limit) for this customer in <strong>Customers</strong>.</div>
+  {% endif %}
  </div>
  <details class="payment-more-options" data-payment-more-options>
   <summary>Split payment or use customer credit</summary>
