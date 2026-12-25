@@ -4814,3 +4814,99 @@ class CustomerCreditBillingTests(TestCase):
         self.assertIn(response.status_code, (302, 403))
         self.customer.refresh_from_db()
         self.assertFalse(self.customer.allows_credit)
+
+
+class ReportDateRangeTests(TestCase):
+    """Reports: quick periods, custom From/To dates and the day-by-day table."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="report-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        category = Category.objects.create(name="Report food")
+        self.product = Product.objects.create(category=category, name="Report momo", price=Decimal("200"))
+
+    def make_order(self, days_ago):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.manager,
+        )
+        Order.objects.filter(pk=order.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
+        return order
+
+    def test_report_range_presets_and_custom_dates(self):
+        from datetime import date
+
+        from .views import report_range
+
+        today = date(2026, 12, 25)  # a Friday
+        self.assertEqual(report_range({}, today), ("today", today, today, ""))
+        self.assertEqual(report_range({"period": "yesterday"}, today)[1:3], (date(2026, 12, 24), date(2026, 12, 24)))
+        self.assertEqual(report_range({"period": "week"}, today)[1], date(2026, 12, 21))
+        self.assertEqual(report_range({"period": "last7"}, today)[1], date(2026, 12, 19))
+        self.assertEqual(report_range({"period": "month"}, today)[1], date(2026, 12, 1))
+        self.assertEqual(report_range({"period": "last_month"}, today)[1:3], (date(2026, 11, 1), date(2026, 11, 30)))
+        self.assertEqual(report_range({"period": "last30"}, today)[1], date(2026, 11, 26))
+        # Custom: reversed dates are swapped
+        self.assertEqual(
+            report_range({"period": "custom", "from": "2026-12-10", "to": "2026-12-01"}, today),
+            ("custom", date(2026, 12, 1), date(2026, 12, 10), ""),
+        )
+        # From/To without "period" still counts as custom; one date means one day
+        self.assertEqual(report_range({"from": "2026-12-05"}, today)[:3], ("custom", date(2026, 12, 5), date(2026, 12, 5)))
+        # The future is cut off at today, with a note
+        period, start, end, note = report_range({"period": "custom", "from": "2026-12-20", "to": "2027-01-10"}, today)
+        self.assertEqual((start, end), (date(2026, 12, 20), today))
+        self.assertIn("future", note)
+        # More than a year keeps the latest 12 months
+        period, start, end, note = report_range({"period": "custom", "from": "2020-01-01", "to": "2026-12-25"}, today)
+        self.assertEqual((end - start).days + 1, 366)
+        self.assertIn("one year", note)
+        # Unreadable dates fall back to today
+        period, start, end, note = report_range({"period": "custom", "from": "not-a-date"}, today)
+        self.assertEqual((period, start, end), ("today", today, today))
+        self.assertTrue(note)
+
+    def test_custom_range_counts_only_orders_inside_it(self):
+        self.make_order(0)
+        self.make_order(3)
+        self.make_order(10)
+        self.client.force_login(self.manager)
+        today = timezone.localdate()
+        start = (today - timedelta(days=4)).isoformat()
+
+        response = self.client.get(reverse("reports"), {"period": "custom", "from": start, "to": today.isoformat()})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["order_count"], 2)
+        self.assertEqual(response.context["day_count"], 5)
+        self.assertEqual(len(response.context["daily"]), 5)
+        self.assertEqual(response.context["daily"][0]["date"], today)
+        self.assertEqual(sum(day["orders"] for day in response.context["daily"]), 2)
+        self.assertContains(response, 'name="from"')
+        self.assertContains(response, "Day by day")
+
+        one_day = (today - timedelta(days=10)).isoformat()
+        response = self.client.get(reverse("reports"), {"period": "custom", "from": one_day, "to": one_day})
+        self.assertEqual(response.context["order_count"], 1)
+        self.assertEqual(response.context["daily"], [])
+
+    def test_old_period_links_still_work_and_compare_with_previous_period(self):
+        self.make_order(0)
+        self.make_order(0)
+        self.make_order(1)
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("reports"), {"period": "today"})
+        self.assertEqual(response.context["period"], "today")
+        self.assertEqual(response.context["order_count"], 2)
+        self.assertEqual(response.context["orders_change"], 100)
+        self.assertContains(response, 'class="report-preset active"')

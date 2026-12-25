@@ -1,8 +1,76 @@
 {% extends "cafe/base.html" %}
 {% block title %}Reports · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> <b class="crumb-page">Reports</b>{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">BUSINESS INSIGHTS</p><h1>Reports</h1><p class="muted">Sales, payment and stock summaries for your selected period.</p></div><form method="get" class="period-switch"><select class="form-select" name="period" onchange="this.form.submit()"><option value="today" {% if period == 'today' %}selected{% endif %}>Today</option><option value="week" {% if period == 'week' %}selected{% endif %}>This week</option><option value="month" {% if period == 'month' %}selected{% endif %}>This month</option></select></form></div>
-<div class="report-range"><i class="fa-regular fa-calendar"></i> {{ start_date|date:"d M Y" }} — {{ end_date|date:"d M Y" }}</div>
-<div class="row g-3 mb-3"><div class="col-sm-2"><div class="metric-card"><span class="metric-label">Revenue</span><strong>{{ cafe_brand.currency }} {{ revenue|floatformat:2 }}</strong><small class="metric-note">{% if refunds_total %}After {{ cafe_brand.currency }} {{ refunds_total|floatformat:2 }} refunded{% else %}Paid and credit orders{% endif %}</small></div></div><div class="col-sm-2"><div class="metric-card"><span class="metric-label">Orders</span><strong>{{ order_count }}</strong><small class="metric-note">Orders in period</small></div></div><div class="col-sm-2"><div class="metric-card"><span class="metric-label">Expenses</span><strong>{{ cafe_brand.currency }} {{ expenses|floatformat:2 }}</strong><small class="metric-note">Recorded in period</small></div></div><div class="col-sm-3"><div class="metric-card"><span class="metric-label">Estimated profit</span><strong>{{ cafe_brand.currency }} {{ estimated_profit|floatformat:2 }}</strong><small class="metric-note">Revenue less expenses</small></div></div><div class="col-sm-3"><div class="metric-card"><span class="metric-label">Customer credit due</span><strong>{{ cafe_brand.currency }} {{ credit_outstanding|floatformat:2 }}</strong><small class="metric-note">Outstanding receivable balance</small></div></div></div>
-<div class="row g-3"><div class="col-lg-7"><div class="panel-card"><div class="panel-header"><div><h2>Best-selling products</h2><p>Units sold in selected period</p></div></div><div class="table-responsive"><table class="table data-table"><thead><tr><th>#</th><th>Product</th><th>Category</th><th class="text-end">Units sold</th></tr></thead><tbody>{% for product in best_sellers %}<tr><td>{{ forloop.counter|stringformat:"02d" }}</td><td><strong>{{ product.name }}</strong></td><td>{{ product.category.name }}</td><td class="text-end">{{ product.units }}</td></tr>{% empty %}<tr><td colspan="4" class="empty-state">Sales data will appear after your first orders.</td></tr>{% endfor %}</tbody></table></div></div></div><div class="col-lg-5"><div class="panel-card mb-3"><div class="panel-header"><div><h2>Payment breakdown</h2><p>By tender type</p></div></div>{% for payment in payments %}<div class="payment-breakdown"><span>{{ payment.method|title }} <small>{{ payment.count }} payments</small></span><strong>{{ cafe_brand.currency }} {{ payment.total|floatformat:2 }}</strong></div>{% empty %}<div class="empty-state">No payments for this period.</div>{% endfor %}</div><div class="panel-card"><div class="panel-header"><div><h2>Inventory snapshot</h2><p>Current ingredient stock</p></div></div>{% for ingredient in inventory %}<div class="inventory-report-row"><span>{{ ingredient.name }}</span><strong class="{% if ingredient.is_low_stock %}text-danger{% endif %}">{{ ingredient.stock }} {{ ingredient.unit }}</strong></div>{% empty %}<div class="empty-state">No inventory records.</div>{% endfor %}</div></div></div>
+<div class="page-heading">
+  <div><p class="eyebrow">BUSINESS INSIGHTS</p><h1>Reports</h1><p class="muted">Pick a period or your own dates to see sales, payments and stock.</p></div>
+  <button type="button" class="btn btn-light no-print" onclick="window.print()"><i class="fa-solid fa-print me-1"></i> Print report</button>
+</div>
+
+<div class="panel-card report-filter no-print">
+  <nav class="report-presets" aria-label="Quick periods">
+    {% for key, label in presets %}<a href="?period={{ key }}" class="report-preset{% if period == key %} active{% endif %}"{% if period == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+  <form method="get" class="report-custom" id="reportCustom">
+    <input type="hidden" name="period" value="custom">
+    <label class="report-date"><span>From</span><input type="date" class="form-control" name="from" value="{{ start_date|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required aria-label="From date"></label>
+    <span class="report-date-sep" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
+    <label class="report-date"><span>To</span><input type="date" class="form-control" name="to" value="{{ end_date|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required aria-label="To date"></label>
+    <button class="btn btn-coffee"><i class="fa-solid fa-magnifying-glass-chart me-1"></i> View report</button>
+  </form>
+</div>
+
+<div class="report-range">
+  <i class="fa-regular fa-calendar"></i>
+  <strong>{% if start_date == end_date %}{{ start_date|date:"l, d M Y" }}{% else %}{{ start_date|date:"d M Y" }} — {{ end_date|date:"d M Y" }}{% endif %}</strong>
+  <span class="muted">· {{ day_count }} day{{ day_count|pluralize }}{% if period == "custom" %} · custom dates{% endif %}</span>
+</div>
+{% if range_note %}<div class="alert alert-warning py-2"><i class="fa-solid fa-circle-info me-1"></i> {{ range_note }}</div>{% endif %}
+
+<div class="row g-3 mb-3 report-metrics">
+  <div class="col-6 col-md-4 col-xl-2"><div class="metric-card"><span class="metric-label">Revenue</span><strong>{{ cafe_brand.currency }} {{ revenue|floatformat:2 }}</strong>
+    {% if revenue_change is not None %}<span class="report-delta {% if revenue_change >= 0 %}up{% else %}down{% endif %}" title="Compared with {{ previous_start|date:'d M' }} – {{ previous_end|date:'d M Y' }}"><i class="fa-solid {% if revenue_change >= 0 %}fa-arrow-trend-up{% else %}fa-arrow-trend-down{% endif %}"></i> {% if revenue_change > 0 %}+{% endif %}{{ revenue_change }}% vs previous</span>{% endif %}
+    <small class="metric-note">{% if refunds_total %}After {{ cafe_brand.currency }} {{ refunds_total|floatformat:2 }} refunded{% else %}Paid and credit orders{% endif %}</small></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="metric-card"><span class="metric-label">Orders</span><strong>{{ order_count }}</strong>
+    {% if orders_change is not None %}<span class="report-delta {% if orders_change >= 0 %}up{% else %}down{% endif %}" title="Compared with {{ previous_start|date:'d M' }} – {{ previous_end|date:'d M Y' }}"><i class="fa-solid {% if orders_change >= 0 %}fa-arrow-trend-up{% else %}fa-arrow-trend-down{% endif %}"></i> {% if orders_change > 0 %}+{% endif %}{{ orders_change }}% vs previous</span>{% endif %}
+    <small class="metric-note">Orders in period</small></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="metric-card"><span class="metric-label">Average bill</span><strong>{{ cafe_brand.currency }} {{ average_order|floatformat:2 }}</strong><small class="metric-note">Across {{ paid_count }} paid order{{ paid_count|pluralize }}</small></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="metric-card"><span class="metric-label">Expenses</span><strong>{{ cafe_brand.currency }} {{ expenses|floatformat:2 }}</strong><small class="metric-note">Recorded in period</small></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="metric-card"><span class="metric-label">Estimated profit</span><strong class="{% if estimated_profit < 0 %}text-danger{% endif %}">{{ cafe_brand.currency }} {{ estimated_profit|floatformat:2 }}</strong><small class="metric-note">Revenue less expenses</small></div></div>
+  <div class="col-6 col-md-4 col-xl-2"><div class="metric-card"><span class="metric-label">Customer credit due</span><strong>{{ cafe_brand.currency }} {{ credit_outstanding|floatformat:2 }}</strong><small class="metric-note">Owed today, all customers</small></div></div>
+</div>
+
+{% if daily %}
+<div class="panel-card mb-3">
+  <div class="panel-header"><div><h2>Day by day</h2><p>Newest first. Tap a date to see that day on its own.</p></div></div>
+  <div class="table-responsive report-daily">
+    <table class="table data-table">
+      <thead><tr><th>Date</th><th class="text-end">Orders</th><th>Revenue</th><th class="text-end">Expenses</th><th class="text-end">Profit</th></tr></thead>
+      <tbody>{% for day in daily %}<tr class="{% if not day.orders and not day.expenses %}report-quiet{% endif %}">
+        <td><a class="order-link" href="?period=custom&amp;from={{ day.date|date:'Y-m-d' }}&amp;to={{ day.date|date:'Y-m-d' }}">{{ day.date|date:"D, d M" }}</a></td>
+        <td class="text-end">{{ day.orders }}</td>
+        <td><div class="report-bar-cell"><span class="report-bar" style="--w: {{ day.bar }}%"></span><b>{{ cafe_brand.currency }} {{ day.revenue|floatformat:2 }}</b></div></td>
+        <td class="text-end">{{ cafe_brand.currency }} {{ day.expenses|floatformat:2 }}</td>
+        <td class="text-end {% if day.profit < 0 %}text-danger{% endif %}">{{ cafe_brand.currency }} {{ day.profit|floatformat:2 }}</td>
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="row g-3"><div class="col-lg-7"><div class="panel-card"><div class="panel-header"><div><h2>Best-selling products</h2><p>Units sold in selected period</p></div></div><div class="table-responsive"><table class="table data-table"><thead><tr><th>#</th><th>Product</th><th>Category</th><th class="text-end">Units sold</th></tr></thead><tbody>{% for product in best_sellers %}<tr><td>{{ forloop.counter|stringformat:"02d" }}</td><td><strong>{{ product.name }}</strong></td><td>{{ product.category.name }}</td><td class="text-end">{{ product.units }}</td></tr>{% empty %}<tr><td colspan="4" class="empty-state">No sales in this period.</td></tr>{% endfor %}</tbody></table></div></div></div><div class="col-lg-5"><div class="panel-card mb-3"><div class="panel-header"><div><h2>Payment breakdown</h2><p>By tender type</p></div></div>{% for payment in payments %}<div class="payment-breakdown"><span>{{ payment.method|title }} <small>{{ payment.count }} payments</small></span><strong>{{ cafe_brand.currency }} {{ payment.total|floatformat:2 }}</strong></div>{% empty %}<div class="empty-state">No payments for this period.</div>{% endfor %}</div><div class="panel-card"><div class="panel-header"><div><h2>Inventory snapshot</h2><p>Current ingredient stock</p></div></div>{% for ingredient in inventory %}<div class="inventory-report-row"><span>{{ ingredient.name }}</span><strong class="{% if ingredient.is_low_stock %}text-danger{% endif %}">{{ ingredient.stock }} {{ ingredient.unit }}</strong></div>{% empty %}<div class="empty-state">No inventory records.</div>{% endfor %}</div></div></div>
 {% endblock %}
+{% block scripts %}<script>
+(() => {
+  const active = document.querySelector(".report-preset.active");
+  if (active) active.parentElement.scrollLeft = active.offsetLeft - active.parentElement.offsetLeft - 12;
+  const form = document.getElementById("reportCustom");
+  if (!form) return;
+  const from = form.elements.from, to = form.elements.to;
+  // Keep "To" from going before "From", and the other way round
+  const sync = () => { to.min = from.value || ""; from.max = to.value || to.max; };
+  from.addEventListener("change", () => { if (to.value && from.value > to.value) to.value = from.value; sync(); });
+  to.addEventListener("change", sync);
+  sync();
+})();
+</script>{% endblock %}

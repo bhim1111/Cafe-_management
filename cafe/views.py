@@ -2276,29 +2276,162 @@ class DailyCashClosingView(CafeRoleRequiredMixin, View):
         return redirect("cash-closing")
 
 
+REPORT_PRESETS = [
+    ("today", "Today"),
+    ("yesterday", "Yesterday"),
+    ("week", "This week"),
+    ("last7", "Last 7 days"),
+    ("month", "This month"),
+    ("last_month", "Last month"),
+    ("last30", "Last 30 days"),
+]
+REPORT_MAX_DAYS = 366
+
+
+def _parse_report_date(value):
+    from datetime import date
+
+    try:
+        return date.fromisoformat((value or "").strip())
+    except ValueError:
+        return None
+
+
+def report_range(params, today):
+    """Work out the report period from the query string.
+
+    Returns (period, start, end, note). ``note`` explains any change made to
+    what was asked for (bad date, future date, range too long).
+    """
+    period = params.get("period") or ""
+    raw_from, raw_to = params.get("from", ""), params.get("to", "")
+    if not period and (raw_from or raw_to):
+        period = "custom"
+    note = ""
+    if period == "custom":
+        start, end = _parse_report_date(raw_from), _parse_report_date(raw_to)
+        if (raw_from and not start) or (raw_to and not end) or not (start or end):
+            return "today", today, today, "That date could not be read, so today is shown. Use the date boxes to pick a day."
+        start = start or end
+        end = end or start
+        if start > end:
+            start, end = end, start
+        if end > today:
+            end = today
+            note = "Reports can't show the future, so the range ends today."
+        if start > today:
+            start = today
+        if (end - start).days + 1 > REPORT_MAX_DAYS:
+            start = end - timedelta(days=REPORT_MAX_DAYS - 1)
+            note = "Reports cover up to one year at a time, so the last 12 months of your range are shown."
+        return "custom", start, end, note
+    if period == "yesterday":
+        day = today - timedelta(days=1)
+        return period, day, day, note
+    if period == "week":
+        return period, today - timedelta(days=today.weekday()), today, note
+    if period == "last7":
+        return period, today - timedelta(days=6), today, note
+    if period == "month":
+        return period, today.replace(day=1), today, note
+    if period == "last_month":
+        last_day = today.replace(day=1) - timedelta(days=1)
+        return period, last_day.replace(day=1), last_day, note
+    if period == "last30":
+        return period, today - timedelta(days=29), today, note
+    return "today", today, today, note
+
+
+def _report_orders(start, end):
+    return Order.objects.filter(created_at__date__gte=start, created_at__date__lte=end).exclude(status=Order.Status.CANCELLED)
+
+
+def _report_totals(start, end):
+    orders = _report_orders(start, end)
+    settled = orders.filter(payment__is_settled=True).aggregate(total=Sum("total"), count=Count("id"))
+    gross = settled["total"] or Decimal("0")
+    refunds = refunds_between(start, end)
+    return {
+        "orders": orders,
+        "order_count": orders.count(),
+        "paid_count": settled["count"] or 0,
+        "gross_revenue": gross,
+        "refunds_total": refunds,
+        "revenue": gross - refunds,
+    }
+
+
+def _percent_change(now, before):
+    if not before:
+        return None
+    return round((Decimal(now) - Decimal(before)) * 100 / abs(Decimal(before)))
+
+
+def _daily_breakdown(start, end, orders):
+    from django.db.models.functions import TruncDate
+
+    from .models import Refund
+
+    by_day = {}
+    for row in orders.annotate(day=TruncDate("created_at")).values("day").annotate(count=Count("id")):
+        by_day.setdefault(row["day"], {})["orders"] = row["count"]
+    settled = orders.filter(payment__is_settled=True).annotate(day=TruncDate("created_at")).values("day").annotate(total=Sum("total"))
+    for row in settled:
+        by_day.setdefault(row["day"], {})["gross"] = row["total"] or Decimal("0")
+    refunds = (
+        Refund.objects.filter(created_at__date__gte=start, created_at__date__lte=end)
+        .annotate(day=TruncDate("created_at")).values("day").annotate(total=Sum("amount"))
+    )
+    for row in refunds:
+        by_day.setdefault(row["day"], {})["refunds"] = row["total"] or Decimal("0")
+    for row in Expense.objects.filter(spent_at__gte=start, spent_at__lte=end).values("spent_at").annotate(total=Sum("amount")):
+        by_day.setdefault(row["spent_at"], {})["expenses"] = row["total"] or Decimal("0")
+
+    days = []
+    day = end
+    while day >= start:
+        values = by_day.get(day, {})
+        revenue = values.get("gross", Decimal("0")) - values.get("refunds", Decimal("0"))
+        expenses = values.get("expenses", Decimal("0"))
+        days.append({
+            "date": day,
+            "orders": values.get("orders", 0),
+            "revenue": revenue,
+            "expenses": expenses,
+            "profit": revenue - expenses,
+        })
+        day -= timedelta(days=1)
+    best = max((row["revenue"] for row in days), default=Decimal("0"))
+    for row in days:
+        row["bar"] = int(row["revenue"] * 100 / best) if best > 0 and row["revenue"] > 0 else 0
+    return days
+
+
 class ReportsView(ManagerRequiredMixin, TemplateView):
     template_name = "cafe/reports.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         today = timezone.localdate()
-        period = self.request.GET.get("period", "today")
-        if period == "month":
-            start = today.replace(day=1)
-        elif period == "week":
-            start = today - timedelta(days=today.weekday())
-        else:
-            period = "today"
-            start = today
-        orders = Order.objects.filter(created_at__date__gte=start, created_at__date__lte=today).exclude(status=Order.Status.CANCELLED)
+        period, start, end, note = report_range(self.request.GET, today)
+        totals = _report_totals(start, end)
+        orders = totals["orders"]
+        days = (end - start).days + 1
+        previous_end = start - timedelta(days=1)
+        previous_start = previous_end - timedelta(days=days - 1)
+        previous = _report_totals(previous_start, previous_end)
         context.update(
             period=period,
+            presets=REPORT_PRESETS,
+            range_note=note,
             start_date=start,
-            end_date=today,
-            order_count=orders.count(),
-            gross_revenue=orders.filter(payment__is_settled=True).aggregate(total=Sum("total"))["total"] or Decimal("0"),
-            refunds_total=refunds_between(start, today),
-            expenses=Expense.objects.filter(spent_at__gte=start, spent_at__lte=today).aggregate(total=Sum("amount"))["total"] or Decimal("0"),
+            end_date=end,
+            today=today,
+            day_count=days,
+            order_count=totals["order_count"],
+            gross_revenue=totals["gross_revenue"],
+            refunds_total=totals["refunds_total"],
+            expenses=Expense.objects.filter(spent_at__gte=start, spent_at__lte=end).aggregate(total=Sum("amount"))["total"] or Decimal("0"),
             best_sellers=(
                 Product.objects.filter(order_items__order__in=orders)
                 .annotate(units=Sum("order_items__quantity"))
@@ -2311,9 +2444,16 @@ class ReportsView(ManagerRequiredMixin, TemplateView):
             ),
             inventory=Ingredient.objects.filter(is_active=True),
             credit_outstanding=Customer.objects.aggregate(total=Sum("credit_balance"))["total"] or Decimal("0"),
+            previous_start=previous_start,
+            previous_end=previous_end,
+            revenue_change=_percent_change(totals["revenue"], previous["revenue"]),
+            orders_change=_percent_change(totals["order_count"], previous["order_count"]),
+            daily=_daily_breakdown(start, end, orders) if days > 1 else [],
         )
         context["revenue"] = context["gross_revenue"] - context["refunds_total"]
         context["estimated_profit"] = context["revenue"] - context["expenses"]
+        context["paid_count"] = totals["paid_count"]
+        context["average_order"] = (context["gross_revenue"] / totals["paid_count"]) if totals["paid_count"] else Decimal("0")
         return context
 
 
