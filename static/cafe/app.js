@@ -560,6 +560,8 @@
   const title = document.getElementById("topbarTitle");
   const heading = document.querySelector(".page-content .page-heading h1, .page-content h1");
   if (title && heading) title.textContent = heading.dataset.appTitle || heading.textContent.trim().replace(/\s+/g, " ");
+  const crumbPage = document.getElementById("crumbPage");
+  if (crumbPage && heading) crumbPage.textContent = heading.dataset.appTitle || heading.textContent.trim().replace(/\s+/g, " ");
 
   const more = document.getElementById("tabbarMore");
   const menuToggle = document.getElementById("menuToggle");

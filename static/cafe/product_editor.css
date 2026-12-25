@@ -5,7 +5,7 @@
 }
 .pe-span { grid-column: 1 / -1; }
 .pe-card {
-  background: #fffef7; border: 1px solid #ece4d6; border-radius: 18px; padding: 20px;
+  background: #ffffff; border: 1px solid #ebe5e2; border-radius: 18px; padding: 20px;
   box-shadow: 0 1px 2px rgba(43, 29, 36, .04), 0 10px 30px rgba(43, 29, 36, .05);
 }
 .pe-card-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
@@ -13,7 +13,7 @@
 .pe-card-head p { font-size: 12px; color: #8a7d84; margin: 2px 0 0; }
 .pe-step {
   flex-shrink: 0; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center;
-  background: #630132; color: #fffef7; font-size: 13px; font-weight: 700;
+  background: #630132; color: #ffffff; font-size: 13px; font-weight: 700;
 }
 .pe-field { margin-bottom: 14px; }
 .pe-field .form-label, .pe-single .form-label { font-size: 12px; font-weight: 600; color: #5c4a52; margin-bottom: 5px; }
@@ -28,7 +28,7 @@
 .pe-image-preview {
   height: 170px; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; gap: 6px;
   align-items: center; justify-content: center; color: #a7929c; font-size: 12px;
-  background: linear-gradient(140deg, #f7efe8, #ecdccf); border: 1px dashed #dccbbd;
+  background: linear-gradient(140deg, #efe2e8, #ecdccf); border: 1px dashed #dccbbd;
 }
 .pe-image-preview i { font-size: 28px; }
 .pe-image-preview img { width: 100%; height: 100%; object-fit: cover; }
@@ -48,7 +48,7 @@
 .pe-mode-option input { position: absolute; opacity: 0; pointer-events: none; }
 .pe-mode-option > span {
   display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center;
-  padding: 12px 14px; border: 1.5px solid #e7dfcf; border-radius: 14px; background: #fff;
+  padding: 12px 14px; border: 1.5px solid #ebe5e2; border-radius: 14px; background: #fff;
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
 .pe-mode-option i { grid-row: span 2; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: #f6ecef; color: #630132; }
@@ -66,7 +66,7 @@
 .pe-presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 14px; }
 .pe-presets > span { font-size: 11px; color: #8a7d84; font-weight: 600; margin-right: 2px; }
 .pe-chip {
-  border: 1px solid #e7dfcf; background: #fff; color: #5c4a52; border-radius: 999px; padding: 5px 11px;
+  border: 1px solid #ebe5e2; background: #fff; color: #5c4a52; border-radius: 999px; padding: 5px 11px;
   font-size: 11.5px; font-weight: 600; transition: background .15s, border-color .15s, transform .1s;
 }
 .pe-chip:hover { background: #f6ecef; border-color: #d9b9c7; color: #630132; }
@@ -81,7 +81,7 @@
 .pe-size-head span:nth-child(5), .pe-size-head span:nth-child(6) { text-align: center; }
 .pe-size-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pe-size {
-  position: relative; padding: 8px; border: 1px solid #ece4d6; border-radius: 14px; background: #fff;
+  position: relative; padding: 8px; border: 1px solid #ebe5e2; border-radius: 14px; background: #fff;
   transition: box-shadow .15s, border-color .15s, opacity .18s, transform .18s;
 }
 .pe-size.is-new { opacity: 0; transform: translateY(-6px); }
@@ -100,7 +100,7 @@
 .pe-drag:active { cursor: grabbing; }
 .pe-default { display: grid; place-items: center; margin: 0; cursor: pointer; }
 .pe-default input { position: absolute; opacity: 0; pointer-events: none; }
-.pe-star { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: #d6ccd0; border: 1px solid #ece4d6; transition: .15s; }
+.pe-star { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: #d6ccd0; border: 1px solid #ebe5e2; transition: .15s; }
 .pe-default input:checked + .pe-star { color: #c4922a; background: #fff6df; border-color: #ecd18e; }
 .pe-default input:focus-visible + .pe-star { outline: 2px solid #630132; outline-offset: 2px; }
 .pe-avail { display: grid; place-items: center; padding: 0; margin: 0; }
@@ -121,7 +121,7 @@
 .pe-preview-card { position: sticky; top: 84px; }
 .pe-preview { display: grid; gap: 14px; }
 .pe-tile { background: #fff; border: 1px solid #f0ece8; border-radius: 14px; padding: 9px; display: flex; flex-direction: column; max-width: 200px; margin: 0 auto; width: 100%; }
-.pe-tile-photo { height: 110px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: linear-gradient(140deg, #f6eee7, #e9d8c7); color: #986d4f; font-size: 26px; }
+.pe-tile-photo { height: 110px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: linear-gradient(140deg, #f8f1f4, #e9d8c7); color: #986d4f; font-size: 26px; }
 .pe-tile-photo img { width: 100%; height: 100%; object-fit: cover; }
 .pe-tile-cat { font-size: 9px; letter-spacing: .8px; color: #aa8c73; margin-top: 9px; }
 .pe-tile strong { font-size: 13px; margin: 3px 0; }
@@ -129,7 +129,7 @@
 .pe-picker { background: #fff; border: 1px solid #f0ece8; border-radius: 14px; padding: 12px; }
 .pe-picker-title { font-size: 11px; font-weight: 700; color: #8a7d84; text-transform: uppercase; letter-spacing: .7px; margin-bottom: 8px; }
 .pe-picker-sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
-.pe-picker-size { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border: 1.5px solid #ece4d6; border-radius: 11px; text-align: center; }
+.pe-picker-size { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border: 1.5px solid #ebe5e2; border-radius: 11px; text-align: center; }
 .pe-picker-size b { font-size: 12px; }
 .pe-picker-size small { font-size: 10.5px; color: #8a7d84; }
 .pe-picker-size.active { border-color: #630132; background: #fdf7f9; }
@@ -167,8 +167,8 @@
   .pe-size:has(.pe-uses:not(:empty)) { padding-bottom: 10px; }
   .pe-actions {
     position: sticky; bottom: calc(var(--tabbar-h, 62px) + env(safe-area-inset-bottom)); z-index: 5;
-    margin: 0 -12px; padding: 10px 12px; background: rgba(251, 250, 239, .96); backdrop-filter: blur(8px);
-    border-top: 1px solid #efe7d8;
+    margin: 0 -12px; padding: 10px 12px; background: rgba(246, 244, 242, .96); backdrop-filter: blur(8px);
+    border-top: 1px solid #ebe5e2;
   }
   .pe-actions .btn { flex: 1; min-width: 0; }
 }

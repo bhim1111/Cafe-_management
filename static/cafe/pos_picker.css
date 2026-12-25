@@ -5,7 +5,7 @@
 .product-size-badge {
   position: absolute; left: 8px; top: 8px; z-index: 1;
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
-  background: rgba(255, 254, 247, .92); color: #630132; font-size: 10px; font-weight: 700;
+  background: rgba(255, 255, 255, .92); color: #630132; font-size: 10px; font-weight: 700;
   box-shadow: 0 2px 8px rgba(43, 29, 36, .12); backdrop-filter: blur(4px);
 }
 .product-price small { font-size: .78em; font-weight: 600; opacity: .7; margin-right: 1px; }
@@ -29,7 +29,7 @@
 }
 .pos-picker-panel {
   position: relative; width: min(520px, 100%); max-height: min(86vh, 760px); overflow: auto;
-  background: #fffef7; border-radius: 22px; outline: none;
+  background: #ffffff; border-radius: 22px; outline: none;
   box-shadow: 0 30px 80px rgba(32, 14, 22, .35);
   opacity: 0; transform: translateY(14px) scale(.98); transition: opacity .2s ease, transform .22s cubic-bezier(.2, .8, .2, 1);
 }
@@ -39,7 +39,7 @@ body.pos-picker-open { overflow: hidden; }
 .pos-picker-grip { display: none; }
 .pos-picker-close {
   position: absolute; right: 14px; top: 14px; z-index: 2; width: 34px; height: 34px; border-radius: 50%;
-  border: 0; background: rgba(255, 254, 247, .92); color: #5c4a52; box-shadow: 0 2px 10px rgba(43, 29, 36, .15);
+  border: 0; background: rgba(255, 255, 255, .92); color: #5c4a52; box-shadow: 0 2px 10px rgba(43, 29, 36, .15);
 }
 .pos-picker-close:hover { background: #f6e9ef; color: #630132; }
 
@@ -51,7 +51,7 @@ body.pos-picker-open { overflow: hidden; }
 }
 .pos-picker-photo img { width: 100%; height: 100%; object-fit: cover; }
 .pos-picker-category { font-size: 10px; letter-spacing: 1.3px; text-transform: uppercase; font-weight: 700; color: #a3828f; }
-.pos-picker-head h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 24px; font-weight: 700; margin: 2px 0 4px; color: #2b1d24; }
+.pos-picker-head h2 { font-family: 'Plus Jakarta Sans', Georgia, serif; font-size: 24px; font-weight: 700; margin: 2px 0 4px; color: #2b1d24; }
 .pos-picker-head p { margin: 0; font-size: 12.5px; color: #8a7d84; }
 
 .pos-picker-body { padding: 8px 20px 4px; }
@@ -59,14 +59,14 @@ body.pos-picker-open { overflow: hidden; }
 .pos-picker-body section[hidden] { display: none; }
 .pos-picker-body h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #2b1d24; margin: 0 0 10px; }
 .pos-picker-required, .pos-picker-optional { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
-.pos-picker-required { background: #630132; color: #fffef7; }
+.pos-picker-required { background: #630132; color: #ffffff; }
 .pos-picker-optional { background: #f1ebe2; color: #8a7d84; }
 
 /* Size cards */
 .pos-picker-sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
 .pos-picker-size {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
-  padding: 12px 12px 10px; border-radius: 14px; border: 1.5px solid #ece4d6; background: #fff;
+  padding: 12px 12px 10px; border-radius: 14px; border: 1.5px solid #ebe5e2; background: #fff;
   transition: border-color .15s, box-shadow .15s, transform .1s;
 }
 .pos-picker-size:hover { border-color: #d9b8c6; }
@@ -80,26 +80,26 @@ body.pos-picker-open { overflow: hidden; }
   display: grid; place-items: center; border: 1.5px solid #dcd2c4; color: transparent; font-size: 10px; transition: .15s;
 }
 .pos-picker-size.active { border-color: #630132; background: #fdf6f9; box-shadow: 0 0 0 3px rgba(99, 1, 50, .1); }
-.pos-picker-size.active .pos-picker-size-check { background: #630132; border-color: #630132; color: #fffef7; }
+.pos-picker-size.active .pos-picker-size-check { background: #630132; border-color: #630132; color: #ffffff; }
 
 /* Extras */
 .pos-picker-addons { display: flex; flex-wrap: wrap; gap: 8px; }
 .pos-picker-addon {
   display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 999px;
-  border: 1.5px solid #ece4d6; background: #fff; font-size: 12.5px; font-weight: 600; color: #2b1d24; transition: .15s;
+  border: 1.5px solid #ebe5e2; background: #fff; font-size: 12.5px; font-weight: 600; color: #2b1d24; transition: .15s;
 }
 .pos-picker-addon i { font-size: 10px; color: #a3959b; transition: transform .15s; }
 .pos-picker-addon small { color: #8a7d84; font-weight: 600; }
-.pos-picker-addon.active { border-color: #630132; background: #630132; color: #fffef7; }
-.pos-picker-addon.active i { color: #fffef7; transform: rotate(45deg); }
+.pos-picker-addon.active { border-color: #630132; background: #630132; color: #ffffff; }
+.pos-picker-addon.active i { color: #ffffff; transform: rotate(45deg); }
 .pos-picker-addon.active small { color: #f3d9e5; }
 
 /* Footer: quantity + add */
 .pos-picker-foot {
   position: sticky; bottom: 0; display: flex; gap: 12px; align-items: center;
-  padding: 14px 20px 18px; margin-top: 14px; background: linear-gradient(to top, #fffef7 75%, rgba(255, 254, 247, 0));
+  padding: 14px 20px 18px; margin-top: 14px; background: linear-gradient(to top, #ffffff 75%, rgba(255, 255, 255, 0));
 }
-.pos-picker-qty { display: flex; align-items: center; border: 1.5px solid #ece4d6; border-radius: 14px; background: #fff; }
+.pos-picker-qty { display: flex; align-items: center; border: 1.5px solid #ebe5e2; border-radius: 14px; background: #fff; }
 .pos-picker-qty button { width: 42px; height: 46px; border: 0; background: none; font-size: 20px; color: #630132; }
 .pos-picker-qty button:disabled { color: #d4c9cf; }
 .pos-picker-qty output { min-width: 26px; text-align: center; font-weight: 700; font-size: 15px; }
