@@ -738,3 +738,73 @@
     input.select();
   });
 })();
+
+// Sidebar search: filter the menu links as you type.
+(() => {
+  const input = document.getElementById("sideSearch");
+  const nav = document.getElementById("sideNav");
+  const sidebar = document.getElementById("sidebar");
+  if (!input || !nav || !sidebar) return;
+  const empty = document.getElementById("sideSearchEmpty");
+  const links = Array.from(nav.querySelectorAll("a"));
+  const captions = Array.from(sidebar.querySelectorAll(".nav-caption"));
+  const clean = (text) => text.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  links.forEach((link) => {
+    const label = link.cloneNode(true);
+    label.querySelectorAll(".nav-badge").forEach((badge) => badge.remove());
+    link.dataset.searchText = clean(label.textContent);
+  });
+  let firstMatch = null;
+
+  const filter = () => {
+    const words = clean(input.value).split(" ").filter(Boolean);
+    const searching = words.length > 0;
+    firstMatch = null;
+    let count = 0;
+    links.forEach((link) => {
+      const text = link.dataset.searchText;
+      const match = !searching || words.every((word) => text.split(" ").some((part) => part.startsWith(word)) || text.includes(word));
+      link.hidden = !match;
+      link.classList.toggle("side-search-first", false);
+      if (match && searching) {
+        count += 1;
+        if (!firstMatch) firstMatch = link;
+      }
+    });
+    if (firstMatch) firstMatch.classList.add("side-search-first");
+    captions.forEach((caption) => { caption.hidden = searching; });
+    sidebar.classList.toggle("is-searching", searching);
+    if (empty) {
+      empty.hidden = !searching || count > 0;
+      empty.querySelector("span").textContent = input.value.trim();
+    }
+  };
+
+  input.addEventListener("input", filter);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && firstMatch) {
+      event.preventDefault();
+      firstMatch.click();
+    } else if (event.key === "Escape" && input.value) {
+      event.preventDefault();
+      event.stopPropagation();
+      input.value = "";
+      filter();
+    } else if (event.key === "ArrowDown") {
+      const visible = links.filter((link) => !link.hidden);
+      if (visible.length) {
+        event.preventDefault();
+        visible[0].focus();
+      }
+    }
+  });
+  nav.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const visible = links.filter((link) => !link.hidden);
+    const index = visible.indexOf(document.activeElement);
+    if (index < 0) return;
+    event.preventDefault();
+    if (event.key === "ArrowUp" && index === 0) input.focus();
+    else (visible[index + (event.key === "ArrowDown" ? 1 : -1)] || visible[index]).focus();
+  });
+})();

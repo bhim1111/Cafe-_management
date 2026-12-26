@@ -26,8 +26,10 @@
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
     <a class="brand" href="{% if staff_role == 'cashier' or staff_role == 'waiter' %}{% url 'pos' %}{% elif staff_role == 'kitchen' %}{% url 'kitchen' %}{% else %}{% url 'dashboard' %}{% endif %}"><span class="brand-mark">{% if cafe_brand.logo %}<img src="{{ cafe_brand.logo.url }}" alt="{{ cafe_brand.name }} logo">{% else %}<i class="fa-solid fa-mug-hot"></i>{% endif %}</span><span>{{ cafe_brand.name }}<small>CAFE MANAGEMENT</small></span></a>
+    <div class="side-search" role="search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="sideSearch" placeholder="Find a page…" aria-label="Find a page in the menu" autocomplete="off" spellcheck="false"></div>
     <div class="nav-caption">WORKSPACE</div>
-    <nav class="side-nav">
+    <nav class="side-nav" id="sideNav">
+      <p class="side-search-empty" id="sideSearchEmpty" hidden>No page matches “<span></span>”</p>
       {% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' %}<a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><i class="fa-solid fa-chart-pie"></i> Overview</a>{% endif %}
       {% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' or staff_role == 'cashier' or staff_role == 'waiter' %}<a href="{% url 'pos' %}" class="{% if request.resolver_match.url_name == 'pos' %}active{% endif %}"><i class="fa-solid fa-cash-register"></i> Point of sale</a>{% endif %}
       {% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' or staff_role == 'cashier' or staff_role == 'waiter' %}<a href="{% url 'orders' %}" class="{% if request.resolver_match.url_name == 'orders' or request.resolver_match.url_name == 'order-detail' or request.resolver_match.url_name == 'order-edit' %}active{% endif %}"><i class="fa-solid fa-receipt"></i> Orders &amp; Billing</a>{% endif %}
