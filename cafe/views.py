@@ -2056,6 +2056,69 @@ class CustomerListView(ManagerRequiredMixin, ListView):
         return context
 
 
+class CustomerRecordView(ManagerRequiredMixin, DetailView):
+    """Everything about one customer: visits, spending, favourite items, credit and loyalty."""
+
+    model = Customer
+    template_name = "cafe/customer_record.html"
+    context_object_name = "customer"
+    orders_per_page = 25
+
+    def get_context_data(self, **kwargs):
+        from django.core.paginator import Paginator
+        from django.db.models import Avg, Max, Min
+
+        from .models import Refund
+
+        context = super().get_context_data(**kwargs)
+        customer = self.object
+        orders = Order.objects.filter(customer=customer).select_related("payment", "table").prefetch_related("items")
+        kept = orders.exclude(status=Order.Status.CANCELLED)
+        stats = kept.aggregate(
+            count=Count("pk"),
+            spend=Sum("total"),
+            average=Avg("total"),
+            first=Min("created_at"),
+            last=Max("created_at"),
+            discounts=Sum("discount"),
+        )
+        refunded = Refund.objects.filter(order__customer=customer).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        page = Paginator(orders.order_by("-created_at"), self.orders_per_page).get_page(self.request.GET.get("page"))
+        favourites = (
+            OrderItem.objects.filter(order__customer=customer)
+            .exclude(order__status=Order.Status.CANCELLED)
+            .values("product_name")
+            .annotate(quantity=Sum("quantity"), spent=Sum("line_total"))
+            .order_by("-quantity", "product_name")[:6]
+        )
+        visits_by_type = dict(kept.values_list("order_type").annotate(n=Count("pk")))
+        context.update(
+            stats={
+                "count": stats["count"] or 0,
+                "spend": stats["spend"] or Decimal("0"),
+                "average": money(stats["average"] or 0),
+                "first": stats["first"],
+                "last": stats["last"],
+                "discounts": stats["discounts"] or Decimal("0"),
+                "refunded": refunded,
+                "cancelled": orders.filter(status=Order.Status.CANCELLED).count(),
+                "open": orders.filter(status__in=Order.OPEN_STATUSES).count(),
+            },
+            order_page=page,
+            orders_page_list=page.object_list,
+            favourites=list(favourites),
+            top_quantity=max([row["quantity"] for row in favourites] or [1]),
+            visit_types=[
+                (label, visits_by_type.get(value, 0)) for value, label in Order.Type.choices if visits_by_type.get(value)
+            ],
+            credit_transactions=customer.credit_transactions.select_related("order", "created_by")[:30],
+            claims=customer.reward_claims.select_related("reward")[:5],
+            days_since_last=(timezone.localdate() - timezone.localtime(stats["last"]).date()).days if stats["last"] else None,
+            record_url=reverse("customer-record", args=[customer.pk]),
+        )
+        return context
+
+
 class CustomerCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
     model = Customer
     form_class = CustomerForm

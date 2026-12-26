@@ -138,7 +138,7 @@ def search(user, query):
                                 for part in [customer.mobile or customer.phone, f"{customer.loyalty_points} points"]
                                 if part
                             ),
-                            "url": reverse("customer-loyalty", args=[customer.pk]),
+                            "url": reverse("customer-record", args=[customer.pk]),
                         }
                         for customer in customers
                     ],

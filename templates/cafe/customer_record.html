@@ -1,0 +1,107 @@
+{% extends "cafe/base.html" %}
+{% block title %}{{ customer.name }} · Customer record · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> Customers <span>/</span> <b class="crumb-page">{{ customer.name }}</b>{% endblock %}
+{% block content %}
+<div class="page-heading customer-record-head">
+  <div class="customer-record-id">
+    <span class="customer-record-avatar" aria-hidden="true">{{ customer.name|first|upper }}</span>
+    <div><p class="eyebrow">CUSTOMER RECORD</p><h1>{{ customer.name }}</h1>
+      <p class="muted customer-record-meta">{% if customer.phone %}<span><i class="fa-solid fa-phone"></i>{{ customer.phone }}</span>{% endif %}{% if customer.email %}<span><i class="fa-regular fa-envelope"></i>{{ customer.email }}</span>{% endif %}<span><i class="fa-regular fa-calendar"></i>Customer since {{ customer.created_at|date:"d M Y" }}</span>{% if customer.portal_joined_at %}<span class="customer-tag"><i class="fa-solid fa-mobile-screen"></i>Portal member</span>{% endif %}{% if customer.allows_credit %}<span class="customer-tag"><i class="fa-solid fa-hand-holding-dollar"></i>Credit allowed</span>{% endif %}</p>
+    </div>
+  </div>
+  <div class="d-flex gap-2 flex-wrap"><a class="btn btn-light" href="{% url 'customers' %}"><i class="fa-solid fa-arrow-left me-2"></i>Customers</a><a class="btn btn-light" href="{% url 'customer-edit' customer.pk %}"><i class="fa-solid fa-pen me-2"></i>Edit</a><a class="btn btn-coffee" href="{% url 'customer-loyalty' customer.pk %}"><i class="fa-solid fa-gift me-2"></i>Loyalty</a></div>
+</div>
+
+<div class="hr-summary hr-summary-4">
+  <div><span class="summary-icon"><i class="fa-solid fa-receipt"></i></span><div><small>Visits</small><strong>{{ stats.count }}</strong>{% if stats.open %}<small>{{ stats.open }} open now</small>{% endif %}</div></div>
+  <div><span class="summary-icon paid"><i class="fa-solid fa-sack-dollar"></i></span><div><small>Lifetime spend</small><strong>{{ cafe_brand.currency }} {{ stats.spend|floatformat:2 }}</strong></div></div>
+  <div><span class="summary-icon"><i class="fa-solid fa-chart-simple"></i></span><div><small>Average order</small><strong>{{ cafe_brand.currency }} {{ stats.average|floatformat:2 }}</strong></div></div>
+  <div><span class="summary-icon unpaid"><i class="fa-solid fa-clock-rotate-left"></i></span><div><small>Last visit</small><strong>{% if stats.last %}{% if days_since_last == 0 %}Today{% elif days_since_last == 1 %}Yesterday{% else %}{{ days_since_last }} days ago{% endif %}{% else %}Never{% endif %}</strong>{% if stats.last %}<small>{{ stats.last|date:"d M Y, g:i A" }}</small>{% endif %}</div></div>
+</div>
+
+<div class="customer-record-grid">
+  <div class="customer-record-main">
+    <section class="panel-card">
+      <div class="panel-header"><div><h2>Order history</h2><p>{{ order_page.paginator.count }} order{{ order_page.paginator.count|pluralize }}{% if stats.cancelled %} · {{ stats.cancelled }} cancelled{% endif %}</p></div></div>
+      <div class="table-responsive"><table class="table data-table customer-orders">
+        <thead><tr><th>Date</th><th>Order</th><th>Items</th><th class="text-end">Total</th><th>Payment</th></tr></thead>
+        <tbody>
+        {% for order in orders_page_list %}
+          <tr{% if order.status == 'cancelled' %} class="is-cancelled"{% endif %}>
+            <td data-label="Date" class="text-nowrap">{{ order.created_at|date:"d M Y" }}<small class="d-block muted">{{ order.created_at|date:"g:i A" }}</small></td>
+            <td data-label="Order"><a class="order-link" href="{% url 'order-detail' order.pk %}">#{{ order.short_number }}</a><small class="d-block muted">{{ order.get_order_type_display }}{% if order.table %} · {{ order.table.display_name }}{% endif %}</small></td>
+            <td data-label="Items" class="customer-order-items">{% for item in order.items.all %}{{ item.quantity }}× {{ item.display_name }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">—</span>{% endfor %}</td>
+            <td data-label="Total" class="text-end text-nowrap"><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></td>
+            <td data-label="Payment"><span class="pay-badge pay-{{ order.payment_state }}">{{ order.payment_state_label }}</span></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="empty-state">No orders yet. Pick {{ customer.name }} at the POS to link their orders here.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% if order_page.has_other_pages %}<div class="pagination-wrap">{% if order_page.has_previous %}<a href="?page={{ order_page.previous_page_number }}">← Newer</a>{% endif %}<span>Page {{ order_page.number }} of {{ order_page.paginator.num_pages }}</span>{% if order_page.has_next %}<a href="?page={{ order_page.next_page_number }}">Older →</a>{% endif %}</div>{% endif %}
+    </section>
+
+    <section class="panel-card mt-3">
+      <div class="panel-header"><div><h2>Credit ledger</h2><p>Credit sales, repayments and adjustments</p></div></div>
+      <div class="table-responsive"><table class="table data-table">
+        <thead><tr><th>Date</th><th>Type</th><th>Order</th><th class="text-end">Amount</th><th class="text-end">Balance after</th></tr></thead>
+        <tbody>
+        {% for transaction in credit_transactions %}
+          <tr><td>{{ transaction.created_at|date:"d M Y, g:i A" }}</td><td>{{ transaction.get_kind_display }}{% if transaction.method %} · {{ transaction.method|title }}{% endif %}{% if transaction.created_by %}<small class="d-block muted">by {{ transaction.created_by.get_full_name|default:transaction.created_by.get_username }}</small>{% endif %}</td><td>{% if transaction.order %}<a class="order-link" href="{% url 'order-detail' transaction.order.pk %}">#{{ transaction.order.short_number }}</a>{% else %}—{% endif %}</td><td class="text-end {% if transaction.amount > 0 %}text-danger{% else %}text-success{% endif %}">{{ cafe_brand.currency }} {{ transaction.amount|floatformat:2 }}</td><td class="text-end">{{ cafe_brand.currency }} {{ transaction.balance_after|floatformat:2 }}</td></tr>
+        {% empty %}
+          <tr><td colspan="5" class="empty-state">No credit history.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </section>
+  </div>
+
+  <aside class="customer-record-side">
+    <section class="panel-card customer-side-card{% if customer.credit_balance > 0 %} has-due{% endif %}">
+      <h2><i class="fa-solid fa-hand-holding-dollar"></i>Credit</h2>
+      {% if customer.allows_credit or customer.credit_balance %}
+        <div class="customer-big-number"><small>Balance due</small><strong>{{ cafe_brand.currency }} {{ customer.credit_balance|floatformat:2 }}</strong></div>
+        <p class="muted mb-2">Limit {{ cafe_brand.currency }} {{ customer.credit_limit|floatformat:2 }}</p>
+        {% if customer.credit_balance > 0 %}
+        <form method="post" action="{% url 'credit-repayment' customer.pk %}" class="customer-repay-form">{% csrf_token %}<input type="hidden" name="next" value="{{ record_url }}">
+          <label class="payroll-amount"><span>{{ cafe_brand.currency }}</span><input type="number" name="amount" value="{{ customer.credit_balance|floatformat:'2u' }}" min="0.01" max="{{ customer.credit_balance|floatformat:'2u' }}" step="0.01" inputmode="decimal" aria-label="Repayment amount" required></label>
+          <select class="form-select form-select-sm" name="method" aria-label="Repayment method"><option value="cash">Cash</option><option value="card">Card</option><option value="digital">Digital</option></select>
+          <button class="btn btn-sm btn-coffee">Receive</button>
+        </form>
+        {% endif %}
+      {% else %}
+        <p class="muted mb-0">Credit is off for this customer. Turn it on with Edit.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel-card customer-side-card">
+      <h2><i class="fa-solid fa-gift"></i>Loyalty</h2>
+      <div class="customer-loyalty-row"><div class="customer-big-number"><small>Points</small><strong>{{ customer.available_loyalty_points }}</strong></div><div class="customer-big-number"><small>Stamps</small><strong>{{ customer.available_stamps }}</strong></div></div>
+      <p class="muted mb-2">Earned {{ customer.lifetime_points_earned }} points and {{ customer.lifetime_stamps_earned }} stamps in total.</p>
+      {% if claims %}<ul class="customer-claims">{% for claim in claims %}<li><span>{{ claim.product_name|default:claim.reward.name }}</span><span class="status {% if claim.status == 'served' %}status-ready{% elif claim.status == 'pending' %}status-pending{% else %}status-cancelled{% endif %}">{{ claim.get_status_display }}</span></li>{% endfor %}</ul>{% endif %}
+      <a class="text-link" href="{% url 'customer-loyalty' customer.pk %}">Points and stamps history <i class="fa-solid fa-arrow-right"></i></a>
+    </section>
+
+    <section class="panel-card customer-side-card">
+      <h2><i class="fa-solid fa-heart"></i>Favourite items</h2>
+      {% for row in favourites %}
+        <div class="customer-fav"><div class="customer-fav-top"><span>{{ row.product_name }}</span><strong>{{ row.quantity }}×</strong></div><div class="customer-fav-bar"><span style="width: {% widthratio row.quantity top_quantity 100 %}%"></span></div></div>
+      {% empty %}
+        <p class="muted mb-0">Their most ordered items will show here.</p>
+      {% endfor %}
+    </section>
+
+    <section class="panel-card customer-side-card">
+      <h2><i class="fa-solid fa-chart-pie"></i>More</h2>
+      <dl class="customer-facts">
+        {% for label, count in visit_types %}<dt>{{ label }}</dt><dd>{{ count }} visit{{ count|pluralize }}</dd>{% endfor %}
+        <dt>First visit</dt><dd>{% if stats.first %}{{ stats.first|date:"d M Y" }}{% else %}—{% endif %}</dd>
+        <dt>Discounts given</dt><dd>{{ cafe_brand.currency }} {{ stats.discounts|floatformat:2 }}</dd>
+        <dt>Refunded</dt><dd>{{ cafe_brand.currency }} {{ stats.refunded|floatformat:2 }}</dd>
+        <dt>Cancelled orders</dt><dd>{{ stats.cancelled }}</dd>
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

@@ -4545,7 +4545,7 @@ class GlobalSearchTests(TestCase):
         titles = {group["title"]: group for group in data["groups"]}
         self.assertIn("Orders", titles)
         self.assertIn("Customers", titles)
-        self.assertEqual(titles["Customers"]["items"][0]["url"], reverse("customer-loyalty", args=[self.customer.pk]))
+        self.assertEqual(titles["Customers"]["items"][0]["url"], reverse("customer-record", args=[self.customer.pk]))
         menu = self.client.get(reverse("search"), {"q": "hazel", "format": "json"}).json()
         self.assertEqual(menu["groups"][0]["title"], "Menu items")
         pages = self.client.get(reverse("search"), {"q": "payroll", "format": "json"}).json()
@@ -4881,6 +4881,47 @@ class CustomerCreditBillingTests(TestCase):
         self.assertIn(response.status_code, (302, 403))
         self.customer.refresh_from_db()
         self.assertFalse(self.customer.allows_credit)
+
+
+    def test_customer_record_shows_orders_favourites_and_credit(self):
+        self.client.force_login(self.manager)
+        self.client.post(reverse("customer-credit-limit", args=[self.customer.pk]), {"credit_limit": "5000"})
+        self.client.post(
+            reverse("order-pay", args=[self.order.pk]),
+            {"payment_method": "credit", "customer_id": self.customer.pk, "amount_received": "0"},
+        )
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.customer, self.customer)
+
+        url = reverse("customer-record", args=[self.customer.pk])
+        page = self.client.get(url)
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.context["stats"]["count"], 1)
+        self.assertEqual(page.context["stats"]["spend"], Decimal("900.00"))
+        self.assertEqual(page.context["favourites"][0]["product_name"], "Thakali set")
+        self.assertEqual(page.context["favourites"][0]["quantity"], 2)
+        self.assertContains(page, "2× Thakali set")
+        self.assertContains(page, "On credit")
+        self.assertContains(page, "Balance due")
+        self.assertContains(self.client.get(reverse("customers")), url)
+
+        repaid = self.client.post(
+            reverse("credit-repayment", args=[self.customer.pk]), {"amount": "400", "method": "cash", "next": url}
+        )
+        self.assertRedirects(repaid, url)
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.credit_balance, Decimal("500.00"))
+        self.assertContains(self.client.get(url), "Credit repayment")
+
+        self.client.force_login(self.cashier)
+        self.assertIn(self.client.get(url).status_code, (302, 403))
+
+    def test_customer_record_of_another_restaurant_is_not_found(self):
+        other = Restaurant.objects.create(name="Other Record", slug="other-record")
+        with restaurant_context(other.pk):
+            outsider = Customer.objects.create(name="Outsider")
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(reverse("customer-record", args=[outsider.pk])).status_code, 404)
 
 
 class ReportDateRangeTests(TestCase):

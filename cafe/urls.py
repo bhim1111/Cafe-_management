@@ -136,6 +136,7 @@ urlpatterns = [
     path("expenses/<int:pk>/delete/", views.ExpenseDeleteView.as_view(), name="expense-delete"),
     path("customers/", views.CustomerListView.as_view(), name="customers"),
     path("customers/add/", views.CustomerCreateView.as_view(), name="customer-add"),
+    path("customers/<int:pk>/", views.CustomerRecordView.as_view(), name="customer-record"),
     path("customers/<int:pk>/edit/", views.CustomerUpdateView.as_view(), name="customer-edit"),
     path("customers/<int:pk>/delete/", views.CustomerDeleteView.as_view(), name="customer-delete"),
     path("customers/<int:pk>/credit/pay/", views.CreditRepaymentView.as_view(), name="credit-repayment"),
