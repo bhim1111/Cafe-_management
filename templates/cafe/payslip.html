@@ -15,7 +15,8 @@
   <div class="receipt-item receipt-total"><span>Net pay</span><strong>{{ cafe_brand.currency }} {{ payslip.net_pay|floatformat:2 }}</strong></div>
   {% if payslip.note %}<div class="receipt-rule"></div><p>Note: {{ payslip.note }}</p>{% endif %}
   <div class="receipt-rule"></div>
-  {% if payslip.is_paid %}<p>Paid by {{ payslip.get_payment_method_display }} on {{ payslip.paid_at|date:"d M Y" }}{% if payslip.paid_by %} · {{ payslip.paid_by.get_full_name|default:payslip.paid_by.get_username }}{% endif %}</p>{% else %}<p><strong>DRAFT · NOT PAID YET</strong></p>{% endif %}
+  {% for payment in payslip.payments.all|dictsort:"paid_at" %}<div class="receipt-item"><span>Paid {{ payment.paid_at|date:"d M Y" }}<small>{{ payment.get_method_display }}{% if payment.paid_by %} · {{ payment.paid_by.get_full_name|default:payment.paid_by.get_username }}{% endif %}</small></span><strong>{{ cafe_brand.currency }} {{ payment.amount|floatformat:2 }}</strong></div>{% endfor %}
+  {% if payslip.is_paid %}<p><strong>PAID IN FULL</strong></p>{% elif payslip.is_partly_paid %}<div class="receipt-item receipt-total"><span>Balance owed</span><strong>{{ cafe_brand.currency }} {{ payslip.balance|floatformat:2 }}</strong></div><p><strong>PART PAID · BALANCE STILL OWED</strong></p>{% else %}<p><strong>DRAFT · NOT PAID YET</strong></p>{% endif %}
   <div class="payslip-signatures"><span>Employer signature</span><span>Employee signature</span></div>
 </div>
 {% endblock %}

@@ -15,6 +15,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core import mail
 from django.core.mail import EmailMessage
+from django.db.models import Sum
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -3051,7 +3052,7 @@ class HRPayrollTests(TestCase):
         self.assertEqual(Payslip.objects.count(), 3)
         page = self.client.get(reverse("payroll"), {"month": f"{self.month:%Y-%m}"})
         self.assertEqual(page.context["totals"]["net"], Decimal("28025.00"))
-        self.assertContains(page, "Mark paid")
+        self.assertContains(page, 'name="amount"')
         self.assertEqual(monthly.payslips.count(), 1)
         self.assertEqual(daily.payslips.count(), 1)
         self.assertEqual(hourly.payslips.count(), 1)
@@ -3084,8 +3085,10 @@ class HRPayrollTests(TestCase):
         self.assertTrue(slip.is_paid)
         self.assertEqual(slip.payment_method, Payslip.Method.BANK)
         self.assertEqual(slip.paid_by, self.manager)
-        self.assertEqual(slip.expense.amount, Decimal("25000.00"))
-        self.assertEqual(slip.expense.category, "Salaries & wages")
+        self.assertEqual(slip.amount_paid, Decimal("25000.00"))
+        payment = slip.payments.get()
+        self.assertEqual(payment.expense.amount, Decimal("25000.00"))
+        self.assertEqual(payment.expense.category, "Salaries & wages")
 
         again = self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "pay", "method": "cash"}, follow=True)
         self.assertContains(again, "already paid")
@@ -3099,11 +3102,74 @@ class HRPayrollTests(TestCase):
         self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "undo"})
         slip.refresh_from_db()
         self.assertFalse(slip.is_paid)
-        self.assertIsNone(slip.expense)
+        self.assertEqual(slip.status, Payslip.Status.DRAFT)
+        self.assertEqual(slip.amount_paid, Decimal("0.00"))
+        self.assertFalse(slip.payments.exists())
         self.assertEqual(Expense.objects.count(), 0)
 
         self.client.post(reverse("payslip-action", args=[slip.pk]), {"action": "delete"})
         self.assertFalse(Payslip.objects.filter(pk=slip.pk).exists())
+
+    def test_part_payment_leaves_balance_on_employee_record(self):
+        employee = self.employee(full_name="Bhim", pay_rate=Decimal("30000"))
+        self.client.post(reverse("payroll"), {"action": "generate", "month": f"{self.month:%Y-%m}"})
+        slip = employee.payslips.get()
+        action = reverse("payslip-action", args=[slip.pk])
+
+        response = self.client.post(action, {"action": "pay", "method": "cash", "amount": "15000"}, follow=True)
+        self.assertContains(response, "15,000.00 is still owed")
+        slip.refresh_from_db()
+        self.assertEqual(slip.status, Payslip.Status.PARTIAL)
+        self.assertEqual(slip.amount_paid, Decimal("15000.00"))
+        self.assertEqual(slip.balance, Decimal("15000.00"))
+        self.assertEqual(Expense.objects.get().amount, Decimal("15000.00"))
+
+        hr = self.client.get(reverse("hr"))
+        self.assertEqual(hr.context["total_owed"], Decimal("15000.00"))
+        self.assertContains(hr, "Part paid")
+        record = self.client.get(reverse("employee-salary", args=[employee.pk]))
+        self.assertEqual(record.status_code, 200)
+        self.assertEqual(record.context["totals"]["owed"], Decimal("15000.00"))
+        self.assertEqual(record.context["totals"]["paid"], Decimal("15000.00"))
+        self.assertEqual(len(record.context["payments"]), 1)
+
+        later = self.month.replace(year=self.month.year + (self.month.month == 12), month=self.month.month % 12 + 1)
+        next_page = self.client.get(reverse("payroll"), {"month": f"{later:%Y-%m}"})
+        self.assertEqual(next_page.context["earlier_owed_total"], Decimal("15000.00"))
+
+        too_much = self.client.post(action, {"action": "pay", "method": "cash", "amount": "20000"}, follow=True)
+        self.assertContains(too_much, "Only 15,000.00 is still owed")
+        bad = self.client.post(action, {"action": "pay", "method": "cash", "amount": "abc"}, follow=True)
+        self.assertContains(bad, "Enter the amount paid as a number")
+        self.assertEqual(Expense.objects.count(), 1)
+
+        delete = self.client.post(action, {"action": "delete"}, follow=True)
+        self.assertContains(delete, "cannot be deleted")
+        too_low = self.client.post(
+            reverse("payslip-edit", args=[slip.pk]),
+            {"days_worked": 0, "hours_worked": "0", "base_pay": "30000", "allowances": "0", "deductions": "20000", "note": ""},
+        )
+        self.assertEqual(too_low.status_code, 200)
+        self.assertIn("already been paid", str(too_low.context["form"].errors))
+
+        back = reverse("employee-salary", args=[employee.pk])
+        response = self.client.post(action, {"action": "pay", "method": "bank", "amount": "15000", "next": back})
+        self.assertRedirects(response, back)
+        slip.refresh_from_db()
+        self.assertTrue(slip.is_paid)
+        self.assertEqual(slip.payments.count(), 2)
+        self.assertEqual(Expense.objects.aggregate(total=Sum("amount"))["total"], Decimal("30000.00"))
+        self.assertEqual(self.client.get(reverse("hr")).context["total_owed"], Decimal("0"))
+
+        offsite = self.client.post(action, {"action": "undo", "next": "https://evil.example/"})
+        self.assertRedirects(offsite, f"{reverse('payroll')}?month={self.month:%Y-%m}", fetch_redirect_response=False)
+        slip.refresh_from_db()
+        self.assertEqual(slip.status, Payslip.Status.PARTIAL)
+        self.assertEqual(slip.amount_paid, Decimal("15000.00"))
+        self.assertEqual(slip.payment_method, Payslip.Method.CASH)
+        self.assertEqual(Expense.objects.count(), 1)
+        printed = self.client.get(reverse("payslip", args=[slip.pk]))
+        self.assertContains(printed, "Balance owed")
 
     def test_recalculate_uses_new_rate_and_keeps_adjustments(self):
         employee = self.employee(user=self.cashier, pay_type=Employee.PayType.DAILY, pay_rate=Decimal("800"))

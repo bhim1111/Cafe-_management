@@ -44,7 +44,7 @@
       <a href="{% url 'addons' %}"><i class="fa-solid fa-wand-magic-sparkles"></i> Product options</a>
       <a href="{% url 'inventory' %}"><i class="fa-solid fa-boxes-stacked"></i> Inventory</a>
       <a href="{% url 'expenses' %}"><i class="fa-solid fa-wallet"></i> Expenses</a>
-      <a href="{% url 'hr' %}" class="{% if request.resolver_match.url_name == 'hr' or request.resolver_match.url_name == 'employee-add' or request.resolver_match.url_name == 'employee-edit' %}active{% endif %}"><i class="fa-solid fa-id-card"></i> HR · Employees</a>
+      <a href="{% url 'hr' %}" class="{% if request.resolver_match.url_name == 'hr' or request.resolver_match.url_name == 'employee-salary' or request.resolver_match.url_name == 'employee-add' or request.resolver_match.url_name == 'employee-edit' %}active{% endif %}"><i class="fa-solid fa-id-card"></i> HR · Employees</a>
       <a href="{% url 'payroll' %}" class="{% if request.resolver_match.url_name == 'payroll' or request.resolver_match.url_name == 'payslip' or request.resolver_match.url_name == 'payslip-edit' %}active{% endif %}"><i class="fa-solid fa-money-check-dollar"></i> Payroll</a>
       {% endif %}
       {% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' or staff_role == 'cashier' %}<a href="{% url 'cash-closing' %}" class="{% if request.resolver_match.url_name == 'cash-closing' %}active{% endif %}"><i class="fa-solid fa-cash-register"></i> Cash closing</a>{% endif %}

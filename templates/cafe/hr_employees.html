@@ -7,10 +7,11 @@
   <div class="d-flex gap-2 flex-wrap"><a class="btn btn-light" href="{% url 'payroll' %}"><i class="fa-solid fa-money-check-dollar me-2"></i>Payroll</a><a class="btn btn-coffee" href="{% url 'employee-add' %}"><i class="fa-solid fa-user-plus me-2"></i>Add employee</a></div>
 </div>
 
-<div class="hr-summary">
+<div class="hr-summary hr-summary-4">
   <div><span class="summary-icon paid"><i class="fa-solid fa-user-check"></i></span><div><small>Current employees</small><strong>{{ active_count }}</strong></div></div>
   <div><span class="summary-icon"><i class="fa-solid fa-sack-dollar"></i></span><div><small>Monthly salaries (fixed)</small><strong>{{ cafe_brand.currency }} {{ monthly_salaries|floatformat:2 }}</strong></div></div>
   <a href="{% url 'payroll' %}"><span class="summary-icon"><i class="fa-solid fa-calendar-check"></i></span><div><small>{{ current_month|date:"F" }} payroll</small><strong>{{ paid_this_month|length }} of {{ active_count }} paid</strong></div></a>
+  <div><span class="summary-icon unpaid"><i class="fa-solid fa-hourglass-half"></i></span><div><small>Salary still owed</small><strong>{{ cafe_brand.currency }} {{ total_owed|floatformat:2 }}</strong></div></div>
 </div>
 
 <nav class="order-tabs mb-3" aria-label="Employee filter">
@@ -19,21 +20,22 @@
 </nav>
 
 <section class="panel-card"><div class="table-responsive"><table class="table data-table">
-  <thead><tr><th>Employee</th><th>Position</th><th>Phone</th><th>Joined</th><th>Pay</th><th>Staff login</th><th>{{ current_month|date:"M" }} salary</th><th></th></tr></thead>
+  <thead><tr><th>Employee</th><th>Position</th><th>Phone</th><th>Joined</th><th>Pay</th><th>Staff login</th><th>{{ current_month|date:"M" }} salary</th><th class="text-end">Owed</th><th></th></tr></thead>
   <tbody>
   {% for employee in employees %}
     <tr>
-      <td><strong>{{ employee.full_name }}</strong>{% if not employee.is_active %} <span class="status status-cancelled">Left</span>{% endif %}</td>
+      <td><a class="payroll-employee-link" href="{% url 'employee-salary' employee.pk %}"><strong>{{ employee.full_name }}</strong></a>{% if not employee.is_active %} <span class="status status-cancelled">Left</span>{% endif %}</td>
       <td>{{ employee.position|default:"—" }}</td>
       <td>{{ employee.phone|default:"—" }}</td>
       <td>{{ employee.joined_on|date:"d M Y" }}</td>
       <td>{{ cafe_brand.currency }} {{ employee.pay_rate|floatformat:2 }} <small class="muted">{{ employee.pay_rate_label }}</small></td>
       <td>{% if employee.user %}{{ employee.user.get_username }}{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td>{% if employee.pk in paid_this_month %}<span class="status status-ready">Paid</span>{% elif employee.is_active %}<span class="status status-pending">Not paid</span>{% else %}—{% endif %}</td>
-      <td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'employee-edit' employee.pk %}">Edit</a><form method="post" action="{% url 'employee-delete' employee.pk %}" class="d-inline ms-1" onsubmit="return confirm('Delete {{ employee.full_name|escapejs }} permanently? This cannot be undone.');">{% csrf_token %}<button class="btn btn-sm btn-light text-danger">Delete</button></form></td>
+      <td>{% if employee.pk in paid_this_month %}<span class="status status-ready">Paid</span>{% elif employee.pk in part_paid_this_month %}<span class="status status-partial">Part paid</span>{% elif employee.is_active %}<span class="status status-pending">Not paid</span>{% else %}—{% endif %}</td>
+      <td class="text-end">{% if employee.salary_owed %}<a class="payroll-due" href="{% url 'employee-salary' employee.pk %}">{{ cafe_brand.currency }} {{ employee.salary_owed|floatformat:2 }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'employee-salary' employee.pk %}">Salary record</a> <a class="btn btn-sm btn-light" href="{% url 'employee-edit' employee.pk %}">Edit</a><form method="post" action="{% url 'employee-delete' employee.pk %}" class="d-inline ms-1" onsubmit="return confirm('Delete {{ employee.full_name|escapejs }} permanently? This cannot be undone.');">{% csrf_token %}<button class="btn btn-sm btn-light text-danger">Delete</button></form></td>
     </tr>
   {% empty %}
-    <tr><td colspan="8" class="empty-state">No employees yet. Add your team to start running payroll.</td></tr>
+    <tr><td colspan="9" class="empty-state">No employees yet. Add your team to start running payroll.</td></tr>
   {% endfor %}
   </tbody>
 </table></div></section>

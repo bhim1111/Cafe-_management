@@ -977,6 +977,7 @@ class Employee(TenantOwnedModel):
 class Payslip(TenantOwnedModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
+        PARTIAL = "partial", "Part paid"
         PAID = "paid", "Paid"
 
     class Method(models.TextChoices):
@@ -1006,6 +1007,12 @@ class Payslip(TenantOwnedModel):
         help_text="Salary advance, unpaid leave, SSF/tax or other deductions.",
     )
     net_pay = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
+    amount_paid = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0"),
+        help_text="Total of the payments made against this payslip so far.",
+    )
     note = models.CharField(max_length=255, blank=True)
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.DRAFT)
     payment_method = models.CharField(max_length=10, choices=Method.choices, blank=True)
@@ -1040,11 +1047,55 @@ class Payslip(TenantOwnedModel):
         return self.status == self.Status.PAID
 
     @property
+    def is_partly_paid(self):
+        return self.status == self.Status.PARTIAL
+
+    @property
+    def has_payments(self):
+        return self.amount_paid > 0
+
+    @property
+    def balance(self):
+        """Salary still owed on this payslip."""
+        return max(self.net_pay - self.amount_paid, Decimal("0"))
+
+    @property
     def gross_pay(self):
         return self.base_pay + self.allowances
 
     def __str__(self):
         return f"{self.employee} · {self.period_start:%B %Y}"
+
+
+class PayslipPayment(TenantOwnedModel):
+    """One salary payment against a payslip. A payslip can be paid in several parts."""
+
+    payslip = models.ForeignKey(Payslip, on_delete=models.CASCADE, related_name="payments")
+    amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    method = models.CharField(max_length=10, choices=Payslip.Method.choices)
+    paid_at = models.DateTimeField(default=timezone.now)
+    paid_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="salary_payments",
+    )
+    note = models.CharField(max_length=120, blank=True)
+    expense = models.OneToOneField(
+        "Expense",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="salary_payment",
+    )
+
+    class Meta:
+        ordering = ["-paid_at", "-id"]
+        verbose_name = "salary payment"
+
+    def __str__(self):
+        return f"{self.payslip} · {self.amount}"
 
 
 class LoyaltySettings(TenantOwnedModel):

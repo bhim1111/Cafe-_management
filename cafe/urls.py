@@ -80,6 +80,7 @@ urlpatterns = [
     path("c/<slug:slug>/orders/<int:pk>/", portal_views.PortalOrderDetailView.as_view(), name="portal-order"),
     path("hr/", hr_views.EmployeeListView.as_view(), name="hr"),
     path("hr/add/", hr_views.EmployeeCreateView.as_view(), name="employee-add"),
+    path("hr/<int:pk>/", hr_views.EmployeeSalaryView.as_view(), name="employee-salary"),
     path("hr/<int:pk>/edit/", hr_views.EmployeeUpdateView.as_view(), name="employee-edit"),
     path("hr/<int:pk>/delete/", hr_views.EmployeeDeleteView.as_view(), name="employee-delete"),
     path("payroll/", hr_views.PayrollView.as_view(), name="payroll"),

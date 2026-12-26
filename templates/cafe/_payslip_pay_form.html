@@ -1,0 +1,5 @@
+<form method="post" action="{% url 'payslip-action' slip.pk %}" class="payroll-pay-form">{% csrf_token %}<input type="hidden" name="action" value="pay">{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <label class="payroll-amount" title="Amount to pay now. Pay less to leave a balance owed."><span>{{ cafe_brand.currency }}</span><input type="number" name="amount" value="{{ slip.balance|floatformat:'2u' }}" min="0.01" max="{{ slip.balance|floatformat:'2u' }}" step="0.01" inputmode="decimal" aria-label="Amount to pay {{ slip.employee.full_name }}" required></label>
+  <select name="method" class="form-select form-select-sm" aria-label="Payment method">{% for value, label in payment_methods %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+  <button class="btn btn-sm btn-coffee">Pay</button>
+</form>

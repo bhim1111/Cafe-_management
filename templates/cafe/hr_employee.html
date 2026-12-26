@@ -1,0 +1,65 @@
+{% extends "cafe/base.html" %}
+{% block title %}{{ employee.full_name }} · Salary record · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> HR <span>/</span> <b class="crumb-page">{{ employee.full_name }}</b>{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">SALARY RECORD</p><h1>{{ employee.full_name }}</h1><p class="muted">{% if employee.position %}{{ employee.position }} · {% endif %}{{ employee.get_pay_type_display }} · {{ cafe_brand.currency }} {{ employee.pay_rate|floatformat:2 }} {{ employee.pay_rate_label }} · Joined {{ employee.joined_on|date:"d M Y" }}{% if not employee.is_active %} · <span class="status status-cancelled">Left</span>{% endif %}</p></div>
+  <div class="d-flex gap-2 flex-wrap"><a class="btn btn-light" href="{% url 'hr' %}"><i class="fa-solid fa-arrow-left me-2"></i>Employees</a><a class="btn btn-light" href="{% url 'employee-edit' employee.pk %}"><i class="fa-solid fa-pen me-2"></i>Edit</a><a class="btn btn-coffee" href="{% url 'payroll' %}"><i class="fa-solid fa-money-check-dollar me-2"></i>Payroll</a></div>
+</div>
+
+<div class="hr-summary">
+  <div><span class="summary-icon"><i class="fa-solid fa-file-invoice-dollar"></i></span><div><small>Total net pay</small><strong>{{ cafe_brand.currency }} {{ totals.earned|floatformat:2 }}</strong></div></div>
+  <div><span class="summary-icon paid"><i class="fa-solid fa-circle-check"></i></span><div><small>Paid so far</small><strong>{{ cafe_brand.currency }} {{ totals.paid|floatformat:2 }}</strong></div></div>
+  <div class="{% if totals.owed %}salary-owed-card{% endif %}"><span class="summary-icon unpaid"><i class="fa-solid fa-hourglass-half"></i></span><div><small>Still owed</small><strong>{{ cafe_brand.currency }} {{ totals.owed|floatformat:2 }}</strong></div></div>
+</div>
+
+{% if outstanding %}
+<section class="panel-card mb-3">
+  <div class="panel-header"><div><h2>Pay what is owed</h2><p>Pay the full balance or only part of it. Whatever is left stays on this record.</p></div></div>
+  <div class="salary-owed-list">
+    {% for slip in outstanding %}
+    <div class="salary-owed-row">
+      <div><strong>{{ slip.period_start|date:"F Y" }}</strong><small class="d-block muted">Net {{ slip.net_pay|floatformat:2 }}{% if slip.has_payments %} · paid {{ slip.amount_paid|floatformat:2 }}{% endif %}</small><small class="d-block payroll-due">Due {{ cafe_brand.currency }} {{ slip.balance|floatformat:2 }}</small></div>
+      {% url 'employee-salary' employee.pk as next_url %}{% include "cafe/_payslip_pay_form.html" with next_url=next_url %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="panel-card mb-3"><div class="panel-header"><h2>Payslips</h2></div><div class="table-responsive"><table class="table data-table">
+  <thead><tr><th>Month</th><th class="text-end">Net pay</th><th class="text-end">Paid</th><th class="text-end">Balance</th><th>Status</th><th class="text-end"></th></tr></thead>
+  <tbody>
+  {% for slip in payslips %}
+    <tr>
+      <td><strong>{{ slip.period_start|date:"F Y" }}</strong>{% if slip.note %}<small class="d-block muted">{{ slip.note }}</small>{% endif %}</td>
+      <td class="text-end">{{ slip.net_pay|floatformat:2 }}</td>
+      <td class="text-end">{{ slip.amount_paid|floatformat:2 }}</td>
+      <td class="text-end">{% if slip.is_paid %}<span class="muted">—</span>{% else %}<strong class="payroll-due">{{ slip.balance|floatformat:2 }}</strong>{% endif %}</td>
+      <td>{% if slip.is_paid %}<span class="status status-ready">Paid</span>{% elif slip.is_partly_paid %}<span class="status status-partial">Part paid</span>{% else %}<span class="status status-pending">Draft</span>{% endif %}</td>
+      <td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'payslip' slip.pk %}" title="View payslip"><i class="fa-solid fa-eye"></i></a> <a class="btn btn-sm btn-light" href="{% url 'payroll' %}?month={{ slip.period_start|date:'Y-m' }}">Payroll</a></td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6" class="empty-state">No payslips yet. Create them on the <a class="text-link" href="{% url 'payroll' %}">Payroll page</a>.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></section>
+
+<section class="panel-card"><div class="panel-header"><h2>Payment history</h2></div><div class="table-responsive"><table class="table data-table">
+  <thead><tr><th>Date</th><th>For month</th><th class="text-end">Amount</th><th>Method</th><th>Paid by</th><th></th></tr></thead>
+  <tbody>
+  {% for payment in payments %}
+    <tr>
+      <td>{{ payment.paid_at|date:"d M Y, g:i A" }}</td>
+      <td>{{ payment.payslip.period_start|date:"F Y" }}</td>
+      <td class="text-end"><strong>{{ cafe_brand.currency }} {{ payment.amount|floatformat:2 }}</strong></td>
+      <td>{{ payment.get_method_display }}</td>
+      <td>{% if payment.paid_by %}{{ payment.paid_by.get_full_name|default:payment.paid_by.get_username }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="text-end">{% if forloop.first %}<form method="post" action="{% url 'payslip-action' payment.payslip_id %}" class="d-inline" onsubmit="return confirm('Undo the last payment of {{ payment.payslip.period_start|date:'F Y' }}? Its expense entry will be removed.')">{% csrf_token %}<input type="hidden" name="action" value="undo"><input type="hidden" name="next" value="{% url 'employee-salary' employee.pk %}"><button class="btn btn-sm btn-light">Undo</button></form>{% endif %}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6" class="empty-state">No salary payments yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></section>
+{% endblock %}

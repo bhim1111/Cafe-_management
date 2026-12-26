@@ -7,18 +7,21 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import reverse
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
 
 from .forms import EmployeeForm, PayslipForm
-from .models import Employee, Payslip
+from .models import Employee, Payslip, PayslipPayment
 from .payroll import (
     base_pay_for,
+    employee_balances,
     generate_payslips,
     mark_payslip_paid,
     month_start,
     next_month,
+    parse_amount,
     parse_month,
     refresh_from_attendance,
     undo_payslip_payment,
@@ -62,7 +65,16 @@ class EmployeeListView(ManagerRequiredMixin, ListView):
                     "employee_id", flat=True
                 )
             ),
+            part_paid_this_month=set(
+                Payslip.objects.filter(period_start=current, status=Payslip.Status.PARTIAL).values_list(
+                    "employee_id", flat=True
+                )
+            ),
         )
+        balances = employee_balances()
+        for employee in context["employees"]:
+            employee.salary_owed = balances.get(employee.pk, Decimal("0"))
+        context["total_owed"] = sum(balances.values(), Decimal("0"))
         return context
 
 
@@ -99,6 +111,36 @@ class EmployeeUpdateView(ManagerRequiredMixin, UpdateView):
         return reverse("hr")
 
 
+class EmployeeSalaryView(ManagerRequiredMixin, DetailView):
+    """One employee's salary record: every payslip, every payment and what is still owed."""
+
+    model = Employee
+    template_name = "cafe/hr_employee.html"
+    context_object_name = "employee"
+
+    def get_queryset(self):
+        return Employee.objects.select_related("user")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        payslips = list(self.object.payslips.all())
+        payments = list(
+            PayslipPayment.objects.filter(payslip__employee=self.object).select_related("payslip", "paid_by")
+        )
+        context.update(
+            payslips=payslips,
+            payments=payments,
+            outstanding=[slip for slip in payslips if not slip.is_paid and slip.balance > 0],
+            totals={
+                "earned": sum((slip.net_pay for slip in payslips), Decimal("0")),
+                "paid": sum((slip.amount_paid for slip in payslips), Decimal("0")),
+                "owed": sum((slip.balance for slip in payslips if not slip.is_paid), Decimal("0")),
+            },
+            payment_methods=Payslip.Method.choices,
+        )
+        return context
+
+
 class PayrollView(ManagerRequiredMixin, TemplateView):
     template_name = "cafe/payroll.html"
 
@@ -111,9 +153,16 @@ class PayrollView(ManagerRequiredMixin, TemplateView):
             "gross": sum((slip.gross_pay for slip in payslips), Decimal("0")),
             "deductions": sum((slip.deductions for slip in payslips), Decimal("0")),
             "net": sum((slip.net_pay for slip in payslips), Decimal("0")),
-            "paid": sum((slip.net_pay for slip in payslips if slip.is_paid), Decimal("0")),
+            "paid": sum((slip.amount_paid for slip in payslips), Decimal("0")),
         }
-        totals["unpaid"] = totals["net"] - totals["paid"]
+        totals["unpaid"] = sum((slip.balance for slip in payslips if not slip.is_paid), Decimal("0"))
+        earlier = (
+            Payslip.objects.filter(period_start__lt=start)
+            .exclude(status=Payslip.Status.PAID)
+            .select_related("employee")
+            .order_by("period_start", "employee__full_name")
+        )
+        earlier_owed = [slip for slip in earlier if slip.balance > 0]
         context.update(
             month=start,
             month_value=f"{start:%Y-%m}",
@@ -123,6 +172,8 @@ class PayrollView(ManagerRequiredMixin, TemplateView):
             payslips=payslips,
             totals=totals,
             draft_count=sum(1 for slip in payslips if not slip.is_paid),
+            earlier_owed=earlier_owed,
+            earlier_owed_total=sum((slip.balance for slip in earlier_owed), Decimal("0")),
             missing_employees=Employee.objects.filter(is_active=True, joined_on__lt=next_month(start)).exclude(
                 pk__in=[slip.employee_id for slip in payslips]
             ),
@@ -168,14 +219,14 @@ class PayslipUpdateView(ManagerRequiredMixin, UpdateView):
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
         if self.object.is_paid:
-            messages.error(request, "Paid payslips cannot be edited. Undo the payment first.")
+            messages.error(request, "Fully paid payslips cannot be edited. Undo the last payment first.")
             return redirect(_payroll_url(self.object.period_start))
         return super().get(request, *args, **kwargs)
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
         if self.object.is_paid:
-            messages.error(request, "Paid payslips cannot be edited. Undo the payment first.")
+            messages.error(request, "Fully paid payslips cannot be edited. Undo the last payment first.")
             return redirect(_payroll_url(self.object.period_start))
         return super().post(request, *args, **kwargs)
 
@@ -200,37 +251,56 @@ class PayslipUpdateView(ManagerRequiredMixin, UpdateView):
 
 
 class PayslipActionView(ManagerRequiredMixin, View):
+    def redirect_back(self, request, payslip):
+        target = request.POST.get("next", "")
+        if target and url_has_allowed_host_and_scheme(target, {request.get_host()}, request.is_secure()):
+            return redirect(target)
+        return redirect(_payroll_url(payslip.period_start))
+
     def post(self, request, pk):
         payslip = get_object_or_404(Payslip.objects.select_related("employee"), pk=pk)
         action = request.POST.get("action")
         name = payslip.employee.full_name
         try:
             if action == "pay":
-                mark_payslip_paid(payslip.pk, request.POST.get("method", ""), request.user)
-                messages.success(request, f"{name}'s salary is marked paid and recorded under Expenses.")
+                amount = parse_amount(request.POST.get("amount"))
+                slip, payment = mark_payslip_paid(
+                    payslip.pk, request.POST.get("method", ""), request.user, amount=amount, note=request.POST.get("note", "")
+                )
+                if slip.is_paid:
+                    messages.success(request, f"{name}'s {slip.period_start:%B} salary is fully paid and recorded under Expenses.")
+                else:
+                    messages.success(
+                        request,
+                        f"Paid {payment.amount:,.2f} to {name}. {slip.balance:,.2f} is still owed for "
+                        f"{slip.period_start:%B} and is kept on {name}'s salary record.",
+                    )
             elif action == "undo":
-                undo_payslip_payment(payslip.pk)
-                messages.success(request, f"Payment for {name} was undone and its expense removed.")
+                slip, removed = undo_payslip_payment(payslip.pk)
+                if removed:
+                    messages.success(request, f"The payment of {removed:,.2f} to {name} was undone and its expense removed.")
+                else:
+                    messages.success(request, f"{name}'s payslip is back to draft.")
             elif action == "recalculate":
                 with transaction.atomic():
                     locked = Payslip.objects.select_for_update().select_related("employee").get(pk=payslip.pk)
                     if locked.is_paid:
-                        raise ValidationError("Paid payslips cannot be recalculated.")
+                        raise ValidationError("Fully paid payslips cannot be recalculated.")
                     refresh_from_attendance(locked)
                     locked.save()
                 messages.success(request, f"{name}'s payslip was recalculated from the current rate and attendance.")
             elif action == "delete":
                 with transaction.atomic():
                     locked = Payslip.objects.select_for_update().get(pk=payslip.pk)
-                    if locked.is_paid:
-                        raise ValidationError("Paid payslips cannot be deleted. Undo the payment first.")
+                    if locked.has_payments or locked.is_paid:
+                        raise ValidationError("Payslips with payments cannot be deleted. Undo the payments first.")
                     locked.delete()
                 messages.success(request, f"Draft payslip for {name} deleted.")
             else:
                 messages.error(request, "Unknown payslip action.")
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
-        return redirect(_payroll_url(payslip.period_start))
+        return self.redirect_back(request, payslip)
 
 
 class EmployeeDeleteView(ManagerRequiredMixin, SafeDeleteView):
