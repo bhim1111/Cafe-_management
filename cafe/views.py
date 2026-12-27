@@ -1373,7 +1373,7 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
             "manager",
             "cashier",
         }
-        context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager"}
+        context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_add_items"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_mark_served"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
@@ -1506,7 +1506,7 @@ class OrderDetailView(TransactionStaffRequiredMixin, DetailView):
             "manager",
             "cashier",
         }
-        context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager"}
+        context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_add_items"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_mark_served"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
@@ -2828,8 +2828,10 @@ class AddOrderItemsView(CafeRoleRequiredMixin, View):
         )
 
 
-class OrderItemCancelView(ManagerRequiredMixin, View):
-    """Take an item that was not served off an unpaid order."""
+class OrderItemCancelView(CafeRoleRequiredMixin, View):
+    """Take an item that was not served off an unpaid order (front-of-house staff)."""
+
+    allowed_roles = ("admin", "manager", "cashier", "waiter")
 
     def post(self, request, pk):
         item = get_object_or_404(OrderItem, pk=pk)

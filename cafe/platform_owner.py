@@ -182,3 +182,50 @@ def add_cafe_admin(restaurant_id, *, username, password="", email="", user=None)
         StaffProfile.objects.create(user=account, role=StaffProfile.Role.ADMIN)
         _log(restaurant.pk, SubscriptionEvent.Kind.ACTIVATED, f"Admin account added: {how}.", user)
     return account
+
+
+def delete_cafe(restaurant_id, *, confirm_name, user=None):
+    """Delete a cafe for good: every record it owns, then its staff logins.
+
+    Records are linked with PROTECT in places (an order item protects its
+    product, a payment its order), so tables are emptied in passes until
+    nothing of the cafe is left. It all runs in one transaction: if anything
+    cannot be removed, nothing is.
+    """
+    from django.apps import apps
+    from django.contrib.auth import get_user_model
+    from django.db.models import ProtectedError
+
+    restaurant = Restaurant.objects.get(pk=restaurant_id)
+    if confirm_name.strip() != restaurant.name:
+        raise ValidationError("Type the cafe's name exactly as shown to confirm.")
+    staff_user_ids = list(
+        StaffProfile.all_objects.filter(restaurant_id=restaurant_id).values_list("user_id", flat=True)
+    )
+    owned = [
+        (model, field.name)
+        for model in apps.get_models()
+        if model is not Restaurant
+        for field in model._meta.get_fields()
+        if field.is_relation and (field.many_to_one or field.one_to_one) and field.concrete
+        and field.related_model is Restaurant
+    ]
+    with restaurant_context(restaurant_id), transaction.atomic():
+        remaining = owned
+        while remaining:
+            blocked = []
+            for model, field_name in remaining:
+                rows = model._base_manager.filter(**{field_name: restaurant_id})
+                try:
+                    with transaction.atomic():
+                        rows.delete()
+                except ProtectedError:
+                    blocked.append((model, field_name))
+            if len(blocked) == len(remaining):
+                names = ", ".join(sorted(str(model._meta.verbose_name_plural) for model, _ in blocked))
+                raise ValidationError(f"Could not delete these records: {names}.")
+            remaining = blocked
+        restaurant.delete()
+        # Staff logins belonged only to this cafe; never remove a platform owner account.
+        get_user_model().objects.filter(pk__in=staff_user_ids, is_superuser=False).delete()
+    return restaurant.name

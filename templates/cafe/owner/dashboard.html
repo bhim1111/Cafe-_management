@@ -2,7 +2,7 @@
 {% load humanize %}
 {% block title %}All cafes{% endblock %}
 {% block content %}
-<div class="owner-heading"><div><p class="eyebrow">YOUR BUSINESS</p><h1>All cafes</h1><p class="muted">Every cafe using your POS. Switch a cafe off to lock out all its staff, and on again to let them back in. Nothing is deleted.</p></div><a class="btn btn-coffee" href="{% url 'owner-cafe-new' %}"><i class="fa-solid fa-plus me-1"></i> Add cafe</a></div>
+<div class="owner-heading"><div><p class="eyebrow">YOUR BUSINESS</p><h1>All cafes</h1><p class="muted">Every cafe using your POS. Switch a cafe off to lock out all its staff and on again to let them back in; its records are kept. The bin button deletes a cafe and all its records for good.</p></div><a class="btn btn-coffee" href="{% url 'owner-cafe-new' %}"><i class="fa-solid fa-plus me-1"></i> Add cafe</a></div>
 
 <div class="owner-stats">
   <div class="owner-stat"><small>Cafes</small><strong>{{ total }}</strong><span>All workspaces</span></div>
@@ -40,7 +40,9 @@
             {% else %}<span class="small muted">Add an admin first</span>{% endif %}
           </form>
         </td>
-        <td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'owner-cafe' row.restaurant.pk %}">Manage</a></td>
+        <td class="text-end text-nowrap"><a class="btn btn-sm btn-light" href="{% url 'owner-cafe' row.restaurant.pk %}">Manage</a>
+          <form method="post" class="d-inline" data-delete-cafe data-cafe-name="{{ row.restaurant.name }}">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="restaurant" value="{{ row.restaurant.pk }}"><input type="hidden" name="confirm_name" value="">{% if state_filter %}<input type="hidden" name="state" value="{{ state_filter }}">{% endif %}<button class="btn btn-sm btn-outline-danger" aria-label="Delete {{ row.restaurant.name }}"><i class="fa-solid fa-trash"></i></button></form>
+        </td>
       </tr>
     {% empty %}
       <tr><td colspan="7" class="text-center muted py-4">No cafes match.</td></tr>
@@ -48,4 +50,18 @@
     </tbody>
   </table></div>
 </section>
+<script>
+document.querySelectorAll("[data-delete-cafe]").forEach((form) => {
+  form.addEventListener("submit", (event) => {
+    const name = form.dataset.cafeName;
+    const typed = window.prompt(`Delete ${name} for good?\n\nThis removes the cafe, its staff logins and ALL its records: orders, bills, customers, menu, stock and payroll. It cannot be undone.\n\nType the cafe's name to confirm:`);
+    if (typed === null || typed.trim() !== name) {
+      event.preventDefault();
+      if (typed !== null) window.alert("The name didn't match, so nothing was deleted.");
+      return;
+    }
+    form.querySelector("[name=confirm_name]").value = typed.trim();
+  });
+});
+</script>
 {% endblock %}

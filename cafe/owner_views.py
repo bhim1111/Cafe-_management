@@ -94,6 +94,19 @@ STATE_LABELS = {
 }
 
 
+def _delete(request, restaurant, confirm_name):
+    """Delete a cafe and all its records. Returns True when it was deleted."""
+    try:
+        name = platform_owner.delete_cafe(restaurant.pk, confirm_name=confirm_name, user=request.user)
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+        return False
+    if request.session.get("restaurant_id") == restaurant.pk:
+        request.session.pop("restaurant_id", None)
+    messages.success(request, f"{name} and all its records were deleted.")
+    return True
+
+
 def _switch(request, restaurant, action, reason=""):
     """Run an activate/deactivate action and add the message. Returns True when it worked."""
     try:
@@ -189,7 +202,10 @@ class OwnerDashboardView(OwnerRequiredMixin, View):
     def post(self, request):
         """Quick switch from the list: activate or deactivate one cafe."""
         restaurant = get_object_or_404(Restaurant, pk=request.POST.get("restaurant", "") or 0)
-        if not _switch(request, restaurant, request.POST.get("action", "")):
+        action = request.POST.get("action", "")
+        if action == "delete":
+            _delete(request, restaurant, request.POST.get("confirm_name", ""))
+        elif not _switch(request, restaurant, action):
             messages.error(request, "Unknown action.")
         back = reverse("owner-dashboard")
         state = request.POST.get("state", "")
@@ -248,6 +264,10 @@ class OwnerCafeView(OwnerRequiredMixin, View):
         action = request.POST.get("action", "")
         if action in {"activate", "reactivate"}:
             _switch(request, restaurant, "activate")
+            return redirect("owner-cafe", pk=restaurant.pk)
+        if action == "delete":
+            if _delete(request, restaurant, request.POST.get("confirm_name", "")):
+                return redirect("owner-dashboard")
             return redirect("owner-cafe", pk=restaurant.pk)
         if action == "open":
             if StaffProfile.all_objects.filter(user=request.user).exists():

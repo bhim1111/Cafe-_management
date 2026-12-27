@@ -3867,6 +3867,56 @@ class OwnerConsoleTests(TestCase):
         )
         self.assertEqual(kinds, ["suspended", "activated"])
 
+    def test_owner_deletes_a_cafe_and_all_its_records(self):
+        from .models import Category, Customer, OrderItem, Payment, Product
+
+        with restaurant_context(self.cafe.pk):
+            CafeSettings.objects.get_or_create(restaurant=self.cafe, defaults={"name": "Owner Test Cafe"})
+            category = Category.objects.create(name="Tea")
+            tea = Product.objects.create(category=category, name="Milk tea", price=Decimal("50"), stock_quantity=20)
+            customer = Customer.objects.create(name="Ram", phone="9800000001")
+            CafeTable.objects.create(number=1, seats=2)
+            order = create_paid_order(
+                cart=[{"product_id": tea.pk, "quantity": 2}],
+                order_type=Order.Type.TAKEAWAY,
+                payment_method="cash",
+                amount_received="100",
+                discount="0",
+                notes="",
+                staff=self.cafe_admin,
+                customer_id=customer.pk,
+            )
+        with restaurant_context(self.other.pk):
+            other_category = Category.objects.create(name="Coffee")
+        self.client.force_login(self.owner)
+
+        wrong = self.client.post(
+            reverse("owner-dashboard"), {"restaurant": self.cafe.pk, "action": "delete", "confirm_name": "owner test"}
+        )
+        self.assertEqual(wrong.status_code, 302)
+        self.assertTrue(Restaurant.objects.filter(pk=self.cafe.pk).exists())
+        self.assertTrue(Order.all_objects.filter(pk=order.pk).exists())
+
+        page = self.client.get(self.cafe_url())
+        self.assertContains(page, "Delete cafe and all records")
+        response = self.client.post(self.cafe_url(), {"action": "delete", "confirm_name": "Owner Test Cafe"}, follow=True)
+        self.assertRedirects(response, reverse("owner-dashboard"))
+        self.assertContains(response, "Owner Test Cafe and all its records were deleted.")
+        self.assertFalse(Restaurant.objects.filter(pk=self.cafe.pk).exists())
+        for model in (Order, OrderItem, Payment, Product, Category, Customer, CafeTable, StaffProfile, RestaurantSubscription):
+            self.assertFalse(model.all_objects.filter(restaurant_id=self.cafe.pk).exists(), model.__name__)
+        self.assertFalse(get_user_model().objects.filter(pk__in=[self.cafe_admin.pk, self.cafe_waiter.pk]).exists())
+        # The platform owner and the other cafe are untouched.
+        self.assertTrue(get_user_model().objects.filter(pk=self.owner.pk).exists())
+        self.assertTrue(Category.all_objects.filter(pk=other_category.pk).exists())
+        self.assertTrue(StaffProfile.all_objects.filter(user__username="second-admin").exists())
+
+    def test_cafe_staff_cannot_delete_a_cafe(self):
+        self.client.force_login(self.cafe_admin)
+        response = self.client.post(self.cafe_url(), {"action": "delete", "confirm_name": "Owner Test Cafe"})
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Restaurant.objects.filter(pk=self.cafe.pk).exists())
+
     def test_quick_switch_from_the_cafe_list(self):
         self.client.force_login(self.owner)
         response = self.client.post(
@@ -4802,7 +4852,8 @@ class CustomerCreditBillingTests(TestCase):
         self.client.force_login(self.cashier)
         page = self.client.get(reverse("order-detail", args=[order.pk]))
         self.assertContains(page, reverse("order-item-served", args=[thakali.pk]))
-        self.assertNotContains(page, reverse("order-item-cancel", args=[thakali.pk]))
+        # Cancel sits beside the Served box for front-of-house staff too.
+        self.assertContains(page, reverse("order-item-cancel", args=[thakali.pk]))
         response = self.client.post(
             reverse("order-item-served", args=[thakali.pk]), {"served": "on"}, HTTP_X_REQUESTED_WITH="fetch"
         )
@@ -4810,7 +4861,10 @@ class CustomerCreditBillingTests(TestCase):
         thakali.refresh_from_db()
         self.assertTrue(thakali.served)
         self.assertIsNotNone(thakali.served_at)
-        # Cashiers cannot cancel items.
+        # Kitchen staff cannot cancel items.
+        kitchen = get_user_model().objects.create_user(username="cancel-kitchen", password="long-safe-password")
+        StaffProfile.objects.create(user=kitchen, role=StaffProfile.Role.KITCHEN)
+        self.client.force_login(kitchen)
         self.assertEqual(self.client.post(reverse("order-item-cancel", args=[tea_line.pk])).status_code, 403)
 
         self.client.force_login(self.manager)
@@ -4899,6 +4953,11 @@ class CustomerCreditBillingTests(TestCase):
         self.assertContains(kot, "Masala tea")
         self.assertNotContains(kot, "Thakali set")
         self.assertNotContains(kot, "REPRINT")
+        # The waiter sees Cancel beside Served on each item that has not been served.
+        tea_line = order.items.get(product=tea)
+        self.assertContains(
+            self.client.get(reverse("order-detail", args=[order.pk])), reverse("order-item-cancel", args=[tea_line.pk])
+        )
 
         # Paid orders take no more items.
         collect_order_payment(order_id=order.pk, payment_method="cash", amount_received="660", staff=self.manager)
