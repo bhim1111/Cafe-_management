@@ -1410,6 +1410,45 @@ class POSWorkflowTests(TestCase):
         order.refresh_from_db()
         self.assertEqual(order.table, destination_table)
 
+    def test_waiter_can_add_a_table_and_transfer_an_order_but_not_edit_tables(self):
+        source_table = CafeTable.objects.create(number=31, name="Corner")
+        destination_table = CafeTable.objects.create(number=32, name="Garden")
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.DINE_IN,
+            discount="0",
+            notes="",
+            staff=self.staff,
+            table_id=source_table.pk,
+        )
+        waiter = get_user_model().objects.create_user(username="table-waiter", password="long-safe-password")
+        StaffProfile.objects.create(user=waiter, role=StaffProfile.Role.WAITER)
+        self.client.force_login(waiter)
+
+        page = self.client.get(reverse("tables"))
+        self.assertContains(page, reverse("table-add"))
+        self.assertContains(page, reverse("table-transfer", args=[order.pk]))
+        self.assertNotContains(page, reverse("table-edit", args=[source_table.pk]))
+
+        created = self.client.post(reverse("table-add"), {"name": "Terrace", "number": 33, "seats": 2, "is_active": "on"})
+        self.assertRedirects(created, reverse("tables"), fetch_redirect_response=False)
+        self.assertTrue(CafeTable.objects.filter(number=33, name="Terrace").exists())
+
+        moved = self.client.post(reverse("table-transfer", args=[order.pk]), {"table_id": destination_table.pk})
+        self.assertRedirects(moved, reverse("tables"))
+        order.refresh_from_db()
+        self.assertEqual(order.table, destination_table)
+
+        self.assertEqual(self.client.get(reverse("table-edit", args=[source_table.pk])).status_code, 403)
+
+        kitchen = get_user_model().objects.create_user(username="table-kitchen", password="long-safe-password")
+        StaffProfile.objects.create(user=kitchen, role=StaffProfile.Role.KITCHEN)
+        self.client.force_login(kitchen)
+        self.assertEqual(self.client.get(reverse("table-add")).status_code, 403)
+        self.assertEqual(
+            self.client.post(reverse("table-transfer", args=[order.pk]), {"table_id": source_table.pk}).status_code, 403
+        )
+
 
 class PageSmokeTests(TestCase):
     def setUp(self):

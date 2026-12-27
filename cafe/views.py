@@ -1816,7 +1816,9 @@ class POSServiceWorkerView(View):
         return response
 
 
-class TableCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
+class TableCreateView(TransactionStaffRequiredMixin, SavedMessageMixin, CreateView):
+    """Waiters and cashiers can add tables too; editing and removing them stays with managers."""
+
     model = CafeTable
     form_class = TableForm
     template_name = "cafe/form.html"
@@ -2953,7 +2955,9 @@ class PurchaseCreateView(ManagerRequiredMixin, View):
         return redirect("inventory")
 
 
-class TableTransferView(ManagerRequiredMixin, View):
+class TableTransferView(TransactionStaffRequiredMixin, View):
+    """Move an open dine-in order to a free table (any front-of-house staff)."""
+
     @transaction.atomic
     def post(self, request, pk):
         order = get_object_or_404(
