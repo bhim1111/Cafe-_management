@@ -84,6 +84,8 @@ from .services import (
     cash_sales_for_date,
     change_order_status,
     collect_order_payment,
+    parse_split_parts,
+    payment_method_totals,
     create_order_for_later_payment,
     create_paid_order,
     money,
@@ -2525,11 +2527,7 @@ class ReportsView(ManagerRequiredMixin, TemplateView):
                 .annotate(units=Sum("order_items__quantity"))
                 .order_by("-units", "name")[:10]
             ),
-            payments=(
-                Payment.objects.filter(order__in=orders, paid_amount__gt=0)
-                .values("method")
-                .annotate(total=Sum("paid_amount"), count=Count("id"))
-            ),
+            payments=payment_method_totals(Payment.objects.filter(order__in=orders)),
             inventory=Ingredient.objects.filter(is_active=True),
             credit_outstanding=Customer.objects.aggregate(total=Sum("credit_balance"))["total"] or Decimal("0"),
             previous_start=previous_start,
@@ -2721,6 +2719,9 @@ class OrderPaymentView(CafeRoleRequiredMixin, View):
                 amount_received=request.POST.get("amount_received", "0"),
                 customer_id=request.POST.get("customer_id") or None,
                 allow_partial_credit=request.POST.get("allow_partial_credit") == "on",
+                splits=parse_split_parts(request.POST.getlist("split_method"), request.POST.getlist("split_amount"))
+                if request.POST.get("payment_method") == Payment.Method.SPLIT
+                else None,
                 staff=request.user,
             )
         except ValidationError as exc:

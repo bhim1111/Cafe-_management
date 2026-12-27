@@ -33,6 +33,7 @@
 <div class="rc-rule rc-rule-solid"></div>
 {% if order.payment.is_settled %}
 <div class="rc-row"><span>Paid by</span><span>{{ order.payment.get_method_display }}</span></div>
+{% if order.payment.method == "split" %}{% for part in order.payment.parts.all %}<div class="rc-row"><span>&nbsp;&nbsp;{{ forloop.counter }}. {% if part.method == "credit" %}Credit{% else %}{{ part.get_method_display }}{% endif %}</span><span>{{ part.amount|floatformat:2 }}</span></div>{% endfor %}{% endif %}
 <div class="rc-row"><span>Paid</span><span>{{ order.payment.paid_amount|floatformat:2 }}</span></div>
 {% if order.payment.credit_due %}<div class="rc-row"><span>Added to customer credit</span><span>{{ order.payment.credit_due|floatformat:2 }}</span></div>{% endif %}
 {% if order.payment.method == 'cash' %}<div class="rc-row"><span>Cash received</span><span>{{ order.payment.amount_received|floatformat:2 }}</span></div><div class="rc-row"><span>Change</span><span>{{ order.payment.change|floatformat:2 }}</span></div>{% endif %}

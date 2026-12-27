@@ -220,6 +220,103 @@
 
     const method = () => methodField.value;
 
+    // ----- Split bill: one row per person, each with an amount and how they pay.
+    const splitBox = form.querySelector("[data-split-bill]");
+    const splitRows = form.querySelector("[data-split-rows]");
+    const splitTemplate = form.querySelector("[data-split-template]");
+    const splitLeft = form.querySelector("[data-split-left]");
+    const isSplit = () => method() === "split";
+    const cents = (value) => Math.round(Number(value || 0) * 100);
+    const rows = () => Array.from(splitRows?.querySelectorAll(".split-row") || []);
+
+    function splitNumbers() {
+      rows().forEach((row, index) => {
+        row.querySelector(".split-person").textContent = `Person ${index + 1}`;
+        row.querySelector("[data-split-remove]").hidden = rows().length <= 2;
+      });
+    }
+
+    function addSplitRow(methodValue) {
+      if (!splitTemplate) return null;
+      const row = splitTemplate.content.firstElementChild.cloneNode(true);
+      const select = row.querySelector("select");
+      if (methodValue && select.querySelector(`option[value="${methodValue}"]`)) select.value = methodValue;
+      splitRows.appendChild(row);
+      splitNumbers();
+      return row;
+    }
+
+    function splitEqually() {
+      const list = rows();
+      if (!list.length) return;
+      const share = Math.floor(cents(total) / list.length);
+      let left = cents(total);
+      list.forEach((row, index) => {
+        const value = index === list.length - 1 ? left : share;
+        left -= value;
+        row.querySelector('[name="split_amount"]').value = (value / 100).toFixed(2);
+      });
+    }
+
+    function splitCredit() {
+      if (!isSplit()) return 0;
+      return rows().reduce((sum, row) => (
+        row.querySelector("select").value === "credit" ? sum + cents(row.querySelector("input").value) : sum
+      ), 0) / 100;
+    }
+
+    function updateSplitLeft() {
+      if (!splitLeft) return true;
+      const paid = rows().reduce((sum, row) => sum + cents(row.querySelector("input").value), 0);
+      const left = cents(total) - paid;
+      if (left === 0) {
+        splitLeft.className = "split-left is-ok";
+        splitLeft.innerHTML = '<i class="fa-solid fa-circle-check"></i><span>The whole bill is covered.</span>';
+      } else if (left > 0) {
+        splitLeft.className = "split-left is-problem";
+        splitLeft.innerHTML = `<i class="fa-solid fa-circle-info"></i><span><strong>${fmt(left / 100)}</strong> still to pay.</span>`;
+      } else {
+        splitLeft.className = "split-left is-problem";
+        splitLeft.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i><span><strong>${fmt(-left / 100)}</strong> more than the bill.</span>`;
+      }
+      return left === 0;
+    }
+
+    if (splitRows) {
+      const methods = Array.from(splitTemplate.content.querySelectorAll("option")).map((option) => option.value);
+      addSplitRow(methods[0]);
+      addSplitRow(methods.find((value) => value !== "cash" && value !== "credit") || methods[0]);
+      splitEqually();
+      form.querySelector("[data-split-add]")?.addEventListener("click", () => {
+        const row = addSplitRow(methods[0]);
+        splitEqually();
+        row?.querySelector("input").focus();
+        updateCredit();
+      });
+      form.querySelector("[data-split-equal]")?.addEventListener("click", () => {
+        splitEqually();
+        updateCredit();
+      });
+      splitRows.addEventListener("click", (event) => {
+        const remove = event.target.closest("[data-split-remove]");
+        if (!remove || rows().length <= 2) return;
+        remove.closest(".split-row").remove();
+        splitNumbers();
+        splitEqually();
+        updateCredit();
+      });
+      splitRows.addEventListener("input", (event) => {
+        // Typing one person's share fills the last person with whatever is left.
+        const list = rows();
+        const row = event.target.closest(".split-row");
+        if (event.target.name === "split_amount" && row !== list[list.length - 1]) {
+          const others = list.slice(0, -1).reduce((sum, item) => sum + cents(item.querySelector("input").value), 0);
+          list[list.length - 1].querySelector("input").value = (Math.max(cents(total) - others, 0) / 100).toFixed(2);
+        }
+        updateCredit();
+      });
+    }
+
     function quickCashAmounts() {
       if (!Number.isFinite(total) || total <= 0) return [];
       const amounts = [total];
@@ -263,15 +360,24 @@
     function updatePaymentFields() {
       const isCredit = method() === "credit";
       const isCash = method() === "cash";
-      const isPartial = Boolean(partialCredit?.checked && !isCredit);
-      const showAmount = !isCredit && (isCash || isPartial);
+      const split = isSplit();
+      const isPartial = Boolean(partialCredit?.checked && !isCredit && !split);
+      const showAmount = !isCredit && !split && (isCash || isPartial);
+      const splitOnCredit = split && splitCredit() > 0;
       if (creditCustomer) {
-        creditCustomer.hidden = !(isCredit || isPartial);
-        if (customer) customer.required = isCredit || isPartial;
+        creditCustomer.hidden = !(isCredit || isPartial || splitOnCredit);
+        if (customer) customer.required = isCredit || isPartial || splitOnCredit;
       }
-      if (partialCreditLabel) partialCreditLabel.hidden = isCredit;
-      if (paymentOptions) paymentOptions.hidden = isCredit;
-      if (partialCredit && isCredit) partialCredit.checked = false;
+      if (splitBox) {
+        splitBox.hidden = !split;
+        splitBox.querySelectorAll("input, select").forEach((field) => {
+          field.disabled = !split;
+          if (field.name === "split_amount") field.required = split;
+        });
+      }
+      if (partialCreditLabel) partialCreditLabel.hidden = isCredit || split;
+      if (paymentOptions) paymentOptions.hidden = isCredit || split;
+      if (partialCredit && (isCredit || split)) partialCredit.checked = false;
       if (isCredit) {
         amount.value = "0";
       } else if (amount.disabled) {
@@ -302,6 +408,7 @@
 
     function creditNeeded() {
       if (method() === "credit") return total;
+      if (isSplit()) return splitCredit();
       if (partialCredit?.checked) {
         const paid = Number(amount.value);
         return Number.isFinite(paid) && paid > 0 && paid < total ? Math.round((total - paid) * 100) / 100 : 0;
@@ -311,7 +418,13 @@
 
     function updateCredit() {
       if (!creditStatus || !customer) return;
-      const usingCredit = method() === "credit" || Boolean(partialCredit?.checked);
+      const splitCovered = isSplit() ? updateSplitLeft() : true;
+      if (isSplit() && creditCustomer) {
+        const onCredit = splitCredit() > 0;
+        creditCustomer.hidden = !onCredit;
+        if (customer) customer.required = onCredit;
+      }
+      const usingCredit = method() === "credit" || Boolean(partialCredit?.checked) || splitCredit() > 0;
       const option = customer.selectedOptions[0];
       let ok = true;
       let html = "";
@@ -351,7 +464,7 @@
       creditStatus.className = `payment-credit-status${html ? (ok ? " is-ok" : " is-problem") : ""}`;
       if (creditEnable) creditEnable.hidden = !(usingCredit && fix);
       if (creditAsk) creditAsk.hidden = !(usingCredit && fix);
-      if (submitButton) submitButton.disabled = usingCredit && !ok;
+      if (submitButton) submitButton.disabled = (usingCredit && !ok) || !splitCovered;
     }
 
     function escapeText(value) {

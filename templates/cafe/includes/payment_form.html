@@ -14,8 +14,23 @@ Used by the Orders & Billing workspace and the order detail page.
    {% if cafe_brand.accept_card %}<label class="payment-method"><input type="radio" name="payment_method" value="card" required {% if not cafe_brand.accept_cash %}checked{% endif %}><span><i class="fa-solid fa-credit-card" aria-hidden="true"></i>Card</span></label>{% endif %}
    {% if cafe_brand.accept_digital %}<label class="payment-method"><input type="radio" name="payment_method" value="digital" required {% if not cafe_brand.accept_cash and not cafe_brand.accept_card %}checked{% endif %}><span><i class="fa-solid fa-qrcode" aria-hidden="true"></i>Digital / QR</span></label>{% endif %}
    {% if cafe_brand.accept_credit %}<label class="payment-method"><input type="radio" name="payment_method" value="credit" required {% if not cafe_brand.accept_cash and not cafe_brand.accept_card and not cafe_brand.accept_digital %}checked{% endif %}><span><i class="fa-solid fa-user-clock" aria-hidden="true"></i>On credit</span></label>{% endif %}
+   <label class="payment-method payment-method-split"><input type="radio" name="payment_method" value="split" required><span><i class="fa-solid fa-people-group" aria-hidden="true"></i>Split bill</span></label>
   </div>
  </fieldset>
+ <div class="split-bill" data-split-bill hidden>
+  <div class="split-bill-head"><span>Who pays what?</span><button type="button" class="split-link" data-split-equal>Split equally</button></div>
+  <div class="split-rows" data-split-rows></div>
+  <button type="button" class="split-add" data-split-add><i class="fa-solid fa-plus" aria-hidden="true"></i>Add person</button>
+  <div class="split-left" data-split-left aria-live="polite"></div>
+  <template data-split-template>
+   <div class="split-row">
+    <span class="split-person"></span>
+    <input class="form-control form-control-sm" name="split_amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" aria-label="Amount">
+    <select class="form-select form-select-sm" name="split_method" aria-label="Paying by">{% if cafe_brand.accept_cash %}<option value="cash">Cash</option>{% endif %}{% if cafe_brand.accept_digital %}<option value="digital">Online / QR</option>{% endif %}{% if cafe_brand.accept_card %}<option value="card">Card</option>{% endif %}{% if cafe_brand.accept_credit %}<option value="credit">Credit</option>{% endif %}</select>
+    <button type="button" class="split-remove" data-split-remove aria-label="Remove this person"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+   </div>
+  </template>
+ </div>
  {% if cafe_brand.accept_credit %}
  <div class="payment-credit-customer" hidden>
   <label class="form-label" for="paymentCustomer{{ order.pk }}">Who will owe this amount?</label>

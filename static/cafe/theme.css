@@ -712,3 +712,27 @@ a.payroll-due:hover { text-decoration: underline; }
   .customer-orders td { border: 0 !important; padding: 3px 0 !important; text-align: left !important; }
   .customer-order-items { max-width: none; }
 }
+
+/* ===== Split bill ===== */
+.payment-method-split { grid-column: 1 / -1; }
+.split-bill { margin: 10px 0 12px; padding: 11px; border: 1px solid #eadfd5; border-radius: 10px; background: #fff; }
+.split-bill-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: var(--ink, #2a1d16); }
+.split-link { border: 0; background: none; padding: 0; color: #630132; font-size: 11px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.split-rows { display: grid; gap: 6px; }
+.split-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr) 28px; align-items: center; gap: 6px; }
+.split-person { font-size: 11px; font-weight: 600; color: #7d7168; white-space: nowrap; }
+.split-row .form-control, .split-row .form-select { margin: 0 !important; min-width: 0; }
+.split-remove { width: 28px; height: 28px; border: 1px solid #eee5dc; border-radius: 7px; background: #fff; color: #9b8879; display: grid; place-items: center; cursor: pointer; }
+.split-remove:hover { color: #b05e54; border-color: #e6c9c4; }
+.split-remove[hidden] { display: block !important; visibility: hidden; }
+.split-add { margin-top: 8px; border: 1px dashed #d7c6b8; border-radius: 8px; background: #fbfaf8; width: 100%; padding: 7px; font-size: 11px; font-weight: 600; color: #630132; cursor: pointer; }
+.split-add i { margin-right: 6px; }
+.split-left { display: flex; align-items: center; gap: 7px; margin-top: 9px; padding: 7px 9px; border-radius: 7px; font-size: 11px; }
+.split-left.is-ok { background: #edf5ef; color: #477555; }
+.split-left.is-problem { background: #fbefdf; color: #8a5a1f; }
+.split-bill { container-type: inline-size; }
+@container (max-width: 340px) {
+  .split-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px; row-gap: 3px; }
+  .split-person { grid-column: 1 / -1; }
+}
+.split-row .form-select { padding-left: .6rem; padding-right: 1.6rem; background-position: right .45rem center; }

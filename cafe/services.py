@@ -2,7 +2,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, Sum
 from django.utils import timezone
 
 from . import loyalty
@@ -18,6 +18,7 @@ from .models import (
     OrderItem,
     OrderItemAddon,
     Payment,
+    PaymentPart,
     Product,
     ProductAddon,
     ProductVariant,
@@ -51,7 +52,66 @@ def cash_sales_for_date(business_date):
         .aggregate(total=Sum("paid_amount"))["total"]
         or Decimal("0")
     )
-    return money(total - cash_refunds_for_date(business_date))
+    split_cash = (
+        PaymentPart.objects.filter(
+            method=Payment.Method.CASH,
+            payment__method=Payment.Method.SPLIT,
+            payment__paid_at__date=business_date,
+        )
+        .exclude(payment__order__status=Order.Status.CANCELLED)
+        .aggregate(total=Sum("amount"))["total"]
+        or Decimal("0")
+    )
+    return money(total + split_cash - cash_refunds_for_date(business_date))
+
+
+def payment_method_totals(payments):
+    """Money taken by each method; a split bill counts each share under its own method.
+
+    Returns a list of {"method", "label", "total", "count"} ordered by total, credit left out
+    (credit is money still owed, shown separately).
+    """
+    labels = dict(Payment.Method.choices)
+    totals = {}
+
+    def add(method, amount, count):
+        if not amount:
+            return
+        row = totals.setdefault(method, {"method": method, "label": labels.get(method, method), "total": Decimal("0"), "count": 0})
+        row["total"] += amount
+        row["count"] += count
+
+    for row in (
+        payments.filter(paid_amount__gt=0).exclude(method=Payment.Method.SPLIT)
+        .values("method").annotate(total=Sum("paid_amount"), count=Count("id"))
+    ):
+        add(row["method"], row["total"], row["count"])
+    for row in (
+        PaymentPart.objects.filter(payment__in=payments.filter(method=Payment.Method.SPLIT))
+        .exclude(method=Payment.Method.CREDIT)
+        .values("method").annotate(total=Sum("amount"), count=Count("payment", distinct=True))
+    ):
+        add(row["method"], row["total"], row["count"])
+    return sorted(totals.values(), key=lambda row: -row["total"])
+
+
+def parse_split_parts(methods, amounts):
+    """Turn the split-bill rows from a form into [(method, amount)], skipping empty rows."""
+    parts = []
+    for method, raw in zip(methods, amounts):
+        raw = (raw or "").strip()
+        if not raw:
+            continue
+        try:
+            amount = money(Decimal(raw))
+        except (InvalidOperation, ValueError, TypeError) as exc:
+            raise ValidationError("Each share of the bill must be a valid amount.") from exc
+        if not amount.is_finite() or amount <= 0 or amount > MAX_MONEY:
+            raise ValidationError("Each share of the bill must be more than zero.")
+        if method not in Payment.Method.values or method == Payment.Method.SPLIT:
+            raise ValidationError("Choose how each person is paying.")
+        parts.append((method, amount))
+    return parts
 
 
 def cash_credit_repayments_for_date(business_date):
@@ -138,7 +198,7 @@ def create_paid_order(
         raise ValidationError("Deferred payment setting must be true or false.")
     if deferred_payment and payment_method:
         raise ValidationError("A deferred order cannot include a payment method.")
-    if not deferred_payment and payment_method not in Payment.Method.values:
+    if not deferred_payment and (payment_method not in Payment.Method.values or payment_method == Payment.Method.SPLIT):
         raise ValidationError("Choose a valid payment method.")
     if not isinstance(allow_partial_credit, bool):
         raise ValidationError("Partial credit setting must be true or false.")
@@ -544,6 +604,7 @@ def collect_order_payment(
     staff,
     customer_id=None,
     allow_partial_credit=False,
+    splits=None,
 ):
     try:
         order = Order.objects.select_for_update().get(pk=order_id)
@@ -567,8 +628,24 @@ def collect_order_payment(
         Payment.Method.DIGITAL: cafe_settings.accept_digital if cafe_settings else True,
         Payment.Method.CREDIT: cafe_settings.accept_credit if cafe_settings else True,
     }
-    if not payment_enabled[payment_method]:
+    is_split = payment_method == Payment.Method.SPLIT
+    if is_split:
+        splits = list(splits or [])
+        if allow_partial_credit:
+            raise ValidationError("A split bill already lets one person pay on credit.")
+        if len(splits) < 2:
+            raise ValidationError("Add at least two people to split the bill.")
+        if any(not payment_enabled.get(method) for method, _ in splits):
+            raise ValidationError("One of the chosen payment methods is disabled in cafe settings.")
+        split_total = money(sum((amount for _, amount in splits), Decimal("0")))
+        if split_total != payment.amount:
+            difference = money(payment.amount - split_total)
+            if difference > 0:
+                raise ValidationError(f"The shares add up to {split_total}: {difference} of the bill is still unpaid.")
+            raise ValidationError(f"The shares add up to {split_total}, which is {-difference} more than the bill.")
+    elif not payment_enabled[payment_method]:
         raise ValidationError("This payment method is currently disabled in cafe settings.")
+    split_credit = money(sum((amount for method, amount in splits if method == Payment.Method.CREDIT), Decimal("0"))) if is_split else Decimal("0")
     customer = None
     if customer_id:
         try:
@@ -583,7 +660,7 @@ def collect_order_payment(
         raise ValidationError(
             "This order used another customer's loyalty points, so its customer cannot be changed."
         )
-    if (payment_method == Payment.Method.CREDIT or allow_partial_credit) and not customer:
+    if (payment_method == Payment.Method.CREDIT or allow_partial_credit or split_credit) and not customer:
         raise ValidationError("Select a customer before adding the balance to customer credit.")
     try:
         received = money(Decimal(str(amount_received or "0")))
@@ -594,7 +671,17 @@ def collect_order_payment(
     credit_due = Decimal("0")
     paid_amount = payment.amount
     change = Decimal("0")
-    if payment_method == Payment.Method.CREDIT:
+    if is_split:
+        if split_credit:
+            if not customer.allows_credit:
+                raise ValidationError(f"{customer.name} is not enabled for customer credit.")
+            available_credit = max(Decimal("0"), money(customer.credit_limit - customer.credit_balance))
+            if split_credit > available_credit:
+                raise ValidationError(f"{customer.name} has {available_credit} of credit available.")
+        credit_due = split_credit
+        paid_amount = money(payment.amount - split_credit)
+        received = paid_amount
+    elif payment_method == Payment.Method.CREDIT:
         if not customer.allows_credit:
             raise ValidationError(f"{customer.name} is not enabled for customer credit.")
         available_credit = max(Decimal("0"), money(customer.credit_limit - customer.credit_balance))
@@ -638,6 +725,13 @@ def collect_order_payment(
             "paid_at",
         ]
     )
+    if is_split:
+        PaymentPart.objects.bulk_create(
+            [
+                PaymentPart(restaurant_id=payment.restaurant_id, payment=payment, method=method, amount=amount)
+                for method, amount in splits
+            ]
+        )
     if customer and (customer_id or credit_due):
         if order.customer_id != customer.pk:
             order.customer = customer
@@ -651,7 +745,11 @@ def collect_order_payment(
             amount=credit_due,
             balance_after=customer.credit_balance,
             order=order,
-            note=f"Credit sale {order.number}" if paid_amount == 0 else f"Partial payment {order.number}",
+            note=(
+                f"Split bill {order.number}" if is_split
+                else f"Credit sale {order.number}" if paid_amount == 0
+                else f"Partial payment {order.number}"
+            ),
             created_by=staff,
         )
     order.loyalty_points_awarded_now, order.stamps_awarded_now = loyalty.award_for_payment(

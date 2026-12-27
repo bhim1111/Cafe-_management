@@ -745,6 +745,7 @@ class Payment(TenantOwnedModel):
         CARD = "card", "Card"
         DIGITAL = "digital", "Digital wallet"
         CREDIT = "credit", "Customer credit"
+        SPLIT = "split", "Split bill"
 
     order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="payment")
     method = models.CharField(max_length=12, choices=Method.choices, blank=True, default="")
@@ -759,6 +760,20 @@ class Payment(TenantOwnedModel):
     def __str__(self):
         method = self.get_method_display() or "Unpaid"
         return f"{self.order.number} · {method}"
+
+
+class PaymentPart(TenantOwnedModel):
+    """One share of a split bill: who paid how much, and how (cash, card, digital or credit)."""
+
+    payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name="parts")
+    method = models.CharField(max_length=12, choices=Payment.Method.choices)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return f"{self.payment.order.number} · {self.get_method_display()} {self.amount}"
 
 
 class DailyCashClosing(TenantOwnedModel):

@@ -4872,6 +4872,69 @@ class CustomerCreditBillingTests(TestCase):
         self.assertEqual(error.status_code, 400)
         self.assertIn("already owes", error.json()["error"])
 
+    def test_split_bill_between_cash_online_and_credit(self):
+        from .models import Payment, PaymentPart
+        from .services import cash_sales_for_date, payment_method_totals
+
+        Customer.objects.filter(pk=self.customer.pk).update(allows_credit=True, credit_limit=Decimal("5000"))
+        self.client.force_login(self.cashier)
+        url = reverse("order-pay", args=[self.order.pk])
+        page = self.client.get(reverse("order-detail", args=[self.order.pk]))
+        self.assertContains(page, 'value="split"')
+        # The shares must add up to the bill (900).
+        self.client.post(
+            url,
+            {"payment_method": "split", "split_method": ["cash", "digital"], "split_amount": ["300", "300"]},
+        )
+        payment = Payment.objects.get(order=self.order)
+        self.assertFalse(payment.is_settled)
+        # Credit needs a customer.
+        self.client.post(
+            url,
+            {"payment_method": "split", "split_method": ["cash", "credit"], "split_amount": ["600", "300"]},
+        )
+        payment.refresh_from_db()
+        self.assertFalse(payment.is_settled)
+        self.client.post(
+            url,
+            {
+                "payment_method": "split",
+                "split_method": ["cash", "digital", "credit", "cash"],
+                "split_amount": ["300", "300", "300", ""],
+                "customer_id": self.customer.pk,
+            },
+        )
+        payment.refresh_from_db()
+        self.assertTrue(payment.is_settled)
+        self.assertEqual(payment.method, "split")
+        self.assertEqual((payment.paid_amount, payment.credit_due), (Decimal("600.00"), Decimal("300.00")))
+        self.assertEqual(
+            list(PaymentPart.objects.filter(payment=payment).values_list("method", "amount")),
+            [("cash", Decimal("300.00")), ("digital", Decimal("300.00")), ("credit", Decimal("300.00"))],
+        )
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.credit_balance, Decimal("300.00"))
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_state, "part_credit")
+        self.assertEqual(cash_sales_for_date(timezone.localdate()), Decimal("300.00"))
+        totals = {row["method"]: row["total"] for row in payment_method_totals(Payment.objects.filter(order=self.order))}
+        self.assertEqual(totals, {"cash": Decimal("300.00"), "digital": Decimal("300.00")})
+        receipt = self.client.get(reverse("receipt", args=[self.order.pk]))
+        self.assertContains(receipt, "Split bill")
+        self.assertContains(receipt, "3. Credit")
+
+    def test_split_bill_is_not_accepted_when_creating_a_paid_order(self):
+        with self.assertRaises(ValidationError):
+            create_paid_order(
+                cart=[{"product_id": self.product.pk, "quantity": 1}],
+                order_type=Order.Type.TAKEAWAY,
+                payment_method="split",
+                amount_received="450",
+                discount="0",
+                notes="",
+                staff=self.manager,
+            )
+
     def test_cashier_cannot_change_limits_but_sees_how_to_get_help(self):
         self.client.force_login(self.cashier)
         page = self.client.get(reverse("order-detail", args=[self.order.pk]))
