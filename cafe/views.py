@@ -163,8 +163,7 @@ def _send_verification_email(request, user, restaurant):
             "Verify your Cafe POS account",
             (
                 f"Hello {user.get_username()},\n\n"
-                "Verify your email address to activate your restaurant workspace and start your "
-                f"14-day trial:\n{link}\n\n"
+                f"Verify your email address to activate your restaurant workspace:\n{link}\n\n"
                 "This link expires in 24 hours. If you did not create this account, you can ignore this email."
             ),
             settings.DEFAULT_FROM_EMAIL,
@@ -362,14 +361,11 @@ class EmailVerificationView(View):
             with restaurant_context(restaurant.pk):
                 RestaurantSubscription.all_objects.get_or_create(
                     restaurant_id=restaurant.pk,
-                    defaults={
-                        "trial_ends_at": timezone.now() + timedelta(days=14),
-                        "status": RestaurantSubscription.Status.TRIAL,
-                    },
+                    defaults={"status": RestaurantSubscription.Status.ACTIVE},
                 )
 
         login(request, user)
-        messages.success(request, f"{restaurant.name} is ready. Your 14-day trial has started.")
+        messages.success(request, f"{restaurant.name} is ready to use.")
         return redirect("dashboard")
 
 

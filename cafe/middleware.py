@@ -36,7 +36,7 @@ class SubscriptionAccessMiddleware:
         "/verify-email/",
         "/resend-verification/",
         "/staff/invitations/accept/",
-        "/subscription/",
+        "/workspace-off/",
         "/manifest.webmanifest",
         "/service-worker.js",
         "/static/",
@@ -62,7 +62,7 @@ class SubscriptionAccessMiddleware:
             subscription = RestaurantSubscription.objects.filter(
                 restaurant_id=profile.restaurant_id
             ).first()
-            if not subscription or not subscription.has_access:
+            if subscription is not None and not subscription.has_access:
                 return redirect("subscription")
 
         return self.get_response(request)

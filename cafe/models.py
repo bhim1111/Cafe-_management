@@ -1,5 +1,4 @@
 from decimal import Decimal
-from datetime import timedelta
 import re
 import uuid
 
@@ -122,8 +121,6 @@ class RestaurantSubscription(TenantOwnedModel):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    GRACE_DAYS = 7
-
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["restaurant"], name="unique_restaurant_subscription")
@@ -134,30 +131,9 @@ class RestaurantSubscription(TenantOwnedModel):
         return self.suspended_at is not None
 
     @property
-    def access_ends_at(self):
-        """When the workspace stops working (trial end, or paid period end + grace)."""
-        if self.status == self.Status.TRIAL:
-            return self.trial_ends_at
-        if self.status == self.Status.CANCELLED:
-            return self.current_period_ends_at
-        if self.current_period_ends_at:
-            return self.current_period_ends_at + timedelta(days=self.GRACE_DAYS)
-        return None
-
-    @property
     def has_access(self):
-        if self.suspended_at:
-            return False
-        now = timezone.now()
-        if self.status == self.Status.TRIAL:
-            return bool(self.trial_ends_at and now < self.trial_ends_at)
-        if self.status == self.Status.CANCELLED:
-            return bool(self.current_period_ends_at and now < self.current_period_ends_at)
-        return bool(
-            self.status in {self.Status.ACTIVE, self.Status.PAST_DUE}
-            and self.current_period_ends_at
-            and now < self.current_period_ends_at + timedelta(days=self.GRACE_DAYS)
-        )
+        """A cafe works until the platform owner switches it off. There is no payment or trial limit."""
+        return self.suspended_at is None
 
 
 class SubscriptionPayment(TenantOwnedModel):
@@ -208,13 +184,13 @@ class SubscriptionEvent(models.Model):
     """Platform-owner audit log of subscription changes (not tenant-scoped: only owners read it)."""
 
     class Kind(models.TextChoices):
-        ACTIVATED = "activated", "Activated by owner"
+        ACTIVATED = "activated", "Set up by owner"
         PAYMENT = "payment", "Payment recorded"
         PAYMENT_VOID = "payment_void", "Payment voided"
         TRIAL_EXTENDED = "trial_extended", "Trial extended"
         END_DATE_SET = "end_date_set", "Access end date changed"
-        SUSPENDED = "suspended", "Suspended"
-        REACTIVATED = "reactivated", "Reactivated"
+        SUSPENDED = "suspended", "Deactivated"
+        REACTIVATED = "reactivated", "Activated"
 
     restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name="subscription_events")
     kind = models.CharField(max_length=20, choices=Kind.choices)

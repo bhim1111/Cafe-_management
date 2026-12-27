@@ -8,7 +8,7 @@
   {% if email_backend == "django.core.mail.backends.console.EmailBackend" %}
     <p class="muted">Email delivery is not configured. The verification link is written to the application logs; it is not delivered to an inbox.</p>
   {% else %}
-    <p class="muted">If your account is waiting for verification, check your inbox and spam folder for a link that expires in 24 hours. Verify your email to activate your workspace and start the 14-day trial.</p>
+    <p class="muted">If your account is waiting for verification, check your inbox and spam folder for a link that expires in 24 hours. Verify your email to activate your workspace.</p>
   {% endif %}
   {% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>{% endfor %}
   <p class="text-center mb-0"><a class="text-coffee fw-semibold" href="{% url 'resend-verification' %}">Send another verification link</a></p>

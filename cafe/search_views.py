@@ -41,7 +41,6 @@ PAGES = [
     ("Reports", "reports", MANAGERS, "analytics profit sales report"),
     ("Settings", "settings", MANAGERS, "cafe settings tax printer receipt pan"),
     ("Loyalty", "loyalty", {"admin"}, "points stamps rewards"),
-    ("Subscription", "subscription", {"admin"}, "plan billing pay"),
     ("Staff & roles", "staff", {"admin"}, "users invite permissions"),
 ]
 
