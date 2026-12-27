@@ -1,7 +1,7 @@
-{% comment %}Served tick and Cancel button for one order item. Context: item, order, next_url (optional), can_record_payment, can_cancel_items.{% endcomment %}
+{% comment %}Served tick and Cancel button for one order item. Context: item, order, next_url (optional), can_mark_served, can_cancel_items.{% endcomment %}
 {% if order.status != 'cancelled' %}
 <div class="item-controls">
- {% if can_record_payment %}
+ {% if can_mark_served %}
  <form method="post" action="{% url 'order-item-served' item.pk %}" class="item-served-form" data-item-served>{% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <label class="item-served{% if item.served %} is-served{% endif %}" title="Tick when this item reaches the customer"><input type="checkbox" name="served" {% if item.served %}checked{% endif %}><span>Served</span></label>
   <noscript><button class="btn btn-sm btn-light">Save</button></noscript>

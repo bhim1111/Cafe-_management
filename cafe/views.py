@@ -807,17 +807,8 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
             add_to_order = Order.objects.select_related("table", "customer", "payment").filter(pk=int(requested_order)).first()
         if requested_table.isdigit():
             selected_table = CafeTable.objects.filter(pk=int(requested_table), is_active=True).first()
-            if selected_table:
-                open_order = (
-                    selected_table.orders.filter(status__in=Order.OPEN_STATUSES)
-                    .select_related("table", "customer", "payment")
-                    .order_by("-created_at")
-                    .first()
-                )
-                if open_order:
-                    # The table is already eating: add to its order instead of starting another.
-                    selected_table = None
-                    add_to_order = add_to_order or open_order
+            if selected_table and selected_table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
+                selected_table = None
         if add_to_order and (add_to_order.status == Order.Status.CANCELLED or add_to_order.payment.is_settled):
             add_to_order = None
         products = list(
@@ -1384,6 +1375,7 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         }
         context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_add_items"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
+        context["can_mark_served"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = (
@@ -1516,6 +1508,7 @@ class OrderDetailView(TransactionStaffRequiredMixin, DetailView):
         }
         context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_add_items"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
+        context["can_mark_served"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = Customer.objects.all()
@@ -2784,7 +2777,7 @@ def _back_to_order(request, order_id):
 class OrderItemServedView(CafeRoleRequiredMixin, View):
     """Tick an item as served (or untick it). Answers fetch calls with JSON."""
 
-    allowed_roles = ("admin", "manager", "cashier", "kitchen")
+    allowed_roles = ("admin", "manager", "cashier", "waiter", "kitchen")
 
     def post(self, request, pk):
         item = get_object_or_404(OrderItem, pk=pk)

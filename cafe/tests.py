@@ -4820,10 +4820,22 @@ class CustomerCreditBillingTests(TestCase):
         StaffProfile.objects.create(user=waiter, role=StaffProfile.Role.WAITER)
         self.client.force_login(waiter)
 
-        # Opening the POS for a busy table goes straight to adding to its order.
-        page = self.client.get(reverse("pos") + f"?table={table.pk}")
+        # The Tables page has no "Add items" button and a busy table does not open adding mode.
+        self.assertNotContains(self.client.get(reverse("tables")), f"?add_to={order.pk}")
+        self.assertIsNone(self.client.get(reverse("pos") + f"?table={table.pk}").context["add_to_order"])
+        # Adding starts from the billing section, where the waiter can also tick items served.
+        billing = self.client.get(reverse("orders") + f"?order={order.pk}")
+        self.assertContains(billing, f"?add_to={order.pk}")
+        detail = self.client.get(reverse("order-detail", args=[order.pk]))
+        self.assertContains(detail, f"?add_to={order.pk}")
+        self.assertContains(detail, reverse("order-item-served", args=[order.items.get().pk]))
+        page = self.client.get(reverse("pos") + f"?add_to={order.pk}")
         self.assertEqual(page.context["add_to_order"], order)
         self.assertContains(page, "Add to order &amp; send to kitchen")
+        served = self.client.post(
+            reverse("order-item-served", args=[order.items.get().pk]), {"served": "on"}, HTTP_X_REQUESTED_WITH="fetch"
+        )
+        self.assertEqual(served.json(), {"served": True})
         response = self.client.post(
             reverse("order-add-items", args=[order.pk]),
             data=_json.dumps({"items": [{"product_id": tea.pk, "quantity": 2}], "notes": "Less sugar"}),
