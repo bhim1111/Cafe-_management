@@ -748,3 +748,21 @@ a.payroll-due:hover { text-decoration: underline; }
 .item-cancel-form[hidden] { display: none !important; }
 .billing-item-end { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .billing-item.is-served > div:not(.billing-item-end) strong, tr.is-served td:first-child { color: #6f8a77; }
+
+/* ===== Add items to an open order ===== */
+.cart-panel.is-adding .order-type-switch,
+.cart-panel.is-adding #tableSelect,
+.cart-panel.is-adding #posCustomer,
+.cart-panel.is-adding #loyaltyRedemptionRow,
+.cart-panel.is-adding .discount-row,
+.cart-panel.is-adding .pos-payment-hint { display: none !important; }
+.pos-adding-banner { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #ead2dc; border-radius: 12px; background: #fbf3f6; }
+.pos-adding-icon { flex: 0 0 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: #630132; color: #fff; }
+.pos-adding-banner > div { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.pos-adding-banner strong { font-size: 14px; color: #630132; }
+.pos-adding-banner small { font-size: 11px; color: #7d7168; }
+.pos-adding-new { font-size: 11px; font-weight: 600; color: #7d7168; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.item-round { display: inline-block; margin: 2px 0 0; padding: 1px 7px; border-radius: 999px; background: #fdf0d9; color: #8a5a1f; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.billing-item .item-round { align-self: flex-start; }
+.ticket-added { background: #fff6e5; border-radius: 6px; }
+.ticket-added-tag { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #f0a83a; color: #3b2500; font-size: 10px; font-style: normal; font-weight: 800; letter-spacing: .02em; }

@@ -2,7 +2,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, Max, Sum
 from django.utils import timezone
 
 from . import loyalty
@@ -172,82 +172,11 @@ def record_daily_cash_closing(
     )[0]
 
 
-@transaction.atomic
-def create_paid_order(
-    *,
-    cart,
-    order_type,
-    payment_method,
-    amount_received,
-    discount,
-    notes,
-    staff,
-    table_id=None,
-    customer_id=None,
-    loyalty_points_to_redeem=0,
-    allow_partial_credit=False,
-    deferred_payment=False,
-    allow_active_table_orders=False,
-    stamp_reward=None,
-):
-    if not isinstance(cart, list) or not cart:
-        raise ValidationError("Add at least one item before checkout.")
-    if order_type not in Order.Type.values:
-        raise ValidationError("Choose a valid order type.")
-    if not isinstance(deferred_payment, bool):
-        raise ValidationError("Deferred payment setting must be true or false.")
-    if deferred_payment and payment_method:
-        raise ValidationError("A deferred order cannot include a payment method.")
-    if not deferred_payment and (payment_method not in Payment.Method.values or payment_method == Payment.Method.SPLIT):
-        raise ValidationError("Choose a valid payment method.")
-    if not isinstance(allow_partial_credit, bool):
-        raise ValidationError("Partial credit setting must be true or false.")
-    if not isinstance(allow_active_table_orders, bool):
-        raise ValidationError("Additional table orders setting must be true or false.")
-    if deferred_payment and allow_partial_credit:
-        raise ValidationError("Deferred orders cannot include a partial payment.")
-    if allow_partial_credit and payment_method == Payment.Method.CREDIT:
-        raise ValidationError("Choose cash, card, or digital to record a part payment.")
-    if len(cart) > 80:
-        raise ValidationError("An order cannot contain more than 80 distinct items.")
-    if not isinstance(notes, str):
-        raise ValidationError("Order notes must be text.")
+def _prepare_cart_lines(cart):
+    """Check a POS cart and price each line. Locks the products it uses.
 
-    table = None
-    if order_type == Order.Type.DINE_IN:
-        if not table_id:
-            raise ValidationError("Choose a table for dine-in orders.")
-        try:
-            table = CafeTable.objects.select_for_update().get(
-                pk=parse_identifier(table_id, "table"),
-                is_active=True,
-            )
-        except CafeTable.DoesNotExist as exc:
-            raise ValidationError("The selected table is not available.") from exc
-        if not allow_active_table_orders and table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
-            raise ValidationError("That table already has an active order.")
-    elif table_id:
-        raise ValidationError("Tables can only be assigned to dine-in orders.")
-
-    customer = None
-    if customer_id:
-        try:
-            customer = Customer.objects.select_for_update().get(pk=parse_identifier(customer_id, "customer"))
-        except Customer.DoesNotExist as exc:
-            raise ValidationError("The selected customer does not exist.") from exc
-
-    try:
-        points_to_redeem = parse_identifier(loyalty_points_to_redeem, "loyalty points")
-    except ValidationError as exc:
-        raise ValidationError("Enter a whole number of loyalty points to redeem.") from exc
-    if points_to_redeem < 0:
-        raise ValidationError("Loyalty points to redeem cannot be negative.")
-    if points_to_redeem and not customer:
-        raise ValidationError("Select a customer before redeeming loyalty points.")
-    if customer and points_to_redeem > customer.available_loyalty_points:
-        raise ValidationError(f"{customer.name} does not have enough loyalty points.")
-    loyalty_rules = loyalty.get_settings()
-
+    Returns (lines, products, product_quantities, sizes_by_product).
+    """
     # The cart is a list of lines: product + optional size + add-ons + quantity.
     # The same product may appear on several lines (1 Medium + 1 Large pizza).
     requested_lines = []
@@ -340,6 +269,86 @@ def create_paid_order(
                 "stock_multiplier": variant.stock_multiplier if variant else Decimal("1"),
             }
         )
+    return lines, products, product_quantities, sizes_by_product
+
+
+@transaction.atomic
+def create_paid_order(
+    *,
+    cart,
+    order_type,
+    payment_method,
+    amount_received,
+    discount,
+    notes,
+    staff,
+    table_id=None,
+    customer_id=None,
+    loyalty_points_to_redeem=0,
+    allow_partial_credit=False,
+    deferred_payment=False,
+    allow_active_table_orders=False,
+    stamp_reward=None,
+):
+    if not isinstance(cart, list) or not cart:
+        raise ValidationError("Add at least one item before checkout.")
+    if order_type not in Order.Type.values:
+        raise ValidationError("Choose a valid order type.")
+    if not isinstance(deferred_payment, bool):
+        raise ValidationError("Deferred payment setting must be true or false.")
+    if deferred_payment and payment_method:
+        raise ValidationError("A deferred order cannot include a payment method.")
+    if not deferred_payment and (payment_method not in Payment.Method.values or payment_method == Payment.Method.SPLIT):
+        raise ValidationError("Choose a valid payment method.")
+    if not isinstance(allow_partial_credit, bool):
+        raise ValidationError("Partial credit setting must be true or false.")
+    if not isinstance(allow_active_table_orders, bool):
+        raise ValidationError("Additional table orders setting must be true or false.")
+    if deferred_payment and allow_partial_credit:
+        raise ValidationError("Deferred orders cannot include a partial payment.")
+    if allow_partial_credit and payment_method == Payment.Method.CREDIT:
+        raise ValidationError("Choose cash, card, or digital to record a part payment.")
+    if len(cart) > 80:
+        raise ValidationError("An order cannot contain more than 80 distinct items.")
+    if not isinstance(notes, str):
+        raise ValidationError("Order notes must be text.")
+
+    table = None
+    if order_type == Order.Type.DINE_IN:
+        if not table_id:
+            raise ValidationError("Choose a table for dine-in orders.")
+        try:
+            table = CafeTable.objects.select_for_update().get(
+                pk=parse_identifier(table_id, "table"),
+                is_active=True,
+            )
+        except CafeTable.DoesNotExist as exc:
+            raise ValidationError("The selected table is not available.") from exc
+        if not allow_active_table_orders and table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
+            raise ValidationError("That table already has an active order.")
+    elif table_id:
+        raise ValidationError("Tables can only be assigned to dine-in orders.")
+
+    customer = None
+    if customer_id:
+        try:
+            customer = Customer.objects.select_for_update().get(pk=parse_identifier(customer_id, "customer"))
+        except Customer.DoesNotExist as exc:
+            raise ValidationError("The selected customer does not exist.") from exc
+
+    try:
+        points_to_redeem = parse_identifier(loyalty_points_to_redeem, "loyalty points")
+    except ValidationError as exc:
+        raise ValidationError("Enter a whole number of loyalty points to redeem.") from exc
+    if points_to_redeem < 0:
+        raise ValidationError("Loyalty points to redeem cannot be negative.")
+    if points_to_redeem and not customer:
+        raise ValidationError("Select a customer before redeeming loyalty points.")
+    if customer and points_to_redeem > customer.available_loyalty_points:
+        raise ValidationError(f"{customer.name} does not have enough loyalty points.")
+    loyalty_rules = loyalty.get_settings()
+
+    lines, products, product_quantities, sizes_by_product = _prepare_cart_lines(cart)
 
     subtotal = money(sum((line["unit_price"] * line["quantity"] for line in lines), Decimal("0")))
     if subtotal > MAX_MONEY:
@@ -925,3 +934,120 @@ def cancel_order_item(item_id, staff):
     payment.amount = order.total
     payment.save(update_fields=["amount"])
     return order, label
+
+
+@transaction.atomic
+def add_items_to_order(*, order_id, cart, staff, notes=""):
+    """Add more items to an open, unpaid order (a table ordering another round).
+
+    The new items get the next round number so the kitchen ticket and screens can
+    show only what is new. Stock is taken, and the bill is worked out again with
+    the order's discount kept and the cafe's tax rate. Returns (order, round).
+    """
+    if not isinstance(cart, list) or not cart:
+        raise ValidationError("Add at least one item.")
+    if len(cart) > 80:
+        raise ValidationError("You cannot add more than 80 different items at once.")
+    if not isinstance(notes, str):
+        raise ValidationError("Order notes must be text.")
+    try:
+        order = Order.objects.select_for_update().get(pk=order_id)
+        payment = Payment.objects.select_for_update().get(order=order)
+    except (Order.DoesNotExist, Payment.DoesNotExist) as exc:
+        raise ValidationError("This order is not available.") from exc
+    if order.status == Order.Status.CANCELLED:
+        raise ValidationError("This order was cancelled. Start a new order instead.")
+    if payment.is_settled:
+        raise ValidationError("This order is already paid. Start a new order instead.")
+
+    lines, products, product_quantities, _sizes = _prepare_cart_lines(cart)
+    added = money(sum((line["unit_price"] * line["quantity"] for line in lines), Decimal("0")))
+
+    ingredient_totals = {}
+    for line in lines:
+        for recipe in line["product"].recipe.select_related("ingredient").all():
+            used = recipe.quantity * line["stock_multiplier"] * line["quantity"]
+            ingredient_totals[recipe.ingredient_id] = ingredient_totals.get(recipe.ingredient_id, Decimal("0")) + used
+    ingredients = {
+        ingredient.pk: ingredient
+        for ingredient in Ingredient.objects.filter(pk__in=ingredient_totals).select_for_update()
+    }
+    for ingredient_id, amount in ingredient_totals.items():
+        if ingredients[ingredient_id].stock < amount:
+            raise ValidationError(
+                f"Not enough {ingredients[ingredient_id].name} in stock "
+                f"({ingredients[ingredient_id].stock} {ingredients[ingredient_id].unit} available)."
+            )
+
+    subtotal = money(order.subtotal + added)
+    if subtotal > MAX_MONEY:
+        raise ValidationError("Order subtotal exceeds the supported amount.")
+    next_round = (order.items.aggregate(top=Max("round"))["top"] or 0) + 1
+    for line in lines:
+        product = line["product"]
+        variant = line["variant"]
+        order_item = OrderItem.objects.create(
+            order=order,
+            product=product,
+            product_name=product.name,
+            variant=variant,
+            variant_name=variant.name if variant else "",
+            quantity=line["quantity"],
+            unit_price=line["unit_price"],
+            line_total=money(line["unit_price"] * line["quantity"]),
+            stock_deducted=product.stock_quantity is not None,
+            round=next_round,
+        )
+        OrderItemAddon.objects.bulk_create(
+            [
+                OrderItemAddon(
+                    restaurant_id=order.restaurant_id,
+                    order_item=order_item,
+                    addon_name=addon.name,
+                    unit_price=addon.price,
+                )
+                for addon in line["addons"]
+            ]
+        )
+    for product in products:
+        if product.stock_quantity is not None:
+            product.stock_quantity -= product_quantities[product.pk]
+            product.save(update_fields=["stock_quantity"])
+    for ingredient_id, amount in ingredient_totals.items():
+        ingredient = ingredients[ingredient_id]
+        ingredient.stock -= amount
+        ingredient.save(update_fields=["stock"])
+        usage, created = OrderIngredient.objects.get_or_create(
+            order=order, ingredient=ingredient, defaults={"quantity": amount}
+        )
+        if not created:
+            usage.quantity += amount
+            usage.save(update_fields=["quantity"])
+        StockMovement.objects.create(
+            ingredient=ingredient,
+            kind=StockMovement.Kind.SALE,
+            quantity=-amount,
+            note=f"Order {order.number} (added items)",
+            order=order,
+            created_by=staff,
+        )
+
+    cafe_settings = CafeSettings.objects.first()
+    tax_rate = cafe_settings.tax_rate if cafe_settings else Decimal("0")
+    taxable = subtotal - order.discount
+    order.subtotal = subtotal
+    order.tax = money(taxable * tax_rate / Decimal("100"))
+    order.total = money(taxable + order.tax)
+    update_fields = ["subtotal", "tax", "total"]
+    notes = notes.strip()
+    if notes:
+        order.notes = (f"{order.notes} · {notes}" if order.notes else notes)[:500]
+        update_fields.append("notes")
+    # The kitchen has new food to make.
+    if order.status in (Order.Status.READY, Order.Status.COMPLETED):
+        order.status = Order.Status.PREPARING
+        update_fields.append("status")
+    order.save(update_fields=update_fields)
+    payment.amount = order.total
+    payment.save(update_fields=["amount"])
+    return order, next_round

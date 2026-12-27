@@ -722,6 +722,9 @@ class OrderItem(TenantOwnedModel):
     stock_deducted = models.BooleanField(default=False)
     served = models.BooleanField(default=False)
     served_at = models.DateTimeField(null=True, blank=True)
+    round = models.PositiveSmallIntegerField(
+        default=1, help_text="1 for the first order; 2, 3… for items the table added later."
+    )
 
     class Meta:
         ordering = ["id"]

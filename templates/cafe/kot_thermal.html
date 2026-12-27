@@ -49,7 +49,8 @@
 <div class="k-row"><span>Time</span><span>{{ order.created_at|date:"d M, g:i A" }}</span></div>
 {% if order.staff %}<div class="k-row"><span>By</span><span>{{ order.staff.get_full_name|default:order.staff.get_username }}</span></div>{% endif %}
 <div class="k-rule k-rule-solid"></div>
-{% for item in order.items.all %}
+{% if added_round %}<div class="k-center k-big">** ADDED ITEMS **</div><div class="k-center">Round {{ added_round }} · same table</div><div class="k-rule"></div>{% endif %}
+{% for item in items %}
 <div class="k-item"><span class="k-qty">{{ item.quantity }} x</span><span class="k-name">{{ item.product_name }}{% if item.variant_name %} <span class="k-size">[{{ item.variant_name|upper }}]</span>{% endif %}</span></div>
 {% for addon in item.addons.all %}<div class="k-addon">+ {{ addon.addon_name }}</div>{% endfor %}
 {% endfor %}

@@ -4981,6 +4981,67 @@ class CustomerCreditBillingTests(TestCase):
         with self.assertRaises(ValidationError):
             cancel_order_item(thakali.pk, self.manager)
 
+    def test_table_can_add_more_items_to_its_open_order(self):
+        import json as _json
+        from .models import Payment
+
+        CafeSettings.objects.update(tax_rate=Decimal("10"), auto_print_kot=True)
+        table = CafeTable.objects.create(number=41, seats=4)
+        tea = Product.objects.create(category=self.product.category, name="Masala tea", price=Decimal("100"), stock_quantity=10)
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}],
+            order_type=Order.Type.DINE_IN,
+            table_id=table.pk,
+            discount="50",
+            notes="",
+            staff=self.manager,
+        )
+        # 450 less 50 = 400, plus 10% = 440.
+        self.assertEqual(order.total, Decimal("440.00"))
+        Order.objects.filter(pk=order.pk).update(status=Order.Status.READY)
+        waiter = get_user_model().objects.create_user(username="add-waiter", password="long-safe-password")
+        StaffProfile.objects.create(user=waiter, role=StaffProfile.Role.WAITER)
+        self.client.force_login(waiter)
+
+        # Opening the POS for a busy table goes straight to adding to its order.
+        page = self.client.get(reverse("pos") + f"?table={table.pk}")
+        self.assertEqual(page.context["add_to_order"], order)
+        self.assertContains(page, "Add to order &amp; send to kitchen")
+        response = self.client.post(
+            reverse("order-add-items", args=[order.pk]),
+            data=_json.dumps({"items": [{"product_id": tea.pk, "quantity": 2}], "notes": "Less sugar"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["round"], 2)
+        order.refresh_from_db()
+        # 450 + 200 = 650 less 50 = 600, plus 10% = 660.
+        self.assertEqual((order.subtotal, order.discount, order.tax, order.total), (Decimal("650.00"), Decimal("50.00"), Decimal("60.00"), Decimal("660.00")))
+        self.assertEqual(Payment.objects.get(order=order).amount, Decimal("660.00"))
+        self.assertEqual(order.status, Order.Status.PREPARING)
+        self.assertEqual(order.notes, "Less sugar")
+        self.assertEqual(list(order.items.values_list("product_name", "round")), [("Thakali set", 1), ("Masala tea", 2)])
+        tea.refresh_from_db()
+        self.assertEqual(tea.stock_quantity, 8)
+        self.assertEqual(Order.objects.filter(table=table).count(), 1)
+        # The kitchen ticket for the new round shows only the added items.
+        self.assertIn("round=2", self.client.session["auto_print_url"])
+        kot = self.client.get(reverse("kot-print", args=[order.pk]) + "?round=2")
+        self.assertContains(kot, "ADDED ITEMS")
+        self.assertContains(kot, "Masala tea")
+        self.assertNotContains(kot, "Thakali set")
+        self.assertNotContains(kot, "REPRINT")
+
+        # Paid orders take no more items.
+        collect_order_payment(order_id=order.pk, payment_method="cash", amount_received="660", staff=self.manager)
+        response = self.client.post(
+            reverse("order-add-items", args=[order.pk]),
+            data=_json.dumps({"items": [{"product_id": tea.pk, "quantity": 1}]}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("already paid", response.json()["error"])
+
     def test_split_bill_is_not_accepted_when_creating_a_paid_order(self):
         with self.assertRaises(ValidationError):
             create_paid_order(

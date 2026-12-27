@@ -83,6 +83,7 @@ from .services import (
     cash_credit_repayments_for_date,
     cash_sales_for_date,
     change_order_status,
+    add_items_to_order,
     cancel_order_item,
     collect_order_payment,
     set_order_item_served,
@@ -804,10 +805,25 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
         is_waiter = role == StaffProfile.Role.WAITER
         requested_table = self.request.GET.get("table", "")
         selected_table = None
+        add_to_order = None
+        requested_order = self.request.GET.get("add_to", "")
+        if requested_order.isdigit():
+            add_to_order = Order.objects.select_related("table", "customer", "payment").filter(pk=int(requested_order)).first()
         if requested_table.isdigit():
             selected_table = CafeTable.objects.filter(pk=int(requested_table), is_active=True).first()
-            if selected_table and selected_table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
-                selected_table = None
+            if selected_table:
+                open_order = (
+                    selected_table.orders.filter(status__in=Order.OPEN_STATUSES)
+                    .select_related("table", "customer", "payment")
+                    .order_by("-created_at")
+                    .first()
+                )
+                if open_order:
+                    # The table is already eating: add to its order instead of starting another.
+                    selected_table = None
+                    add_to_order = add_to_order or open_order
+        if add_to_order and (add_to_order.status == Order.Status.CANCELLED or add_to_order.payment.is_settled):
+            add_to_order = None
         products = list(
             Product.objects.filter(is_available=True, category__is_active=True)
             .filter(Q(stock_quantity__isnull=True) | Q(stock_quantity__gt=0))
@@ -825,6 +841,7 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
             selected_table_id=selected_table.pk if selected_table else "",
             initial_order_type=Order.Type.DINE_IN if selected_table else Order.Type.TAKEAWAY,
             pos_claim=self.claim_payload(is_waiter),
+            add_to_order=add_to_order,
         )
         return context
 
@@ -1370,6 +1387,7 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
             "cashier",
         }
         context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager"}
+        context["can_add_items"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = (
@@ -1501,6 +1519,7 @@ class OrderDetailView(TransactionStaffRequiredMixin, DetailView):
             "cashier",
         }
         context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager"}
+        context["can_add_items"] = self.request.user.is_superuser or role in {"admin", "manager", "cashier", "waiter"}
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = Customer.objects.all()
@@ -2618,8 +2637,15 @@ def kot_print(request, pk):
         Order.objects.select_related("table", "staff").prefetch_related("items__addons"), pk=pk
     )
     embedded = request.GET.get("embed") == "1"
+    items = list(order.items.all())
+    round_number = request.GET.get("round", "")
+    added_round = None
+    if round_number.isdigit() and int(round_number) > 1:
+        round_items = [item for item in items if item.round == int(round_number)]
+        if round_items:
+            items, added_round = round_items, int(round_number)
     previous_prints = order.kot_print_count
-    if embedded:
+    if embedded and not added_round:
         Order.objects.filter(pk=order.pk).update(kot_print_count=F("kot_print_count") + 1)
     cafe_settings = CafeSettings.current()
     return render(
@@ -2628,9 +2654,12 @@ def kot_print(request, pk):
         {
             "order": order,
             "paper_mm": cafe_settings.receipt_paper_width or CafeSettings.PaperWidth.MM80,
-            "is_reprint": previous_prints > 0,
+            # Each added round is its own ticket, so it is never marked as a reprint of the first.
+            "is_reprint": previous_prints > 0 and not added_round,
             "copy_number": previous_prints + 1,
-            "item_count": sum(item.quantity for item in order.items.all()),
+            "item_count": sum(item.quantity for item in items),
+            "items": items,
+            "added_round": added_round,
             "printed_at": timezone.localtime(),
             "embedded": embedded,
             "auto_print": embedded or request.GET.get("autoprint") == "1",
@@ -2774,6 +2803,38 @@ class OrderItemServedView(CafeRoleRequiredMixin, View):
             if wants_json:
                 return JsonResponse({"served": item.served})
         return _back_to_order(request, item.order_id)
+
+
+class AddOrderItemsView(CafeRoleRequiredMixin, View):
+    """POS "add items" mode: put another round of items on an open, unpaid order."""
+
+    allowed_roles = ("admin", "manager", "cashier", "waiter")
+
+    def post(self, request, pk):
+        try:
+            payload = json.loads(request.body)
+            if not isinstance(payload, dict):
+                raise ValidationError("Order data must be an object.")
+            order, round_number = add_items_to_order(
+                order_id=pk,
+                cart=payload.get("items"),
+                notes=payload.get("notes", ""),
+                staff=request.user,
+            )
+        except (ValueError, TypeError, ValidationError) as exc:
+            message = "; ".join(exc.messages) if isinstance(exc, ValidationError) else "Invalid order request."
+            return JsonResponse({"error": message}, status=400)
+        if CafeSettings.current().auto_print_kot:
+            request.session["auto_print_url"] = reverse("kot-print", args=[order.pk]) + f"?embed=1&round={round_number}"
+        messages.success(
+            request,
+            f"Added items to {order.display_name} (order {order.short_number}) and sent them to the kitchen. "
+            f"New total {cafe_currency(request)} {order.total:.2f}.",
+        )
+        return JsonResponse(
+            {"order_id": order.pk, "order_url": reverse("order-detail", args=[order.pk]), "round": round_number},
+            status=201,
+        )
 
 
 class OrderItemCancelView(ManagerRequiredMixin, View):

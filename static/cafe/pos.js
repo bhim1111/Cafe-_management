@@ -424,16 +424,33 @@
       messageNode.textContent = "Choose at least one menu item first.";
       return;
     }
-    if (orderType === "dine_in" && !tableSelect.value) {
+    if (!config.addToOrderUrl && orderType === "dine_in" && !tableSelect.value) {
       messageNode.textContent = "Choose a table before sending this dine-in order.";
       return;
     }
     submittingOrder = true;
     messageNode.textContent = "";
-    messageNode.textContent = "Saving order and sending it to the kitchen…";
+    messageNode.textContent = config.addToOrderUrl ? "Adding the items and sending them to the kitchen…" : "Saving order and sending it to the kitchen…";
     render();
     try {
       const amounts = totals();
+      const items = [...cart.values()].map(({productId, variantId, quantity, addons}) => ({
+        product_id: productId,
+        variant_id: variantId,
+        quantity,
+        addon_ids: addons.map((addon) => addon.id),
+      }));
+      if (config.addToOrderUrl) {
+        const added = await fetch(config.addToOrderUrl, {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
+          body: JSON.stringify({items, notes: orderNotesNode.value}),
+        });
+        const addedResult = await added.json();
+        if (!added.ok) throw new Error(addedResult.error || "The items could not be added.");
+        window.location.assign(addedResult.order_url);
+        return;
+      }
       const response = await fetch(config.createOrderUrl, {
         method: "POST",
         headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
