@@ -720,6 +720,11 @@ class OrderItem(TenantOwnedModel):
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     line_total = models.DecimalField(max_digits=10, decimal_places=2)
     stock_deducted = models.BooleanField(default=False)
+    served = models.BooleanField(default=False)
+    served_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["id"]
 
     def __str__(self):
         return f"{self.quantity} × {self.display_name}"

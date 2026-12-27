@@ -831,3 +831,97 @@ def change_order_status(order, new_status):
     order.save(update_fields=["status"])
     order.credit_refund_due = credit_refund_due
     return order
+
+
+@transaction.atomic
+def set_order_item_served(item_id, served):
+    """Tick (or untick) one item of an order as served to the table."""
+    try:
+        item = OrderItem.objects.select_for_update().select_related("order").get(pk=item_id)
+    except OrderItem.DoesNotExist as exc:
+        raise ValidationError("This item is no longer on the order.") from exc
+    if item.order.status == Order.Status.CANCELLED:
+        raise ValidationError("This order was cancelled.")
+    item.served = bool(served)
+    item.served_at = timezone.now() if item.served else None
+    item.save(update_fields=["served", "served_at"])
+    return item
+
+
+@transaction.atomic
+def cancel_order_item(item_id, staff):
+    """Take an item that was not served off an unpaid order.
+
+    Lowers the bill (keeping the order's discount and tax rate) and puts the
+    item's stock and ingredients back. Returns the updated order and a label
+    for the item that was removed.
+    """
+    try:
+        order_id = OrderItem.objects.values_list("order_id", flat=True).get(pk=item_id)
+        order = Order.objects.select_for_update().get(pk=order_id)
+        item = OrderItem.objects.select_for_update().get(pk=item_id)
+        payment = Payment.objects.select_for_update().get(order=order)
+    except (OrderItem.DoesNotExist, Payment.DoesNotExist) as exc:
+        raise ValidationError("This item is no longer on the order.") from exc
+    if order.status in (Order.Status.CANCELLED, Order.Status.COMPLETED):
+        raise ValidationError("Items can only be cancelled on an order that is still open.")
+    if payment.is_settled:
+        raise ValidationError("This order is already paid. Use Refund instead.")
+    if item.served:
+        raise ValidationError(f"{item.display_name} was already served, so it cannot be cancelled.")
+    if order.loyalty_points_redeemed or order.reward_discount:
+        raise ValidationError("This order used loyalty points or a reward. Cancel the whole order instead.")
+    if order.items.count() <= 1:
+        raise ValidationError("This is the only item on the order. Cancel the whole order instead.")
+
+    label = f"{item.quantity}× {item.display_name}"
+    # Put the stock back.
+    if item.stock_deducted:
+        product = Product.objects.select_for_update().get(pk=item.product_id)
+        if product.stock_quantity is not None:
+            product.stock_quantity += item.quantity
+            product.save(update_fields=["stock_quantity"])
+    multiplier = item.variant.stock_multiplier if item.variant else Decimal("1")
+    usages = {
+        usage.ingredient_id: usage
+        for usage in OrderIngredient.objects.select_for_update().filter(order=order)
+    }
+    for recipe in item.product.recipe.all():
+        usage = usages.get(recipe.ingredient_id)
+        if usage is None:
+            continue
+        amount = min(recipe.quantity * multiplier * item.quantity, usage.quantity)
+        if amount <= 0:
+            continue
+        ingredient = Ingredient.objects.select_for_update().get(pk=recipe.ingredient_id)
+        ingredient.stock += amount
+        ingredient.save(update_fields=["stock"])
+        StockMovement.objects.create(
+            ingredient=ingredient,
+            kind=StockMovement.Kind.ADJUSTMENT,
+            quantity=amount,
+            note=f"Cancelled {label} on order {order.number}",
+            order=order,
+            created_by=staff,
+        )
+        usage.quantity -= amount
+        if usage.quantity > 0:
+            usage.save(update_fields=["quantity"])
+        else:
+            usage.delete()
+
+    # Work out the new bill, keeping the discount (up to the new subtotal) and the tax rate.
+    old_taxable = order.subtotal - order.discount
+    subtotal = money(order.subtotal - item.line_total)
+    discount = min(order.discount, subtotal)
+    taxable = subtotal - discount
+    tax = money(order.tax * taxable / old_taxable) if old_taxable > 0 else Decimal("0")
+    item.delete()
+    order.subtotal = subtotal
+    order.discount = discount
+    order.tax = tax
+    order.total = money(taxable + tax)
+    order.save(update_fields=["subtotal", "discount", "tax", "total"])
+    payment.amount = order.total
+    payment.save(update_fields=["amount"])
+    return order, label

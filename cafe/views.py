@@ -83,7 +83,9 @@ from .services import (
     cash_credit_repayments_for_date,
     cash_sales_for_date,
     change_order_status,
+    cancel_order_item,
     collect_order_payment,
+    set_order_item_served,
     parse_split_parts,
     payment_method_totals,
     create_order_for_later_payment,
@@ -1367,6 +1369,7 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
             "manager",
             "cashier",
         }
+        context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = (
@@ -1497,6 +1500,7 @@ class OrderDetailView(TransactionStaffRequiredMixin, DetailView):
             "manager",
             "cashier",
         }
+        context["can_cancel_items"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_update_status"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["can_edit_order"] = self.request.user.is_superuser or role in {"admin", "manager"}
         context["customers"] = Customer.objects.all()
@@ -2743,6 +2747,50 @@ class OrderPaymentView(CafeRoleRequiredMixin, View):
         if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
             return redirect(next_url)
         return redirect("order-detail", pk=pk)
+
+
+def _back_to_order(request, order_id):
+    next_url = request.POST.get("next", "")
+    if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return redirect(next_url)
+    return redirect("order-detail", pk=order_id)
+
+
+class OrderItemServedView(CafeRoleRequiredMixin, View):
+    """Tick an item as served (or untick it). Answers fetch calls with JSON."""
+
+    allowed_roles = ("admin", "manager", "cashier", "kitchen")
+
+    def post(self, request, pk):
+        item = get_object_or_404(OrderItem, pk=pk)
+        wants_json = request.headers.get("X-Requested-With") == "fetch"
+        try:
+            item = set_order_item_served(item.pk, request.POST.get("served") == "on")
+        except ValidationError as exc:
+            if wants_json:
+                return JsonResponse({"error": "; ".join(exc.messages)}, status=400)
+            messages.error(request, "; ".join(exc.messages))
+        else:
+            if wants_json:
+                return JsonResponse({"served": item.served})
+        return _back_to_order(request, item.order_id)
+
+
+class OrderItemCancelView(ManagerRequiredMixin, View):
+    """Take an item that was not served off an unpaid order."""
+
+    def post(self, request, pk):
+        item = get_object_or_404(OrderItem, pk=pk)
+        try:
+            order, label = cancel_order_item(item.pk, request.user)
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+        else:
+            messages.success(
+                request,
+                f"Cancelled {label}. New total {cafe_currency(request)} {order.total:.2f}.",
+            )
+        return _back_to_order(request, item.order_id)
 
 
 class StatusUpdateView(KitchenStaffRequiredMixin, View):

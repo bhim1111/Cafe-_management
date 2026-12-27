@@ -63,6 +63,7 @@ from .services import (
     change_order_status,
     collect_order_payment,
     create_order_for_later_payment,
+    cancel_order_item,
     create_paid_order,
 )
 from .tenant_context import restaurant_context
@@ -4922,6 +4923,63 @@ class CustomerCreditBillingTests(TestCase):
         receipt = self.client.get(reverse("receipt", args=[self.order.pk]))
         self.assertContains(receipt, "Split bill")
         self.assertContains(receipt, "3. Credit")
+
+    def test_items_can_be_ticked_served_and_unserved_items_cancelled(self):
+        from .models import OrderItem, Payment
+
+        CafeSettings.objects.update(tax_rate=Decimal("10"))
+        tea = Product.objects.create(category=self.product.category, name="Masala tea", price=Decimal("100"), stock_quantity=10)
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 2}, {"product_id": tea.pk, "quantity": 3}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="200",
+            notes="",
+            staff=self.manager,
+        )
+        # 900 + 300 = 1200, less 200 = 1000, plus 10% tax = 1100.
+        self.assertEqual(order.total, Decimal("1100.00"))
+        thakali = order.items.get(product=self.product)
+        tea_line = order.items.get(product=tea)
+        tea.refresh_from_db()
+        self.assertEqual(tea.stock_quantity, 7)
+
+        self.client.force_login(self.cashier)
+        page = self.client.get(reverse("order-detail", args=[order.pk]))
+        self.assertContains(page, reverse("order-item-served", args=[thakali.pk]))
+        self.assertNotContains(page, reverse("order-item-cancel", args=[thakali.pk]))
+        response = self.client.post(
+            reverse("order-item-served", args=[thakali.pk]), {"served": "on"}, HTTP_X_REQUESTED_WITH="fetch"
+        )
+        self.assertEqual(response.json(), {"served": True})
+        thakali.refresh_from_db()
+        self.assertTrue(thakali.served)
+        self.assertIsNotNone(thakali.served_at)
+        # Cashiers cannot cancel items.
+        self.assertEqual(self.client.post(reverse("order-item-cancel", args=[tea_line.pk])).status_code, 403)
+
+        self.client.force_login(self.manager)
+        page = self.client.get(reverse("order-detail", args=[order.pk]))
+        self.assertContains(page, reverse("order-item-cancel", args=[tea_line.pk]))
+        # A served item cannot be cancelled.
+        self.client.post(reverse("order-item-cancel", args=[thakali.pk]))
+        self.assertTrue(OrderItem.objects.filter(pk=thakali.pk).exists())
+        response = self.client.post(reverse("order-item-cancel", args=[tea_line.pk]), follow=True)
+        self.assertContains(response, "Cancelled 3× Masala tea")
+        self.assertFalse(OrderItem.objects.filter(pk=tea_line.pk).exists())
+        order.refresh_from_db()
+        # 900 less 200 = 700, plus 10% tax = 770.
+        self.assertEqual((order.subtotal, order.discount, order.tax, order.total), (Decimal("900.00"), Decimal("200.00"), Decimal("70.00"), Decimal("770.00")))
+        self.assertEqual(Payment.objects.get(order=order).amount, Decimal("770.00"))
+        tea.refresh_from_db()
+        self.assertEqual(tea.stock_quantity, 10)
+        # The last item cannot be cancelled; cancel the whole order instead.
+        self.client.post(reverse("order-item-served", args=[thakali.pk]), {})
+        self.client.post(reverse("order-item-cancel", args=[thakali.pk]))
+        self.assertTrue(OrderItem.objects.filter(pk=thakali.pk).exists())
+        # Once paid, items cannot be cancelled.
+        collect_order_payment(order_id=order.pk, payment_method="cash", amount_received="770", staff=self.manager)
+        with self.assertRaises(ValidationError):
+            cancel_order_item(thakali.pk, self.manager)
 
     def test_split_bill_is_not_accepted_when_creating_a_paid_order(self):
         with self.assertRaises(ValidationError):

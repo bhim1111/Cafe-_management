@@ -921,3 +921,40 @@
     else (visible[index + (event.key === "ArrowDown" ? 1 : -1)] || visible[index]).focus();
   });
 })();
+
+(() => {
+  // Served tick on order items: saves at once, then hides Cancel for served items.
+  document.addEventListener("change", async (event) => {
+    const box = event.target;
+    const form = box.closest?.("[data-item-served]");
+    if (!form || box.name !== "served") return;
+    const row = form.closest(".billing-item, tr");
+    const label = box.closest(".item-served");
+    const cancel = form.parentElement.querySelector("[data-item-cancel]");
+    const apply = (served) => {
+      box.checked = served;
+      label?.classList.toggle("is-served", served);
+      row?.classList.toggle("is-served", served);
+      if (cancel) cancel.hidden = served;
+    };
+    apply(box.checked);
+    const body = new FormData(form); // read before disabling: disabled boxes are not sent
+    box.disabled = true;
+    try {
+      const response = await fetch(form.action, {
+        method: "POST",
+        body,
+        headers: {"X-Requested-With": "fetch"},
+        credentials: "same-origin",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not save. Try again.");
+      apply(Boolean(data.served));
+    } catch (error) {
+      apply(!box.checked);
+      window.alert(error.message);
+    } finally {
+      box.disabled = false;
+    }
+  });
+})();

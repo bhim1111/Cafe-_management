@@ -736,3 +736,15 @@ a.payroll-due:hover { text-decoration: underline; }
   .split-person { grid-column: 1 / -1; }
 }
 .split-row .form-select { padding-left: .6rem; padding-right: 1.6rem; background-position: right .45rem center; }
+
+/* ===== Order items: served tick and cancel ===== */
+.item-controls { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.item-controls form { margin: 0; }
+.item-served { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 3px 8px 3px 6px; border: 1px solid #e7ddd4; border-radius: 999px; background: #fff; color: #7d7168; font-size: 11px; font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap; }
+.item-served input { width: 15px; height: 15px; margin: 0; accent-color: #2f7a4d; cursor: pointer; }
+.item-served.is-served { background: #edf5ef; border-color: #cfe5d6; color: #2f7a4d; }
+.item-cancel { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid #f0d6d2; border-radius: 999px; background: #fff; color: #b0473b; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.item-cancel:hover { background: #fcf0ee; }
+.item-cancel-form[hidden] { display: none !important; }
+.billing-item-end { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.billing-item.is-served > div:not(.billing-item-end) strong, tr.is-served td:first-child { color: #6f8a77; }
