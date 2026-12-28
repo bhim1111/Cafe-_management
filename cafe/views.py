@@ -152,6 +152,43 @@ class RateLimitedLoginView(LoginView):
         return super().form_valid(form)
 
 
+def admin_login(request, extra_context=None):
+    """Django admin sign-in with the same failure limits as the staff sign-in.
+
+    It shares the staff sign-in's per-IP and per-username counters, so switching
+    between /login/ and /admin/login/ gives no extra guesses.
+    """
+    from django.contrib import admin
+
+    if request.method != "POST":
+        return admin.site.login(request, extra_context)
+
+    ip = ratelimit.client_ip(request)
+    username = (request.POST.get("username") or "").strip().lower()[:150]
+    if ratelimit.is_blocked("login-ip", ip, settings.LOGIN_FAILURE_LIMIT_PER_IP) or (
+        username and ratelimit.is_blocked("login-user", username, settings.LOGIN_FAILURE_LIMIT_PER_USERNAME)
+    ):
+        logger.warning("Blocked admin sign-in attempt for username %r from %s after repeated failures.", username, ip)
+        messages.error(request, RateLimitedLoginView.blocked_message)
+        request.method = "GET"
+        response = admin.site.login(request, extra_context)
+        if hasattr(response, "render"):
+            response.render()
+        response.status_code = 429
+        return response
+
+    response = admin.site.login(request, extra_context)
+    if request.user.is_authenticated and response.status_code == 302:
+        if username:
+            ratelimit.reset("login-user", username)
+    else:
+        window = settings.LOGIN_FAILURE_WINDOW_SECONDS
+        ratelimit.hit("login-ip", ip, settings.LOGIN_FAILURE_LIMIT_PER_IP, window)
+        if username:
+            ratelimit.hit("login-user", username, settings.LOGIN_FAILURE_LIMIT_PER_USERNAME, window)
+    return response
+
+
 def _send_verification_email(request, user, restaurant):
     token = signing.dumps(
         {"user_id": user.pk, "restaurant_id": restaurant.pk, "email": user.email},

@@ -2695,6 +2695,46 @@ class LoginRateLimitTests(TestCase):
         self.assertEqual(self.login().status_code, 429)
 
 
+    def admin_login(self, username="boss", password="wrong-password", ip="203.0.113.5"):
+        return self.client.post(
+            reverse("admin-login") + "?next=/admin/", {"username": username, "password": password, "next": "/admin/"},
+            REMOTE_ADDR=ip,
+        )
+
+    def test_admin_login_is_blocked_after_repeated_failures(self):
+        get_user_model().objects.create_superuser(username="boss", email="boss@example.test", password="long-safe-password")
+        for attempt in range(3):
+            self.assertEqual(self.admin_login(ip=f"203.0.113.{attempt + 20}").status_code, 200)
+        blocked = self.admin_login(password="long-safe-password", ip="198.51.100.9")
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, "Too many failed sign-in attempts", status_code=429)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_admin_and_staff_login_share_the_same_failure_count(self):
+        get_user_model().objects.create_superuser(username="boss", email="boss@example.test", password="long-safe-password")
+        self.login(username="boss")
+        self.login(username="boss")
+        self.admin_login()
+        self.assertEqual(self.admin_login(password="long-safe-password").status_code, 429)
+        self.assertEqual(self.login(username="boss", password="long-safe-password").status_code, 429)
+
+    def test_admin_login_success_clears_failures_and_signs_in(self):
+        get_user_model().objects.create_superuser(username="boss", email="boss@example.test", password="long-safe-password")
+        self.admin_login()
+        self.admin_login()
+        response = self.admin_login(password="long-safe-password")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("_auth_user_id", self.client.session)
+        self.client.logout()
+        self.admin_login()
+        self.admin_login()
+        self.assertEqual(self.admin_login(password="long-safe-password").status_code, 302)
+
+    def test_admin_login_counts_non_staff_accounts_as_failures(self):
+        for _ in range(3):
+            self.assertEqual(self.admin_login(username="barista", password="long-safe-password").status_code, 200)
+        self.assertEqual(self.admin_login(username="barista", password="long-safe-password").status_code, 429)
+
 class DashboardMetricLinkTests(TestCase):
     def setUp(self):
         self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()

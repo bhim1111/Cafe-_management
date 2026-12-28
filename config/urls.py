@@ -20,7 +20,11 @@ from django.urls import include, path
 from django.conf import settings
 from django.conf.urls.static import static
 
+from cafe.views import admin_login
+
 urlpatterns = [
+    # Before admin.site.urls so the admin sign-in gets the failed-attempt limits.
+    path("admin/login/", admin_login, name="admin-login"),
     path("admin/", admin.site.urls),
     path("", include("cafe.urls")),
 ]
