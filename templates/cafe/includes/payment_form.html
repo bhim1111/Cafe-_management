@@ -1,11 +1,28 @@
 {% comment %}
 Shared "Collect payment" form. Context: order, customers, cafe_brand, next_url (optional).
+The customer is chosen (or registered) here at payment time, so they earn loyalty points on this bill.
 Used by the Orders & Billing workspace and the order detail page.
 {% endcomment %}
 <form class="payment-box" method="post" action="{% url 'order-pay' order.pk %}" data-payment-form data-total="{{ order.total }}" data-currency="{{ cafe_brand.currency|escape }}">
  {% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
  <div class="payment-box-head"><h3>Collect payment</h3><p>Choose how the customer paid, then save it.</p></div>
  <div class="payment-due"><span>Amount due</span><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></div>
+ <div class="payment-customer" data-payment-customer data-search-url="{% url 'pos-customer-search' %}" data-register-url="{% url 'pos-customer-register' %}" data-currency="{{ cafe_brand.currency|escape }}">
+  <label class="form-label" for="paymentCustomerSearch{{ order.pk }}">Customer <small class="text-muted fw-normal">optional · earns loyalty points on this bill</small></label>
+    <select class="d-none" id="paymentCustomer{{ order.pk }}" name="customer_id" aria-hidden="true" tabindex="-1" data-customer-select><option value="">Walk-in</option>{% for customer in customers %}<option value="{{ customer.pk }}" data-name="{{ customer.name|escape }}" data-allows="{% if customer.allows_credit %}1{% endif %}" data-limit="{{ customer.credit_limit }}" data-balance="{{ customer.credit_balance }}" {% if order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %} — {% if customer.allows_credit %}{{ cafe_brand.currency }} {{ customer.available_credit|floatformat:0 }} credit left{% else %}credit off{% endif %}</option>{% endfor %}</select>
+  <div class="pos-customer-card" data-customer-card{% if not order.customer %} hidden{% endif %}>
+   <div class="pos-customer-card-head"><div><strong data-customer-name>{{ order.customer.name }}</strong><small data-customer-meta>{% if order.customer %}{{ order.customer.mobile|default:order.customer.phone }}{% if order.customer.mobile or order.customer.phone %} · {% endif %}{{ order.customer.available_loyalty_points }} points{% endif %}</small></div>{% if not order.loyalty_points_redeemed and not order.reward_discount %}<span class="pos-customer-card-actions"><button type="button" class="text-button" data-customer-change>Change</button></span>{% endif %}</div>
+  </div>
+  <div class="pos-customer payment-customer-picker" data-customer-picker{% if order.customer %} hidden{% endif %}>
+   <div class="pos-customer-search"><i class="fa-solid fa-user" aria-hidden="true"></i><input id="paymentCustomerSearch{{ order.pk }}" class="form-control" type="search" placeholder="Customer mobile or name" autocomplete="off" inputmode="search" data-customer-search><button type="button" class="pos-customer-add" data-customer-add title="Register new customer" aria-label="Register new customer"><i class="fa-solid fa-user-plus" aria-hidden="true"></i></button></div>
+   <div class="pos-customer-results" data-customer-results role="listbox" hidden></div>
+   <div class="pos-customer-new" data-customer-new hidden>
+    <div class="pos-customer-new-row"><input class="form-control form-control-sm" placeholder="Name" maxlength="120" autocomplete="off" aria-label="New customer name" data-new-name><input class="form-control form-control-sm" placeholder="98XXXXXXXX" inputmode="numeric" maxlength="15" autocomplete="off" aria-label="New customer mobile" data-new-mobile></div>
+    <div class="pos-customer-new-row"><button class="btn btn-sm btn-coffee" type="button" data-new-save>Register &amp; select</button><button class="btn btn-sm btn-light" type="button" data-new-cancel>Cancel</button></div>
+    <div class="small text-danger" data-new-error role="alert"></div>
+   </div>
+  </div>
+ </div>
  {% if cafe_brand.accept_cash or cafe_brand.accept_card or cafe_brand.accept_digital or cafe_brand.accept_credit %}
  <fieldset class="payment-methods">
   <legend class="form-label">How are they paying?</legend>
@@ -33,8 +50,7 @@ Used by the Orders & Billing workspace and the order detail page.
  </div>
  {% if cafe_brand.accept_credit %}
  <div class="payment-credit-customer" hidden>
-  <label class="form-label" for="paymentCustomer{{ order.pk }}">Who will owe this amount?</label>
-  <select class="form-select" id="paymentCustomer{{ order.pk }}" name="customer_id"><option value="">Select customer</option>{% for customer in customers %}<option value="{{ customer.pk }}" data-name="{{ customer.name|escape }}" data-allows="{% if customer.allows_credit %}1{% endif %}" data-limit="{{ customer.credit_limit }}" data-balance="{{ customer.credit_balance }}" {% if order.customer_id == customer.pk %}selected{% endif %}>{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %} — {% if customer.allows_credit %}{{ cafe_brand.currency }} {{ customer.available_credit|floatformat:0 }} credit left{% else %}credit off{% endif %}</option>{% endfor %}</select>
+  <p class="form-label mb-1">Who will owe this amount? <small class="text-muted fw-normal">Choose the customer above.</small></p>
   <div class="payment-credit-status" data-credit-status aria-live="polite"></div>
   {% if request.user.is_superuser or request.user.staffprofile.role == "admin" or request.user.staffprofile.role == "manager" %}
   <div class="payment-credit-enable" data-credit-enable data-url="{% url 'customer-credit-limit' 0 %}" hidden>

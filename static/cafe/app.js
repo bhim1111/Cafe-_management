@@ -200,6 +200,150 @@
 })();
 
 (() => {
+  // Collect-payment form: find or register the customer at payment time, so the
+  // bill earns them loyalty points. The chosen customer goes into the hidden
+  // customer_id select, which the credit checks below also read.
+  document.querySelectorAll("[data-payment-form] [data-payment-customer]").forEach((box) => {
+    const form = box.closest("form");
+    const select = box.querySelector("[data-customer-select]");
+    const card = box.querySelector("[data-customer-card]");
+    const picker = box.querySelector("[data-customer-picker]");
+    const search = box.querySelector("[data-customer-search]");
+    const results = box.querySelector("[data-customer-results]");
+    const newBox = box.querySelector("[data-customer-new]");
+    const newName = box.querySelector("[data-new-name]");
+    const newMobile = box.querySelector("[data-new-mobile]");
+    const newError = box.querySelector("[data-new-error]");
+    const newSave = box.querySelector("[data-new-save]");
+    if (!form || !select || !search) return;
+    const csrf = () => form.querySelector('[name="csrfmiddlewaretoken"]')?.value || "";
+    let timer = null;
+    let lastQuery = "";
+
+    function choose(customer) {
+      let option = select.querySelector(`option[value="${Number(customer.id)}"]`);
+      if (!option) {
+        option = document.createElement("option");
+        option.value = String(customer.id);
+        select.appendChild(option);
+      }
+      option.textContent = customer.name;
+      option.dataset.name = customer.name;
+      if ("credit_enabled" in customer) {
+        option.dataset.allows = customer.credit_enabled ? "1" : "";
+        option.dataset.balance = customer.credit_balance;
+        option.dataset.limit = String(Number(customer.credit_balance || 0) + Number(customer.credit_available || 0));
+      }
+      select.value = option.value;
+      card.querySelector("[data-customer-name]").textContent = customer.name;
+      const meta = [customer.mobile, `${customer.points ?? 0} points`].filter(Boolean).join(" · ");
+      card.querySelector("[data-customer-meta]").textContent = meta;
+      card.hidden = false;
+      picker.hidden = true;
+      results.hidden = true;
+      newBox.hidden = true;
+      select.dispatchEvent(new Event("change", {bubbles: true}));
+    }
+
+    function clearChoice() {
+      select.value = "";
+      card.hidden = true;
+      picker.hidden = false;
+      search.value = "";
+      select.dispatchEvent(new Event("change", {bubbles: true}));
+      search.focus();
+    }
+
+    function showResults(list, query) {
+      results.replaceChildren();
+      list.forEach((customer) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "pos-customer-result";
+        button.setAttribute("role", "option");
+        const name = document.createElement("strong");
+        name.textContent = customer.name;
+        const meta = document.createElement("small");
+        meta.textContent = [customer.mobile, `${customer.points} points`].filter(Boolean).join(" · ");
+        button.append(name, meta);
+        button.addEventListener("click", () => choose(customer));
+        results.appendChild(button);
+      });
+      if (!list.length) {
+        const note = document.createElement("div");
+        note.className = "pos-customer-note";
+        note.textContent = "No customer found.";
+        results.appendChild(note);
+      }
+      const register = document.createElement("button");
+      register.type = "button";
+      register.className = "pos-customer-result pos-customer-register";
+      register.textContent = "+ Register a new customer";
+      register.addEventListener("click", () => openNew(query));
+      results.appendChild(register);
+      results.hidden = false;
+    }
+
+    async function runSearch() {
+      const query = search.value.trim();
+      lastQuery = query;
+      if (query.length < 2) { results.hidden = true; return; }
+      try {
+        const response = await fetch(`${box.dataset.searchUrl}?q=${encodeURIComponent(query)}`, {
+          headers: {"X-Requested-With": "fetch"}, credentials: "same-origin",
+        });
+        const data = await response.json();
+        if (query === lastQuery) showResults(data.results || [], query);
+      } catch (error) {
+        results.hidden = true;
+      }
+    }
+
+    function openNew(query = "") {
+      results.hidden = true;
+      newBox.hidden = false;
+      newError.textContent = "";
+      const digits = query.replace(/\D/g, "");
+      if (digits.length >= 7) { newMobile.value = digits; newName.value = ""; newName.focus(); }
+      else { newName.value = query; newMobile.value = ""; (query ? newMobile : newName).focus(); }
+    }
+
+    async function register() {
+      newError.textContent = "";
+      newSave.disabled = true;
+      try {
+        const response = await fetch(box.dataset.registerUrl, {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-CSRFToken": csrf(), "X-Requested-With": "fetch"},
+          credentials: "same-origin",
+          body: JSON.stringify({name: newName.value.trim(), mobile: newMobile.value.trim()}),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "The customer could not be registered.");
+        choose(data.customer);
+      } catch (error) {
+        newError.textContent = error.message;
+      } finally {
+        newSave.disabled = false;
+      }
+    }
+
+    search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(runSearch, 250); });
+    // Enter inside these boxes must not submit the payment.
+    [search, newName, newMobile].forEach((input) => input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      if (input === search) { clearTimeout(timer); runSearch(); } else { register(); }
+    }));
+    box.querySelector("[data-customer-add]")?.addEventListener("click", () => openNew(search.value.trim()));
+    box.querySelector("[data-new-cancel]")?.addEventListener("click", () => { newBox.hidden = true; search.focus(); });
+    newSave.addEventListener("click", register);
+    box.querySelector("[data-customer-change]")?.addEventListener("click", clearChoice);
+    document.addEventListener("click", (event) => { if (!box.contains(event.target)) results.hidden = true; });
+  });
+})();
+
+(() => {
   // Collect-payment form: works with method radio buttons or a <select>.
   document.querySelectorAll("[data-payment-form]").forEach((form) => {
     const methodField = form.elements.namedItem("payment_method");
@@ -366,7 +510,6 @@
       const splitOnCredit = split && splitCredit() > 0;
       if (creditCustomer) {
         creditCustomer.hidden = !(isCredit || isPartial || splitOnCredit);
-        if (customer) customer.required = isCredit || isPartial || splitOnCredit;
       }
       if (splitBox) {
         splitBox.hidden = !split;
@@ -422,7 +565,6 @@
       if (isSplit() && creditCustomer) {
         const onCredit = splitCredit() > 0;
         creditCustomer.hidden = !onCredit;
-        if (customer) customer.required = onCredit;
       }
       const usingCredit = method() === "credit" || Boolean(partialCredit?.checked) || splitCredit() > 0;
       const option = customer.selectedOptions[0];
@@ -433,7 +575,7 @@
         const need = creditNeeded();
         if (!option || !option.value) {
           ok = false;
-          html = '<i class="fa-solid fa-circle-info"></i><span>Choose the customer who will owe this amount.</span>';
+          html = '<i class="fa-solid fa-circle-info"></i><span>Choose the customer above, or register them, to put this on credit.</span>';
         } else {
           const name = option.dataset.name || "This customer";
           const limit = Number(option.dataset.limit) || 0;

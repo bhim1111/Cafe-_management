@@ -766,3 +766,18 @@ a.payroll-due:hover { text-decoration: underline; }
 .billing-item .item-round { align-self: flex-start; }
 .ticket-added { background: #fff6e5; border-radius: 6px; }
 .ticket-added-tag { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #f0a83a; color: #3b2500; font-size: 10px; font-style: normal; font-weight: 800; letter-spacing: .02em; }
+
+/* POS: loyalty redemption sits folded at the bottom of the order; customers are added at payment. */
+.pos-loyalty-panel { margin: 10px 0; border: 1px solid #eadfe4; border-radius: 12px; background: #fdf9fb; }
+.pos-loyalty-panel > summary { display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; list-style: none; color: #630132; font-weight: 700; font-size: 13px; }
+.pos-loyalty-panel > summary::-webkit-details-marker { display: none; }
+.pos-loyalty-panel > summary::after { content: "\f078"; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 11px; margin-left: auto; transition: transform .15s; }
+.pos-loyalty-panel[open] > summary::after { transform: rotate(180deg); }
+.pos-loyalty-panel > summary small { display: block; color: #8a7d82; font-weight: 400; font-size: 11px; }
+.pos-loyalty-panel > .pos-customer { margin: 0 10px 10px; }
+.pos-loyalty-panel > .discount-row { margin: 0 10px 10px; }
+
+/* Payment box: customer step */
+.payment-customer { margin: 12px 0; }
+.payment-customer .pos-customer { margin-top: 0; }
+.payment-customer .pos-customer-card-head small { display: block; }

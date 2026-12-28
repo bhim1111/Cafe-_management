@@ -3291,6 +3291,73 @@ class LoyaltyPortalTests(TestCase):
         self.client.post(self.portal("portal-login"), {"mobile": customer.mobile})
         return self.client.post(self.portal("portal-verify"), {"code": self.last_code()})
 
+    # ----- customer chosen at payment time -----
+
+    def test_customer_added_at_payment_earns_points(self):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.coffee.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cashier,
+        )
+        self.assertIsNone(order.customer_id)
+        self.client.force_login(self.cashier)
+        detail = self.client.get(reverse("order-detail", args=[order.pk]))
+        self.assertContains(detail, "data-payment-customer")
+        self.assertContains(detail, reverse("pos-customer-register"))
+        pos = self.client.get(reverse("pos"))
+        self.assertContains(pos, 'id="posLoyaltyPanel"')
+        self.assertContains(pos, "Redeem points or a reward")
+
+        response = self.client.post(
+            reverse("order-pay", args=[order.pk]),
+            {"payment_method": Payment.Method.CARD, "customer_id": self.customer.pk},
+            follow=True,
+        )
+        self.assertContains(response, "Sita Rai earned 10 points")
+        order.refresh_from_db()
+        self.customer.refresh_from_db()
+        self.assertEqual(order.customer_id, self.customer.pk)
+        self.assertEqual(order.loyalty_points_earned, 10)
+        self.assertEqual(self.customer.available_loyalty_points, 10)
+
+    def test_customer_registered_at_payment_then_paid(self):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.coffee.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cashier,
+        )
+        self.client.force_login(self.cashier)
+        created = self.client.post(
+            reverse("pos-customer-register"),
+            data=json.dumps({"name": "Hari Thapa", "mobile": "9812345678"}),
+            content_type="application/json",
+        )
+        self.assertEqual(created.status_code, 201)
+        customer_id = created.json()["customer"]["id"]
+        self.client.post(reverse("order-pay", args=[order.pk]), {"payment_method": Payment.Method.CASH, "amount_received": "200", "customer_id": customer_id})
+        order.refresh_from_db()
+        self.assertEqual(order.customer.name, "Hari Thapa")
+        self.assertEqual(order.loyalty_points_earned, 10)
+
+    def test_payment_without_customer_stays_walk_in(self):
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.coffee.pk, "quantity": 1}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.cashier,
+        )
+        self.client.force_login(self.cashier)
+        self.client.post(reverse("order-pay", args=[order.pk]), {"payment_method": Payment.Method.CARD, "customer_id": ""})
+        order.refresh_from_db()
+        self.assertTrue(order.payment.is_settled)
+        self.assertIsNone(order.customer_id)
+        self.assertEqual(order.loyalty_points_earned, 0)
+
     # ----- reward alerts & how to claim -----
 
     def test_reward_ready_alerts_on_portal_receipt_and_pos(self):
