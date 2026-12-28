@@ -1,3 +1,10 @@
+"""Settings shared by every environment.
+
+Do not point DJANGO_SETTINGS_MODULE here: use config.settings, which picks
+development, staging or production from DJANGO_ENV (see __init__.py).
+Everything secret comes from environment variables, never from this file.
+"""
+
 import os
 from pathlib import Path
 from decimal import Decimal, InvalidOperation
@@ -5,14 +12,27 @@ from decimal import Decimal, InvalidOperation
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-# Security
-DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
+
+def current_environment():
+    """development, staging or production. Falls back to the old DJANGO_DEBUG switch."""
+    name = os.environ.get("DJANGO_ENV", "").strip().lower()
+    if not name:
+        name = "development" if os.environ.get("DJANGO_DEBUG", "0") == "1" else "production"
+    if name not in {"development", "staging", "production"}:
+        raise ImproperlyConfigured("DJANGO_ENV must be development, staging or production.")
+    return name
+
+
+ENVIRONMENT = current_environment()
+
+# Security: debug pages only ever run in development.
+DEBUG = ENVIRONMENT == "development"
 
 if not DEBUG and not os.environ.get("DATABASE_URL"):
     raise ImproperlyConfigured(
-        "DATABASE_URL must be configured when DJANGO_DEBUG is disabled."
+        "DATABASE_URL must be configured outside development."
     )
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
@@ -20,7 +40,7 @@ if not SECRET_KEY:
     if DEBUG:
         SECRET_KEY = "dev-only-cafe-pos-key"
     else:
-        raise RuntimeError("DJANGO_SECRET_KEY must be configured.")
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY must be configured outside development.")
 
 # Hosts
 ALLOWED_HOSTS = [
@@ -257,20 +277,7 @@ ESEWA_PRODUCT_CODE = os.environ.get("ESEWA_PRODUCT_CODE", "")
 ESEWA_SECRET_KEY = os.environ.get("ESEWA_SECRET_KEY", "")
 ESEWA_TEST_MODE = os.environ.get("ESEWA_TEST_MODE", "1" if DEBUG else "0") == "1"
 
-# Production security
-if not DEBUG:
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-    SECURE_SSL_REDIRECT = True
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
-
-    hsts_seconds = int(os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "0"))
-    if hsts_seconds:
-        SECURE_HSTS_SECONDS = hsts_seconds
-        SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-        
-        
-        # Logging (shows errors in Render logs)
+# Logging (shows errors in Render logs)
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
