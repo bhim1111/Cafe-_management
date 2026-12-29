@@ -1,9 +1,68 @@
 {% extends "cafe/base.html" %}
-{% block title %}Sign in · {{ cafe_brand.name }}{% endblock %}
+{% block title %}Sign in · Bmestro POS{% endblock %}
 {% block unauthenticated %}
-<div class="login-wrap"><div class="login-card"><div class="brand login-brand"><span class="brand-mark"><i class="fa-solid fa-mug-hot"></i></span><span>{{ cafe_brand.name }}<small>CAFE MANAGEMENT</small></span></div><p class="eyebrow mt-4">WELCOME BACK</p><h1>Sign in to your workspace</h1><p class="muted">Use your staff account to continue.</p>
-{% for message in messages %}<div class="alert alert-success">{{ message }}</div>{% endfor %}
-{% if login_blocked_message %}<div class="alert alert-danger">{{ login_blocked_message }}</div>{% elif form.errors %}<div class="alert alert-danger">Your username or password was incorrect.</div>{% endif %}
-<form method="post" id="loginForm">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}"><label class="form-label">Username</label><input class="form-control mb-3" name="username" autocomplete="username" required autofocus><label class="form-label">Password</label><input class="form-control mb-4" type="password" name="password" autocomplete="current-password" required><button class="btn btn-coffee w-100 py-2" id="loginSubmit">Sign in <i class="fa-solid fa-arrow-right ms-2"></i></button></form><p class="muted text-center mt-3 mb-0">New restaurant? <a class="text-coffee fw-semibold" href="{% url 'signup' %}">Create a workspace</a></p>
-</div></div>
+<div class="auth">
+  <aside class="auth-panel">
+    <div class="auth-panel-brand">
+      <span class="auth-logo">{% include "cafe/includes/bmestro_mark.html" %}</span>
+      <span>Bmestro POS</span>
+    </div>
+    <div class="auth-panel-body">
+      <h2>Every table, order and bill in one calm place.</h2>
+      <ul class="auth-points">
+        <li><i class="fa-solid fa-receipt" aria-hidden="true"></i><span><b>Fast billing</b>Split bills, credit and every payment method.</span></li>
+        <li><i class="fa-solid fa-fire-burner" aria-hidden="true"></i><span><b>Live kitchen</b>Tickets reach the kitchen the moment you order.</span></li>
+        <li><i class="fa-solid fa-chart-line" aria-hidden="true"></i><span><b>Clear reports</b>Today's sales, stock and staff at a glance.</span></li>
+      </ul>
+    </div>
+    <p class="auth-panel-foot">Made for cafés and restaurants in Nepal</p>
+    <span class="auth-ring auth-ring-1" aria-hidden="true"></span>
+    <span class="auth-ring auth-ring-2" aria-hidden="true"></span>
+  </aside>
+
+  <main class="auth-main">
+    <div class="auth-card">
+      <div class="auth-mobile-brand">
+        <span class="auth-logo">{% include "cafe/includes/bmestro_mark.html" %}</span>
+        <span>Bmestro POS</span>
+      </div>
+      <p class="auth-eyebrow">Welcome back</p>
+      <h1>Sign in to your café</h1>
+      <p class="auth-lead">Use the staff account your café admin gave you.</p>
+
+      {% for message in messages %}
+      <div class="auth-alert auth-alert-{% if message.level >= 40 %}error{% else %}info{% endif %}" role="status"><i class="fa-solid {% if message.level >= 40 %}fa-circle-exclamation{% else %}fa-circle-check{% endif %}" aria-hidden="true"></i><span>{{ message }}</span></div>
+      {% endfor %}
+      {% if login_blocked_message %}
+      <div class="auth-alert auth-alert-error" role="alert" id="loginError"><i class="fa-solid fa-lock" aria-hidden="true"></i><span>{{ login_blocked_message }}</span></div>
+      {% elif form.errors %}
+      <div class="auth-alert auth-alert-error" role="alert" id="loginError"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>That username and password don't match. Check them and try again.</span></div>
+      {% endif %}
+
+      <form method="post" id="loginForm" class="auth-form" novalidate>{% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <div class="auth-field">
+          <label for="loginUsername">Username</label>
+          <div class="auth-input">
+            <i class="fa-regular fa-user" aria-hidden="true"></i>
+            <input id="loginUsername" name="username" value="{{ form.username.value|default:'' }}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus{% if form.errors or login_blocked_message %} aria-invalid="true" aria-describedby="loginError"{% endif %}>
+          </div>
+        </div>
+        <div class="auth-field">
+          <label for="loginPassword">Password</label>
+          <div class="auth-input">
+            <i class="fa-solid fa-lock" aria-hidden="true"></i>
+            <input id="loginPassword" type="password" name="password" autocomplete="current-password" required{% if form.errors or login_blocked_message %} aria-invalid="true" aria-describedby="loginError"{% endif %}>
+            <button type="button" class="auth-reveal" data-password-toggle aria-controls="loginPassword" aria-pressed="false" aria-label="Show password"><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
+          </div>
+          <p class="auth-caps" data-caps-warning hidden><i class="fa-solid fa-arrow-up" aria-hidden="true"></i> Caps Lock is on</p>
+        </div>
+        <button class="auth-submit" id="loginSubmit"><span data-submit-label>Sign in</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+      </form>
+
+      <p class="auth-switch">New restaurant? <a href="{% url 'signup' %}">Create a workspace</a></p>
+    </div>
+    <p class="auth-legal"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Secure sign-in · © {% now "Y" %} Bmestro Technology</p>
+  </main>
+</div>
 {% endblock %}

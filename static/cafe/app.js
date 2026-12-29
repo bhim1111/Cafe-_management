@@ -36,8 +36,41 @@
   const submitButton = document.getElementById("loginSubmit");
   if (!form || !submitButton) return;
 
+  const password = form.querySelector('input[name="password"]');
+  const toggle = form.querySelector("[data-password-toggle]");
+  if (password && toggle) {
+    toggle.addEventListener("click", () => {
+      const show = password.type === "password";
+      password.type = show ? "text" : "password";
+      toggle.setAttribute("aria-pressed", String(show));
+      toggle.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      const icon = toggle.querySelector("i");
+      if (icon) icon.className = show ? "fa-regular fa-eye-slash" : "fa-regular fa-eye";
+      password.focus();
+    });
+  }
+
+  const capsWarning = form.querySelector("[data-caps-warning]");
+  if (password && capsWarning) {
+    const checkCaps = (event) => {
+      if (typeof event.getModifierState === "function") {
+        capsWarning.hidden = !event.getModifierState("CapsLock");
+      }
+    };
+    password.addEventListener("keydown", checkCaps);
+    password.addEventListener("keyup", checkCaps);
+    password.addEventListener("blur", () => { capsWarning.hidden = true; });
+  }
+
   let submitted = false;
   form.addEventListener("submit", (event) => {
+    const empty = [...form.querySelectorAll("input[required]")].find((input) => !input.value.trim());
+    if (empty) {
+      event.preventDefault();
+      empty.setAttribute("aria-invalid", "true");
+      empty.focus();
+      return;
+    }
     if (submitted) {
       event.preventDefault();
       return;
@@ -45,7 +78,13 @@
 
     submitted = true;
     submitButton.disabled = true;
-    submitButton.textContent = "Signing in...";
+    submitButton.classList.add("is-loading");
+    const label = submitButton.querySelector("[data-submit-label]");
+    if (label) label.textContent = "Signing in…";
+    else submitButton.textContent = "Signing in…";
+  });
+  form.addEventListener("input", (event) => {
+    if (event.target.value.trim()) event.target.removeAttribute("aria-invalid");
   });
 })();
 
@@ -678,7 +717,7 @@
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/service-worker.js", {scope: "/"})
-      .catch((error) => console.error("Could not register the Cafe POS service worker.", error));
+      .catch((error) => console.error("Could not register the Bmestro POS service worker.", error));
   }
 
   const installAction = document.getElementById("posInstallAction");
@@ -709,7 +748,7 @@
           installAction.textContent = "How to install";
         }
       } catch (error) {
-        console.error("Could not show the Cafe POS install prompt.", error);
+        console.error("Could not show the Bmestro POS install prompt.", error);
         installAction.textContent = "How to install";
       }
       return;

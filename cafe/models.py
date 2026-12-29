@@ -300,7 +300,7 @@ class CafeSettings(TenantOwnedModel):
 
         restaurant_id = get_current_restaurant_id()
         if restaurant_id is None or restaurant_context_is_unset():
-            return cls(name="Hearth & Bean")
+            return cls(name="Bmestro POS")
         return cls.objects.filter(restaurant_id=restaurant_id).first() or cls(
             name="Hearth & Bean",
             restaurant_id=restaurant_id,

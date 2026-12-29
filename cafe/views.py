@@ -197,7 +197,7 @@ def _send_verification_email(request, user, restaurant):
     link = request.build_absolute_uri(reverse("verify-email", kwargs={"token": token}))
     try:
         send_mail(
-            "Verify your Cafe POS account",
+            "Verify your Bmestro POS account",
             (
                 f"Hello {user.get_username()},\n\n"
                 f"Verify your email address to activate your restaurant workspace:\n{link}\n\n"
@@ -224,7 +224,7 @@ def _send_staff_invitation_email(request, profile):
     )
     try:
         sent = send_mail(
-            f"Invitation to join {profile.restaurant.name} on Cafe POS",
+            f"Invitation to join {profile.restaurant.name} on Bmestro POS",
             (
                 f"Hello {user.get_full_name() or user.get_username()},\n\n"
                 f"You have been invited to join {profile.restaurant.name} as "
@@ -1803,8 +1803,8 @@ class POSManifestView(View):
         response = JsonResponse(
             {
                 "id": start_url,
-                "name": "Cafe POS",
-                "short_name": "Cafe POS",
+                "name": "Bmestro POS",
+                "short_name": "Bmestro POS",
                 "start_url": start_url,
                 "scope": "/",
                 "display": "standalone",
