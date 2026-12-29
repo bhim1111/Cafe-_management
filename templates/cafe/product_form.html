@@ -29,6 +29,7 @@
     <div class="pe-row">
       <div class="pe-field"><label class="form-label" for="{{ form.stock_quantity.id_for_label }}">Stock count <span class="pe-optional">optional</span></label>{{ form.stock_quantity }}<div class="form-text">{{ form.stock_quantity.help_text }}</div></div>
       <div class="pe-field pe-switch-field"><div class="form-check form-switch">{{ form.is_available }}<label class="form-check-label" for="{{ form.is_available.id_for_label }}">{{ form.is_available.label }}</label></div></div>
+      <div class="pe-field pe-switch-field"><div class="form-check form-switch">{{ form.show_on_qr_menu }}<label class="form-check-label" for="{{ form.show_on_qr_menu.id_for_label }}">{{ form.show_on_qr_menu.label }}</label></div><p class="form-text mb-0">{{ form.show_on_qr_menu.help_text }}</p></div>
     </div>
   </section>
 

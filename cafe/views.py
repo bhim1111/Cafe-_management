@@ -1133,6 +1133,20 @@ class ProductArchiveView(ManagerRequiredMixin, View):
         return redirect("products")
 
 
+class ProductQRMenuToggleView(ManagerRequiredMixin, View):
+    """Show or hide one item on the table QR menu. The POS is not affected."""
+
+    def post(self, request, pk):
+        product = get_object_or_404(Product, pk=pk)
+        product.show_on_qr_menu = request.POST.get("show") == "1"
+        product.save(update_fields=["show_on_qr_menu"])
+        if product.show_on_qr_menu:
+            messages.success(request, f"{product.name} is shown on the QR menu again.")
+        else:
+            messages.success(request, f"{product.name} is hidden from the QR menu. Staff can still sell it in the POS.")
+        return redirect("products")
+
+
 class ProductDeleteView(ManagerRequiredMixin, View):
     """Delete a product that was never sold. Sold products are kept for order history (archive them)."""
 
@@ -1667,12 +1681,16 @@ class QRGuestOrderView(View):
                 queryset=ProductAddon.objects.filter(is_available=True),
             )
             products = (
-                Product.objects.filter(is_available=True)
+                Product.objects.filter(is_available=True, show_on_qr_menu=True)
                 .filter(Q(stock_quantity__isnull=True) | Q(stock_quantity__gt=0))
                 .prefetch_related(addon_options, "variants")
             )
             categories = (
-                Category.objects.filter(is_active=True, products__is_available=True)
+                Category.objects.filter(
+                    is_active=True,
+                    products__is_available=True,
+                    products__show_on_qr_menu=True,
+                )
                 .filter(
                     Q(products__stock_quantity__isnull=True)
                     | Q(products__stock_quantity__gt=0)
@@ -1695,6 +1713,28 @@ class QRGuestOrderView(View):
 
     def get(self, request, token):
         return self.render_menu(request, self.get_table(token))
+
+    @staticmethod
+    def _product_id(row):
+        try:
+            return int(row["product_id"])
+        except (KeyError, TypeError, ValueError):
+            return None  # create_order_for_later_payment reports malformed rows
+
+    @classmethod
+    def hidden_items_in(cls, table, cart):
+        """{product id: name} for basket items the cafe keeps off the QR menu."""
+        if not isinstance(cart, list):
+            return {}
+        product_ids = {cls._product_id(row) for row in cart} - {None}
+        if not product_ids:
+            return {}
+        with restaurant_context(table.restaurant_id):
+            return dict(
+                Product.objects.filter(pk__in=product_ids, show_on_qr_menu=False)
+                .order_by("name")
+                .values_list("pk", "name")
+            )
 
     def post(self, request, token):
         table = self.get_table(token)
@@ -1722,6 +1762,16 @@ class QRGuestOrderView(View):
             )
 
         order_notes = "QR guest order" + (f": {notes}" if notes else "")
+        hidden = self.hidden_items_in(table, cart)
+        if hidden:
+            names = ", ".join(hidden.values())
+            return self.render_menu(
+                request,
+                table,
+                error=f"{names} can't be ordered from the QR menu, so we took it out of your basket. Please ask your server.",
+                initial_cart=[row for row in cart if self._product_id(row) not in hidden],
+                initial_notes=notes,
+            )
         try:
             with restaurant_context(table.restaurant_id):
                 order = create_order_for_later_payment(

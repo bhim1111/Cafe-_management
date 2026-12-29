@@ -133,6 +133,74 @@ class POSWorkflowTests(TestCase):
         self.assertContains(response, 'id="guestMenuSearch"')
         self.assertContains(response, 'aria-controls="guestMenuItems"')
 
+    def test_item_hidden_from_qr_menu_still_sells_in_the_pos(self):
+        table = CafeTable.objects.create(number=21)
+        hidden = Product.objects.create(
+            category=self.category, name="Staff-only special", price=Decimal("4.00"), show_on_qr_menu=False
+        )
+
+        menu = self.client.get(reverse("qr-menu", kwargs={"token": table.qr_token}))
+        self.assertContains(menu, self.product.name)
+        self.assertNotContains(menu, hidden.name)
+
+        order = self.checkout(cart=[{"product_id": hidden.pk, "quantity": 1}])
+        self.assertEqual(order.items.get().product, hidden)
+
+    def test_category_with_only_hidden_items_is_left_off_the_qr_menu(self):
+        table = CafeTable.objects.create(number=22)
+        secret = Category.objects.create(name="Back bar")
+        Product.objects.create(category=secret, name="Off-menu tonic", price=Decimal("2.00"), show_on_qr_menu=False)
+
+        menu = self.client.get(reverse("qr-menu", kwargs={"token": table.qr_token}))
+
+        self.assertNotContains(menu, "Back bar")
+
+    def test_qr_order_refuses_a_hidden_item_and_keeps_the_rest_of_the_basket(self):
+        table = CafeTable.objects.create(number=23)
+        hidden = Product.objects.create(
+            category=self.category, name="Staff-only special", price=Decimal("4.00"), show_on_qr_menu=False
+        )
+
+        response = self.client.post(
+            reverse("qr-menu", kwargs={"token": table.qr_token}),
+            {
+                "items": json.dumps(
+                    [{"product_id": self.product.pk, "quantity": 1}, {"product_id": hidden.pk, "quantity": 1}]
+                ),
+                "notes": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Staff-only special can&#x27;t be ordered from the QR menu")
+        self.assertFalse(Order.objects.filter(table=table).exists())
+        self.assertEqual(response.context["initial_cart"], [{"product_id": self.product.pk, "quantity": 1}])
+
+    def test_manager_can_hide_and_show_an_item_on_the_qr_menu(self):
+        self.login_as_manager()
+        toggle_url = reverse("product-qr-toggle", kwargs={"pk": self.product.pk})
+
+        products_page = self.client.get(reverse("products"))
+        self.assertContains(products_page, toggle_url)
+
+        self.client.post(toggle_url, {"show": "0"})
+        self.product.refresh_from_db()
+        self.assertFalse(self.product.show_on_qr_menu)
+        self.assertTrue(self.product.is_available)
+
+        self.client.post(toggle_url, {"show": "1"})
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.show_on_qr_menu)
+
+    def test_cashier_cannot_change_the_qr_menu(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(reverse("product-qr-toggle", kwargs={"pk": self.product.pk}), {"show": "0"})
+
+        self.assertIn(response.status_code, (302, 403))
+        self.product.refresh_from_db()
+        self.assertTrue(self.product.show_on_qr_menu)
+
     def test_customer_menu_has_a_table_scoped_install_manifest(self):
         table = CafeTable.objects.create(number=17)
         menu_url = reverse("qr-menu", kwargs={"token": table.qr_token})

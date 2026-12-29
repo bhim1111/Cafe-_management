@@ -890,3 +890,9 @@ a.payroll-due:hover { text-decoration: underline; }
 body.page-login .pos-install-guide .eyebrow { color: #003bdd; }
 body.page-login .pos-install-guide .btn-coffee { background: #003bdd; border-color: #003bdd; }
 body.page-login .pos-install-guide .btn-coffee:hover { background: #002fae; border-color: #002fae; }
+
+/* QR menu show/hide switch on the products list */
+.qr-toggle { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.qr-toggle:hover { border-color: var(--muted-2); color: var(--ink-2); }
+.qr-toggle.is-shown { background: var(--ok-bg); border-color: #c4e3d1; color: var(--ok); }
+.qr-toggle:focus-visible { outline: none; box-shadow: var(--ring); }

@@ -232,7 +232,7 @@ class ProductForm(BootstrapModelForm):
 
     class Meta:
         model = Product
-        fields = ["name", "category", "description", "price", "stock_quantity", "image", "is_available"]
+        fields = ["name", "category", "description", "price", "stock_quantity", "image", "is_available", "show_on_qr_menu"]
         labels = {"is_available": "On the menu (shown in the POS)"}
         help_texts = {
             "stock_quantity": "Leave blank for products without a tracked stock count.",
@@ -247,6 +247,7 @@ class ProductForm(BootstrapModelForm):
         self.fields["category"].queryset = categories
         self.fields["price"].required = False
         self.fields["has_sizes"].widget.attrs.update({"class": "form-check-input", "role": "switch"})
+        self.fields["show_on_qr_menu"].widget.attrs.update({"class": "form-check-input", "role": "switch"})
         if self.instance.pk and not self.is_bound:
             self.fields["has_sizes"].initial = self.instance.variants.exists()
 

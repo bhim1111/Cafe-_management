@@ -330,6 +330,11 @@ class Product(TenantOwnedModel):
     stock_quantity = models.PositiveIntegerField(null=True, blank=True)
     image = models.ImageField(upload_to="products/", blank=True)
     is_available = models.BooleanField(default=True)
+    show_on_qr_menu = models.BooleanField(
+        "Show on the QR menu",
+        default=True,
+        help_text="Untick to keep this item off the table QR menu. Staff can still sell it in the POS.",
+    )
     earns_stamp = models.BooleanField(
         default=False,
         help_text="Each one bought adds a stamp to the customer's loyalty stamp card.",
