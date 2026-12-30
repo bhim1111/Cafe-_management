@@ -75,6 +75,8 @@ class ResendEmailBackend(BaseEmailBackend):
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
+                # Resend's firewall answers Python's default User-Agent with 403 "error code: 1010".
+                "User-Agent": "django-email-backend/1.0",
             },
             method="POST",
         )

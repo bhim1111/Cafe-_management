@@ -2317,6 +2317,8 @@ class ResendEmailBackendTests(TestCase):
         self.assertEqual(sent, 1)
         self.assertEqual(request.full_url, "https://api.resend.com/emails")
         self.assertEqual(request.get_header("Authorization"), "Bearer re_test_key")
+        # Resend blocks urllib's default User-Agent, so one must always be set.
+        self.assertEqual(request.get_header("User-agent"), "django-email-backend/1.0")
         self.assertEqual(payload["from"], "Cafe POS <verify@example.test>")
         self.assertEqual(payload["to"], ["owner@example.test"])
         self.assertEqual(payload["text"], "Open the verification link.")
