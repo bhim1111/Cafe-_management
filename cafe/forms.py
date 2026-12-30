@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 import zipfile
 from decimal import Decimal, InvalidOperation
 
@@ -649,19 +650,42 @@ class MenuImportForm(forms.Form):
         finally:
             workbook.close()
 
+    ITEM_HEADINGS = {"item", "items", "item name", "name", "product", "product name", "menu item", "dish", "dish name"}
+    CURRENCY_WORDS = {"npr", "rs", "nrs", "rupees"}
+
+    @classmethod
+    def _heading(cls, value):
+        """Simplify a heading for matching: "Price (NPR)" and "PRICE Rs." both become "price".
+
+        Only currency words are dropped, so "Price (Half)" is never mistaken for the price.
+        """
+        words = re.findall(r"[^\W_]+", str(value or "").casefold())
+        return " ".join(word for word in words if word not in cls.CURRENCY_WORDS)
+
     @staticmethod
     def _parse_rows(rows):
         if not rows:
             raise ValidationError("The spreadsheet is empty.")
-        headers = [str(value or "").strip().casefold() for value in rows[0]]
-        item_headers = {"item", "item name", "name", "product", "product name"}
-        item_column = next((index for index, value in enumerate(headers) if value in item_headers), None)
-        price_column = next((index for index, value in enumerate(headers) if value == "price"), None)
-        category_column = next((index for index, value in enumerate(headers) if value == "category"), None)
+        headers = [MenuImportForm._heading(value) for value in rows[0]]
+
+        def find_column(*names):
+            # Earlier names win, so "Price" is used even when a "Rate" column comes first.
+            return next((headers.index(name) for name in names if name in headers), None)
+
+        item_column = next(
+            (index for index, value in enumerate(headers) if value in MenuImportForm.ITEM_HEADINGS), None
+        )
+        price_column = find_column("price", "selling price", "unit price", "rate", "mrp")
+        category_column = find_column("category", "categories")
+        detail_columns = [
+            column for column in (find_column("variant", "variants"), find_column("size", "sizes")) if column is not None
+        ]
         if item_column is None or price_column is None:
+            found = ", ".join(str(value).strip()[:40] for value in rows[0] if str(value or "").strip())
             raise ValidationError(
                 "The first row must have an Item (or Name) column and a Price column. "
-                "Category is optional."
+                "Category is optional. "
+                + (f"The first row of this file has: {found}." if found else "The first row of this file is blank.")
             )
 
         items = []
@@ -671,6 +695,10 @@ class MenuImportForm(forms.Form):
             if not any(str(value or "").strip() for value in row):
                 continue
             name = str(row[item_column] or "").strip() if item_column < len(row) else ""
+            details = [str(row[column] or "").strip() for column in detail_columns if column < len(row)]
+            details = ", ".join(detail for detail in details if detail)
+            if name and details:
+                name = f"{name} ({details})"
             raw_price = row[price_column] if price_column < len(row) else ""
             category_value = row[category_column] if category_column is not None and category_column < len(row) else ""
             category = str(category_value or "Menu").strip()

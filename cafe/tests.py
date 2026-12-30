@@ -1640,6 +1640,41 @@ class PageSmokeTests(TestCase):
         self.assertEqual(Category.objects.count(), 2)
         self.assertEqual(Product.objects.get(name="Lemon soda").price, Decimal("180.50"))
 
+    def _import_rows(self, text):
+        upload = SimpleUploadedFile("menu.csv", text.encode("utf-8"), content_type="text/csv")
+        return self.client.post(reverse("menu-import"), {"menu_file": upload})
+
+    def test_menu_import_accepts_currency_in_price_heading_and_variants(self):
+        response = self._import_rows(
+            "\ufeffCategory,Item Name,Variant,Size,Price (NPR),Unit\n"
+            "Momo,Maida Momo,Steam - Veg,,120.0,\n"
+            "Momo,Maida Momo,Fried - Veg,,150.0,\n"
+            "Bread,White Bread,,Small,50,\n"
+            "Snacks,Fries,,,150,\n"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [(item["name"], item["price"]) for item in response.context["items"]],
+            [
+                ("Maida Momo (Steam - Veg)", "120.00"),
+                ("Maida Momo (Fried - Veg)", "150.00"),
+                ("White Bread (Small)", "50.00"),
+                ("Fries", "150.00"),
+            ],
+        )
+
+    def test_menu_import_prefers_price_over_rate(self):
+        response = self._import_rows("Item,Rate,Price\nTea,10,40\n")
+        self.assertEqual(response.context["items"][0]["price"], "40.00")
+        response = self._import_rows("Menu Item,Rate (Rs.)\nTea,10\n")
+        self.assertEqual(response.context["items"][0]["price"], "10.00")
+
+    def test_menu_import_does_not_guess_between_half_and_full_prices(self):
+        response = self._import_rows("Item,Price (Half),Price (Full)\nMomo,80,150\n")
+        self.assertContains(
+            response, "The first row of this file has: Item, Price (Half), Price (Full).", status_code=400
+        )
+
     def test_menu_import_accepts_excel_workbooks(self):
         workbook = Workbook()
         sheet = workbook.active

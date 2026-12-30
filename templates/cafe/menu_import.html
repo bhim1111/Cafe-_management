@@ -24,7 +24,7 @@
       <div class="muted small mt-1" id="menuDropHint">or click to browse · .csv or .xlsx, up to 2 MB</div>
     </label>
     {% for error in form.menu_file.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
-    <div class="form-text mb-3">Spreadsheet columns: <strong>item</strong> (or name), <strong>price</strong>, and optional <strong>category</strong>. The first row must contain column headings.</div>
+    <div class="form-text mb-3">Spreadsheet columns: <strong>item</strong> (or name), <strong>price</strong>, and optional <strong>category</strong>, <strong>variant</strong> and <strong>size</strong>. Headings like “Price (NPR)” or “Rate” also work. A variant or size is added to the item name, for example “Momo (Steam)”. The first row must contain column headings.</div>
     <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap mb-4">
       <span class="small text-muted">Example header: <code>item,price,category</code></span>
       <span class="small muted">Existing matching items will be skipped.</span>
