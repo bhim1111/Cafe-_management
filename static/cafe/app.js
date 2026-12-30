@@ -729,9 +729,19 @@
     || navigator.standalone === true;
 
   const dismissKey = "cafe.installDismissedAt";
-  const dismissedAt = Number(window.localStorage.getItem(dismissKey) || 0);
-  const recentlyDismissed = Date.now() - dismissedAt < 14 * 24 * 60 * 60 * 1000;
-  if (!isStandalone && !recentlyDismissed && (isIosDevice || window.matchMedia("(pointer: coarse)").matches)) {
+  let dismissedAt = 0;
+  try {
+    dismissedAt = Number(window.localStorage.getItem(dismissKey) || 0);
+  } catch (error) { /* Storage is blocked: Cancel still works until the page reloads. */ }
+  let dismissed = Date.now() - dismissedAt < 14 * 24 * 60 * 60 * 1000;
+  const dismissGuide = () => {
+    dismissed = true;
+    installGuide.hidden = true;
+    try {
+      window.localStorage.setItem(dismissKey, String(Date.now()));
+    } catch (error) { /* Storage is blocked. */ }
+  };
+  if (!isStandalone && !dismissed && (isIosDevice || window.matchMedia("(pointer: coarse)").matches)) {
     installGuide.hidden = false;
   }
 
@@ -745,7 +755,7 @@
         if (choice.outcome === "accepted") {
           installGuide.hidden = true;
         } else {
-          installAction.textContent = "How to install";
+          dismissGuide();
         }
       } catch (error) {
         console.error("Could not show the Bmestro POS install prompt.", error);
@@ -761,17 +771,15 @@
     installAction.setAttribute("aria-expanded", String(!installSteps.hidden));
   });
 
-  document.getElementById("posInstallDismiss").addEventListener("click", () => {
-    installGuide.hidden = true;
-    window.localStorage.setItem(dismissKey, String(Date.now()));
-  });
+  document.getElementById("posInstallDismiss").addEventListener("click", dismissGuide);
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     installPromptEvent = event;
-    if (recentlyDismissed) return;
+    // The browser can send this again after Cancel, so check the current state.
+    if (dismissed) return;
     installGuide.hidden = false;
-    installAction.textContent = "Install POS";
+    installAction.textContent = "Install";
     installSteps.hidden = true;
     installAction.setAttribute("aria-expanded", "false");
   });

@@ -31,14 +31,12 @@
 
     <section class="guest-install" id="guestInstallGuide" aria-labelledby="guestInstallTitle" hidden>
       <div class="guest-install-copy">
-        <span class="guest-eyebrow">QUICK ACCESS</span>
         <h2 id="guestInstallTitle">Keep this menu handy</h2>
-        <p>Add it to your Home Screen to find it quickly next time.</p>
         <p id="guestInstallSteps" hidden></p>
       </div>
       <div class="guest-install-actions">
         <button class="guest-install-button" type="button" id="guestInstallAction" aria-controls="guestInstallSteps" aria-expanded="false">How to install</button>
-        <button class="guest-install-dismiss" type="button" id="guestInstallDismiss" aria-label="Dismiss install guidance">×</button>
+        <button class="guest-install-dismiss" type="button" id="guestInstallDismiss">Cancel</button>
       </div>
     </section>
 
@@ -155,7 +153,21 @@
     const isStandalone = window.matchMedia("(display-mode: standalone)").matches
       || navigator.standalone === true;
 
-    if (!isStandalone && (isIosDevice || window.matchMedia("(pointer: coarse)").matches)) {
+    const dismissKey = "cafe.guestInstallDismissedAt";
+    let dismissedAt = 0;
+    try {
+      dismissedAt = Number(window.localStorage.getItem(dismissKey) || 0);
+    } catch (error) { /* Storage is blocked: Cancel still works until the page reloads. */ }
+    let dismissed = Date.now() - dismissedAt < 14 * 24 * 60 * 60 * 1000;
+    const dismissGuide = () => {
+      dismissed = true;
+      installGuide.hidden = true;
+      try {
+        window.localStorage.setItem(dismissKey, String(Date.now()));
+      } catch (error) { /* Storage is blocked. */ }
+    };
+
+    if (!isStandalone && !dismissed && (isIosDevice || window.matchMedia("(pointer: coarse)").matches)) {
       installGuide.hidden = false;
     }
 
@@ -169,7 +181,7 @@
           if (choice.outcome === "accepted") {
             installGuide.hidden = true;
           } else {
-            installAction.textContent = "How to install";
+            dismissGuide();
           }
         } catch (error) {
           console.error("Could not show the customer menu install prompt.", error);
@@ -185,15 +197,15 @@
       installAction.setAttribute("aria-expanded", String(!installSteps.hidden));
     });
 
-    document.getElementById("guestInstallDismiss").addEventListener("click", () => {
-      installGuide.hidden = true;
-    });
+    document.getElementById("guestInstallDismiss").addEventListener("click", dismissGuide);
 
     window.addEventListener("beforeinstallprompt", (event) => {
       event.preventDefault();
       installPromptEvent = event;
+      // The browser can send this again after Cancel, so check the current state.
+      if (dismissed) return;
       installGuide.hidden = false;
-      installAction.textContent = "Install menu";
+      installAction.textContent = "Install";
       installSteps.hidden = true;
       installAction.setAttribute("aria-expanded", "false");
     });

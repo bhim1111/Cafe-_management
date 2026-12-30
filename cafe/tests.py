@@ -221,6 +221,11 @@ class POSWorkflowTests(TestCase):
         self.assertContains(page, 'id="guestInstallGuide"')
         self.assertContains(page, "beforeinstallprompt")
         self.assertContains(page, "In Safari, tap Share, then choose Add to Home Screen.")
+        # The customer menu carries the cafe's own brand, never the platform's.
+        self.assertNotContains(page, "bmestro")
+        self.assertNotContains(page, "Bmestro")
+        self.assertNotContains(page, "bm-mark")
+        self.assertNotIn("bmestro", manifest_response.content.decode().lower())
 
     @override_settings(
         STORAGES={

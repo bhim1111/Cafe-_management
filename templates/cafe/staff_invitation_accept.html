@@ -2,7 +2,7 @@
 {% block title %}Accept staff invitation · Bmestro POS{% endblock %}
 {% block unauthenticated %}
 <div class="login-wrap"><div class="login-card">
-  <div class="brand login-brand"><span class="brand-mark"><i class="fa-solid fa-mug-hot"></i></span><span>Bmestro POS<small>STAFF INVITATION</small></span></div>
+  {% include "cafe/includes/bmestro_brand.html" with tagline="STAFF INVITATION" %}
   <p class="eyebrow mt-4">JOIN YOUR TEAM</p><h1>Set your password</h1>
   {% include "cafe/staff_invitation_accept_content.html" %}
 </div></div>

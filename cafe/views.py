@@ -1856,7 +1856,7 @@ class QRGuestManifestView(View):
                 "display": "standalone",
                 "background_color": "#f5f5db",
                 "theme_color": "#630132",
-                "icons": _cafe_pwa_icons(),
+                "icons": _pwa_icons(),
             }
         )
         response["Content-Type"] = "application/manifest+json"
@@ -1864,22 +1864,22 @@ class QRGuestManifestView(View):
         return response
 
 
-def _cafe_pwa_icons():
+def _pwa_icons(name="cafe-app"):
     static_root = settings.STATIC_URL.rstrip("/")
     return [
         {
-            "src": f"{static_root}/cafe/icons/cafe-app.svg",
+            "src": f"{static_root}/cafe/icons/{name}.svg",
             "sizes": "any",
             "type": "image/svg+xml",
             "purpose": "any",
         },
         {
-            "src": f"{static_root}/cafe/icons/cafe-app-192.png",
+            "src": f"{static_root}/cafe/icons/{name}-192.png",
             "sizes": "192x192",
             "type": "image/png",
         },
         {
-            "src": f"{static_root}/cafe/icons/cafe-app-512.png",
+            "src": f"{static_root}/cafe/icons/{name}-512.png",
             "sizes": "512x512",
             "type": "image/png",
             "purpose": "any maskable",
@@ -1898,11 +1898,11 @@ class POSManifestView(View):
                 "start_url": start_url,
                 "scope": "/",
                 "display": "standalone",
-                "background_color": "#f5f5db",
-                "theme_color": "#630132",
+                "background_color": "#ffffff",
+                "theme_color": "#003bdd",
                 "orientation": "any",
                 "description": "Point of sale, orders, kitchen and billing for your cafe.",
-                "icons": _cafe_pwa_icons(),
+                "icons": _pwa_icons("bmestro-app"),
                 "shortcuts": [
                     {"name": "New order", "short_name": "POS", "url": reverse("pos")},
                     {"name": "Orders & billing", "short_name": "Orders", "url": reverse("orders")},

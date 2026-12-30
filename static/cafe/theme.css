@@ -10,6 +10,7 @@
 :root {
   /* Brand */
   --brand: #630132;
+  --brand-top: #74053d;  /* top of the button gradient */
   --brand-700: #4d0127;
   --brand-600: #7a0a41;
   --brand-500: #8f1a52;
@@ -155,7 +156,12 @@ h1, h2, h3, h4, h5, h6, .h5, .h6 { color: var(--ink); letter-spacing: -.02em; }
 .pos-install-guide {
   border: 1px solid var(--line); border-radius: var(--r-lg); background: #fff; box-shadow: var(--sh-1);
 }
-.pos-install-actions .icon-btn { border-color: var(--line); background: var(--surface-2); color: var(--ink-2); }
+.pos-install-guide, .guest-install { width: fit-content; max-width: calc(100% - 24px); gap: 12px; padding: 6px 8px 6px 12px; }
+.pos-install-guide { margin: 8px auto 0; }
+.guest-install { margin: 0 auto 12px; }
+.pos-install-copy h2, .guest-install-copy h2 { margin: 0; font-size: 12.5px; }
+.pos-install-actions, .guest-install-actions { gap: 6px; }
+.pos-install-actions .btn, .guest-install-button, .guest-install-dismiss { width: auto; height: auto; min-height: 34px; padding: 5px 10px; font-size: 12px; }
 
 /* ---------- Surfaces ---------- */
 .metric-card, .panel-card, .form-card, .category-card, .table-card, .ticket-card, .cart-panel,
@@ -194,10 +200,10 @@ h1, h2, h3, h4, h5, h6, .h5, .h6 { color: var(--ink); letter-spacing: -.02em; }
 .btn-sm { border-radius: 9px; font-size: 12.5px; }
 .btn-lg { border-radius: 12px; }
 .btn-coffee, .btn-primary {
-  background: linear-gradient(180deg, #74053d 0%, var(--brand) 100%); border: 1px solid var(--brand-700); color: #fff;
+  background: linear-gradient(180deg, var(--brand-top) 0%, var(--brand) 100%); border: 1px solid var(--brand-700); color: #fff;
   box-shadow: 0 1px 2px rgba(77, 1, 39, .25), inset 0 1px 0 rgba(255, 255, 255, .12);
 }
-.btn-coffee:hover, .btn-primary:hover { background: linear-gradient(180deg, #7f0a45 0%, var(--brand-600) 100%); border-color: var(--brand-700); color: #fff; box-shadow: 0 4px 12px rgba(99, 1, 50, .22); }
+.btn-coffee:hover, .btn-primary:hover { background: linear-gradient(180deg, var(--brand-top) 0%, var(--brand-600) 100%); border-color: var(--brand-700); color: #fff; box-shadow: 0 4px 12px rgba(99, 1, 50, .22); }
 .btn-coffee:focus-visible, .btn-primary:focus-visible { box-shadow: var(--ring); color: #fff; }
 .btn-coffee:disabled, .btn-coffee.disabled { background: #b98aa1; border-color: #b98aa1; box-shadow: none; }
 .btn-light { background: #fff; border: 1px solid var(--line); color: var(--ink-2); box-shadow: var(--sh-1); }
@@ -431,7 +437,7 @@ textarea.form-control { min-height: 84px; }
 @media (hover: hover) and (pointer: fine) {
   /* Shine sweep on main buttons */
   .btn-coffee:not(:disabled):not(.disabled), .btn-primary:not(:disabled):not(.disabled), .guest-submit:not(:disabled), .checkout-btn:not(:disabled) {
-    background-image: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, .22) 50%, transparent 65%), linear-gradient(180deg, #74053d 0%, var(--brand) 100%);
+    background-image: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, .22) 50%, transparent 65%), linear-gradient(180deg, var(--brand-top) 0%, var(--brand) 100%);
     background-size: 250% 100%, 100% 100%; background-position: 130% 0, 0 0; background-repeat: no-repeat;
   }
   .btn-coffee:not(:disabled):not(.disabled):hover, .btn-primary:not(:disabled):not(.disabled):hover, .guest-submit:not(:disabled):hover, .checkout-btn:not(:disabled):hover {
@@ -887,9 +893,36 @@ a.payroll-due:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   .auth *, .auth *::before { transition: none !important; animation-duration: 1.5s !important; }
 }
-body.page-login .pos-install-guide .eyebrow { color: #003bdd; }
-body.page-login .pos-install-guide .btn-coffee { background: #003bdd; border-color: #003bdd; }
-body.page-login .pos-install-guide .btn-coffee:hover { background: #002fae; border-color: #002fae; }
+
+/* ---------- Bmestro platform theme ----------
+   For Bmestro's own pages (sign-up, invitations, owner console, install bar).
+   Café workspaces and customer pages keep the café colours. */
+.bm-theme {
+  --brand: #003bdd; --brand-top: #1a55ff; --brand-700: #002fae; --brand-600: #0a48f0; --brand-500: #2a5cf0;
+  --brand-100: #dfe8ff; --brand-50: #eef3ff; --ring: 0 0 0 3px rgba(0, 59, 221, .18);
+  --bg: #f5f7fb; --line: #dde4f3; --line-soft: #e9eef8; --surface-2: #f7f9fd;
+  --ink: #0f1729; --ink-2: #26304a; --muted: #5b6478; --muted-2: #8a93a8;
+  --coffee: var(--brand); --coffee-dark: var(--brand-700);
+}
+body.bm-theme { background: var(--bg); color: var(--ink); }
+.bm-theme .btn-coffee { border-color: var(--brand); box-shadow: 0 4px 12px rgba(0, 59, 221, .22); }
+.bm-theme .btn-coffee:disabled { background: #9db4f2; border-color: #9db4f2; box-shadow: none; }
+.bm-theme .btn-outline-coffee { border-color: #c3d1fa; }
+.bm-theme .login-wrap { background: radial-gradient(circle at 15% 0, #dfe8ff 0, transparent 40%), var(--bg); }
+.bm-theme .login-card { border-color: var(--line); }
+.bm-theme .login-brand .brand-mark { background: var(--brand); color: #fff; box-shadow: 0 6px 16px rgba(0, 59, 221, .28); }
+.brand-mark .bm-mark { width: 17px; height: auto; display: block; }
+.pos-install-mark { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: #003bdd; color: #fff; }
+.pos-install-mark .bm-mark { width: 13px; height: auto; display: block; }
+.owner-body .owner-top { background: var(--brand); }
+.owner-body .owner-brand { display: flex; align-items: center; gap: 9px; }
+.owner-body .owner-brand .bm-mark { width: 17px; height: auto; }
+.owner-body .owner-brand span { font-weight: 500; opacity: .8; }
+.owner-body .owner-top nav a, .owner-body .owner-logout { color: #e2eaff; }
+.owner-body .owner-tabs a.active { background: var(--brand); border-color: var(--brand); }
+.owner-body .owner-tabs a.active b { color: #dfe8ff; }
+.owner-body .owner-back, .owner-body .owner-table a:not(.btn) { color: var(--brand); }
+.owner-body .owner-stat:not(.warn), .owner-body .owner-tabs a:not(.active) { border-color: var(--line); }
 
 /* QR menu show/hide switch on the products list */
 .qr-toggle { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 700; white-space: nowrap; }

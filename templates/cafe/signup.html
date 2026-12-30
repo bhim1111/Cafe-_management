@@ -3,7 +3,7 @@
 {% block unauthenticated %}
 <div class="login-wrap">
  <div class="login-card">
-  <div class="brand login-brand"><span class="brand-mark"><i class="fa-solid fa-mug-hot"></i></span><span>Bmestro POS<small>MULTI-RESTAURANT PLATFORM</small></span></div>
+  {% include "cafe/includes/bmestro_brand.html" with tagline="MULTI-RESTAURANT PLATFORM" %}
   <p class="eyebrow mt-4">GET STARTED</p>
   <h1>Create your restaurant workspace</h1>
   <p class="muted">Set up a private restaurant workspace. Verify your email to activate it.</p>

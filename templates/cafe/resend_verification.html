@@ -2,7 +2,8 @@
 {% block title %}Resend verification · Bmestro POS{% endblock %}
 {% block unauthenticated %}
 <div class="login-wrap"><div class="login-card">
-  <p class="eyebrow">ACCOUNT VERIFICATION</p>
+  {% include "cafe/includes/bmestro_brand.html" %}
+  <p class="eyebrow mt-4">ACCOUNT VERIFICATION</p>
   <h1>Resend verification email</h1>
   <p class="muted">Enter the email address used when creating the workspace.</p>
   <form method="post">
