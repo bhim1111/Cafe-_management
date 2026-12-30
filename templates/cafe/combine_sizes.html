@@ -1,0 +1,22 @@
+{% extends "cafe/base.html" %}
+{% block title %}Combine sizes · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Manage <span>/</span> <a href="{% url 'products' %}">Products</a> <span>/</span> Combine sizes{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">MENU MANAGEMENT</p><h1>Combine sizes</h1><p class="muted">These items look like sizes of one product. Untick any you want to keep separate.</p></div></div>
+<div class="panel-card">
+{% if groups %}
+<form method="post">{% csrf_token %}
+  <div class="table-responsive"><table class="table data-table"><thead><tr><th></th><th>New product</th><th>Category</th><th>Sizes</th></tr></thead><tbody>
+  {% for group in groups %}<tr>
+    <td><input class="form-check-input" type="checkbox" name="group" value="{{ group.key }}" id="group{{ forloop.counter }}" checked></td>
+    <td><label for="group{{ forloop.counter }}"><strong>{{ group.name }}</strong></label></td>
+    <td>{{ group.category.name }}</td>
+    <td>{% for product in group.products %}{{ product.size_name }} {{ cafe_brand.currency }} {{ product.price|floatformat:2 }}{% if not forloop.last %} · {% endif %}{% endfor %}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted">The separate items are removed. Any that were already sold are archived instead, so past orders do not change.</p>
+  <div class="d-flex gap-2"><button class="btn btn-coffee">Combine selected</button><a class="btn btn-light" href="{% url 'products' %}">Cancel</a></div>
+</form>
+{% else %}<p class="empty-state">Nothing to combine. Items named like “Brown Bread (Small)” and “Brown Bread (Big)” appear here.</p>{% endif %}
+</div>
+{% endblock %}

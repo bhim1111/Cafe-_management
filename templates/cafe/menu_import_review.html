@@ -14,8 +14,8 @@
         <tr>
           <td><strong>{{ item.name }}</strong></td>
           <td>{{ item.category }}</td>
-          <td>{{ cafe_brand.currency }} {{ item.price }}</td>
-          <td>{% if item.already_exists %}<span class="status status-cancelled">Already exists · will skip</span>{% else %}<span class="status status-ready">Ready to add</span>{% endif %}</td>
+          <td>{% if item.sizes %}{% for size in item.sizes %}{{ size.name }} {{ cafe_brand.currency }} {{ size.price }}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% else %}{{ cafe_brand.currency }} {{ item.price }}{% endif %}</td>
+          <td>{% if item.new_size_count %}<span class="status status-ready">Adds {{ item.new_size_count }} new size{{ item.new_size_count|pluralize }}</span>{% elif item.already_exists %}<span class="status status-cancelled">Already exists · will skip</span>{% else %}<span class="status status-ready">Ready to add</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

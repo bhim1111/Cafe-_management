@@ -28,6 +28,7 @@ urlpatterns = [
     path("checkout/", views.CheckoutView.as_view(), name="checkout"),
     path("orders/create/", views.CreateOrderView.as_view(), name="order-create"),
     path("products/", views.ProductListView.as_view(), name="products"),
+    path("products/combine-sizes/", views.CombineSizesView.as_view(), name="combine-sizes"),
     path("products/import-menu/", views.MenuImportView.as_view(), name="menu-import"),
     path("products/add/", views.ProductCreateView.as_view(), name="product-add"),
     path("products/<int:pk>/edit/", views.ProductUpdateView.as_view(), name="product-edit"),

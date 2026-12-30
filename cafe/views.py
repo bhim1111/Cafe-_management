@@ -76,7 +76,7 @@ from .models import (
     StaffProfile,
     Supplier,
 )
-from . import loyalty
+from . import loyalty, product_sizes
 from .loyalty_payloads import loyalty_rules_payload
 from .refunds import can_refund, refunds_between
 from .services import (
@@ -913,8 +913,28 @@ class ProductListView(ManagerRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         page = context["page_obj"]
+        context["size_group_count"] = len(product_sizes.find_groups())
         context["page_numbers"] = list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1))
         return context
+
+
+class CombineSizesView(ManagerRequiredMixin, View):
+    """Merge "Brown Bread (Small)" and "Brown Bread (Big)" into one product with two sizes."""
+
+    def get(self, request):
+        return render(request, "cafe/combine_sizes.html", {"groups": product_sizes.find_groups()})
+
+    def post(self, request):
+        made, archived = product_sizes.combine(request.POST.getlist("group"))
+        if not made:
+            messages.error(request, "Nothing was combined. Tick at least one item and try again.")
+            return redirect("combine-sizes")
+        messages.success(
+            request,
+            f"Made {made} product{'s' if made != 1 else ''} with sizes."
+            + (f" Archived {archived} old item{'s' if archived != 1 else ''} kept for past orders." if archived else ""),
+        )
+        return redirect("products")
 
 
 class MenuImportView(ManagerRequiredMixin, View):
@@ -948,11 +968,14 @@ class MenuImportView(ManagerRequiredMixin, View):
         review_items = []
         for item in items:
             category = categories.get(item["category"].casefold())
-            exists = bool(
-                category
-                and Product.objects.filter(category=category, name__iexact=item["name"]).exists()
+            action, _product, sizes = product_sizes.plan_import(item, category)
+            review_items.append(
+                {
+                    **item,
+                    "already_exists": action == "skip",
+                    "new_size_count": len(sizes) if action == "add_sizes" else 0,
+                }
             )
-            review_items.append({**item, "already_exists": exists})
 
         token = signing.dumps(
             {
@@ -992,6 +1015,7 @@ class MenuImportView(ManagerRequiredMixin, View):
 
         created_count = 0
         skipped_count = 0
+        added_size_count = 0
         with transaction.atomic():
             categories = {}
             for item in payload["items"]:
@@ -1002,19 +1026,27 @@ class MenuImportView(ManagerRequiredMixin, View):
                     if categories[key] is None:
                         categories[key] = Category.objects.create(name=category_name)
                 category = categories[key]
-                if Product.objects.filter(category=category, name__iexact=item["name"]).exists():
+                action, product, sizes = product_sizes.plan_import(item, category)
+                sizes = [{"name": size["name"], "price": Decimal(size["price"])} for size in sizes]
+                if action == "skip":
                     skipped_count += 1
                     continue
-                Product.objects.create(
+                if action == "add_sizes":
+                    product_sizes.add_sizes(product, sizes)
+                    added_size_count += len(sizes)
+                    continue
+                product = Product.objects.create(
                     category=category,
                     name=item["name"],
                     price=Decimal(item["price"]),
                 )
+                product_sizes.add_sizes(product, sizes)
                 created_count += 1
 
         messages.success(
             request,
             f"Added {created_count} menu item{'s' if created_count != 1 else ''}."
+            + (f" Added {added_size_count} new size{'s' if added_size_count != 1 else ''}." if added_size_count else "")
             + (f" Skipped {skipped_count} existing item{'s' if skipped_count != 1 else ''}." if skipped_count else ""),
         )
         return redirect("products")

@@ -11,6 +11,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db.models import Q
 
+from .product_sizes import split_name
 from .tenant_context import get_current_restaurant_id, restaurant_context_is_unset
 from .models import (
     pin_problem,
@@ -663,6 +664,33 @@ class MenuImportForm(forms.Form):
         return " ".join(word for word in words if word not in cls.CURRENCY_WORDS)
 
     @staticmethod
+    def _group_sizes(items):
+        """Turn "Bread (Small)" and "Bread (Big)" rows into one "Bread" item with two sizes.
+
+        A single row with a size, or a file that also lists plain "Bread", is left as it is.
+        """
+        plain = {(item["category"].casefold(), item["name"].casefold()) for item in items}
+        members = {}
+        for item in items:
+            base, size = split_name(item["name"])
+            key = (item["category"].casefold(), base.casefold())
+            if size and key not in plain:
+                members.setdefault(key, []).append((base, size, item))
+        grouped = []
+        done = set()
+        for item in items:
+            base, size = split_name(item["name"])
+            key = (item["category"].casefold(), base.casefold())
+            rows = members.get(key, []) if size else []
+            if len(rows) < 2:
+                grouped.append(item)
+            elif key not in done:
+                done.add(key)
+                sizes = [{"name": row_size, "price": row["price"]} for _base, row_size, row in rows]
+                grouped.append({"category": item["category"], "name": base, "price": sizes[0]["price"], "sizes": sizes})
+        return grouped
+
+    @staticmethod
     def _parse_rows(rows):
         if not rows:
             raise ValidationError("The spreadsheet is empty.")
@@ -736,6 +764,7 @@ class MenuImportForm(forms.Form):
                 errors.append("A single import can contain at most 100 menu items.")
                 break
 
+        items = MenuImportForm._group_sizes(items)
         if not items and not errors:
             errors.append("The spreadsheet does not contain any menu item rows.")
         if errors:

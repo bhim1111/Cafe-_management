@@ -1669,14 +1669,85 @@ class PageSmokeTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            [(item["name"], item["price"]) for item in response.context["items"]],
             [
-                ("Maida Momo (Steam - Veg)", "120.00"),
-                ("Maida Momo (Fried - Veg)", "150.00"),
-                ("White Bread (Small)", "50.00"),
-                ("Fries", "150.00"),
+                (item["name"], item["price"], [(size["name"], size["price"]) for size in item.get("sizes", [])])
+                for item in response.context["items"]
+            ],
+            [
+                ("Maida Momo", "120.00", [("Steam - Veg", "120.00"), ("Fried - Veg", "150.00")]),
+                ("White Bread (Small)", "50.00", []),
+                ("Fries", "150.00", []),
             ],
         )
+
+    def _confirm_import(self, text):
+        token = self._import_rows(text).context["token"]
+        return self.client.post(reverse("menu-import"), {"action": "confirm", "token": token}, follow=True)
+
+    def test_menu_import_makes_one_product_with_sizes(self):
+        self._confirm_import("Item,Size,Price,Category\nBrown Bread,Small,60,Bread\nBrown Bread,Big,120,Bread\n")
+        bread = Product.objects.get()
+        self.assertEqual(bread.name, "Brown Bread")
+        self.assertEqual(bread.price, Decimal("60"))
+        self.assertEqual(
+            list(bread.variants.values_list("name", "price", "is_default")),
+            [("Small", Decimal("60"), True), ("Big", Decimal("120"), False)],
+        )
+        # Importing again, in either style, adds only the size that is new.
+        self._confirm_import(
+            "Item,Price,Category\nBrown Bread (Small),60,Bread\nBrown Bread (Big),120,Bread\nBrown Bread (Family),200,Bread\n"
+        )
+        self._confirm_import("Item,Price,Category\nBrown Bread (Big),120,Bread\n")
+        self.assertEqual(Product.objects.count(), 1)
+        self.assertEqual(list(bread.variants.values_list("name", flat=True)), ["Small", "Big", "Family"])
+        self.assertEqual(bread.variants.filter(is_default=True).count(), 1)
+
+    def test_combine_sizes_merges_separate_products_and_keeps_sales(self):
+        category = Category.objects.create(name="Bread")
+        make = lambda name, price, **extra: Product.objects.create(category=category, name=name, price=price, **extra)
+        small, big = make("Brown Bread (Small)", 60), make("Brown Bread (Big)", 120)
+        make("White Bread (Small)", 50)
+        make("White Bread (Big)", 100, stock_quantity=5)
+        make("Milkshake (Banana / Mango)", 100)
+        order = Order.objects.create(number="SIZE-1", total=60)
+        sold = OrderItem.objects.create(
+            order=order, product=small, product_name=small.name, unit_price=60, quantity=1, line_total=60
+        )
+
+        # Importing the grouped style first must not add a duplicate product.
+        self._confirm_import("Item,Size,Price,Category\nBrown Bread,Small,60,Bread\nBrown Bread,Big,120,Bread\n")
+        self.assertFalse(Product.objects.filter(name="Brown Bread").exists())
+
+        self.assertContains(self.client.get(reverse("products")), "Combine sizes (1)")
+        page = self.client.get(reverse("combine-sizes"))
+        self.assertEqual([group["name"] for group in page.context["groups"]], ["Brown Bread"])
+        self.client.post(reverse("combine-sizes"), {"group": [page.context["groups"][0]["key"]]})
+
+        bread = Product.objects.get(name="Brown Bread")
+        self.assertEqual(
+            list(bread.variants.values_list("name", "price")), [("Small", Decimal("60")), ("Big", Decimal("120"))]
+        )
+        small.refresh_from_db()
+        sold.refresh_from_db()
+        self.assertFalse(small.is_available)
+        self.assertEqual((sold.product_id, sold.product_name), (small.pk, "Brown Bread (Small)"))
+        self.assertFalse(Product.objects.filter(pk=big.pk).exists())
+        self.assertEqual(Product.objects.filter(name__startswith="White Bread").count(), 2)
+        self.assertNotContains(self.client.get(reverse("products")), "Combine sizes (")
+
+    def test_combine_sizes_is_for_managers_and_needs_a_choice(self):
+        category = Category.objects.create(name="Bread")
+        for size in ("Small", "Big"):
+            Product.objects.create(category=category, name=f"Brown Bread ({size})", price=60)
+        self.client.post(reverse("combine-sizes"), {})
+        self.assertEqual(Product.objects.count(), 2)
+        key = self.client.get(reverse("combine-sizes")).context["groups"][0]["key"]
+        cashier = get_user_model().objects.create_user("sizes-cashier", password="x")
+        StaffProfile.objects.create(user=cashier, role=StaffProfile.Role.CASHIER)
+        self.client.force_login(cashier)
+        self.assertEqual(self.client.get(reverse("combine-sizes")).status_code, 403)
+        self.assertEqual(self.client.post(reverse("combine-sizes"), {"group": [key]}).status_code, 403)
+        self.assertEqual(Product.objects.count(), 2)
 
     def test_menu_import_prefers_price_over_rate(self):
         response = self._import_rows("Item,Rate,Price\nTea,10,40\n")
