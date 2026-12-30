@@ -1127,6 +1127,7 @@
       if (cancel) cancel.hidden = served;
     };
     apply(box.checked);
+    refreshUnserved();
     const body = new FormData(form); // read before disabling: disabled boxes are not sent
     box.disabled = true;
     try {
@@ -1144,6 +1145,34 @@
       window.alert(error.message);
     } finally {
       box.disabled = false;
+      refreshUnserved();
     }
   });
+
+  // Payment waits until every item is served. The server checks this too.
+  const unservedForms = () => [...document.querySelectorAll("[data-item-served]")]
+    .filter((form) => !form.querySelector('input[name="served"]').checked);
+  function refreshUnserved() {
+    const waiting = unservedForms();
+    document.querySelectorAll("[data-unserved-notice]").forEach((notice) => {
+      notice.hidden = !waiting.length;
+      notice.querySelector("[data-unserved-title]").textContent =
+        `${waiting.length} item${waiting.length === 1 ? "" : "s"} not served yet`;
+      notice.querySelector("[data-unserved-names]").textContent = waiting.map((form) => form.dataset.itemName).join(", ");
+      notice.closest("form").querySelector(".payment-submit")?.classList.toggle("is-blocked", waiting.length > 0);
+    });
+    document.querySelectorAll(".needs-serving").forEach((row) => row.classList.remove("needs-serving"));
+  }
+  refreshUnserved();
+  document.addEventListener("submit", (event) => {
+    if (!event.target.matches?.("[data-payment-form]")) return;
+    const waiting = unservedForms();
+    if (!waiting.length) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    waiting.forEach((form) => form.closest(".billing-item, tr")?.classList.add("needs-serving"));
+    window.alert(`Payment is not possible yet. Not served:\n\n${waiting.map((form) => `• ${form.dataset.itemName}`).join("\n")}\n\nTick each item as Served, or cancel it.`);
+    waiting[0].scrollIntoView({block: "center", behavior: "smooth"});
+    waiting[0].querySelector('input[name="served"]').focus({preventScroll: true});
+  }, true);
 })();

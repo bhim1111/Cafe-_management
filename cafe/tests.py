@@ -67,6 +67,12 @@ from .services import (
 from .tenant_context import restaurant_context
 
 
+
+def serve_items(order):
+    """Tick every item as served, which payment requires."""
+    OrderItem.objects.filter(order=order).update(served=True)
+
+
 class POSWorkflowTests(TestCase):
     def setUp(self):
         self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
@@ -500,6 +506,7 @@ class POSWorkflowTests(TestCase):
         )
         self.assertEqual(customer.loyalty_points, 0)
 
+        serve_items(order)
         collect_order_payment(
             order_id=order.pk,
             payment_method=Payment.Method.CARD,
@@ -964,6 +971,7 @@ class POSWorkflowTests(TestCase):
             notes="",
             staff=self.staff,
         )
+        serve_items(order)
         with self.assertRaisesMessage(ValidationError, "Cash received must cover the amount due."):
             collect_order_payment(
                 order_id=order.pk,
@@ -999,6 +1007,7 @@ class POSWorkflowTests(TestCase):
             staff=self.staff,
         )
         self.client.force_login(self.staff)
+        serve_items(order)
         response = self.client.post(
             reverse("order-pay", args=[order.pk]),
             {"payment_method": Payment.Method.CARD},
@@ -1022,6 +1031,7 @@ class POSWorkflowTests(TestCase):
             staff=self.staff,
             customer_id=customer.pk,
         )
+        serve_items(order)
         collect_order_payment(
             order_id=order.pk,
             payment_method=Payment.Method.CASH,
@@ -1053,6 +1063,7 @@ class POSWorkflowTests(TestCase):
         for customer, message in ((no_credit, "not enabled for customer credit"), (limited, "4.00 of credit available")):
             with self.subTest(customer=customer.name):
                 order = later_order()
+                serve_items(order)
                 with self.assertRaisesMessage(ValidationError, message):
                     collect_order_payment(
                         order_id=order.pk,
@@ -2692,6 +2703,7 @@ class SecondAuditFixTests(TestCase):
         other = Customer.objects.create(name="Someone Else", allows_credit=True, credit_limit=Decimal("1000"))
         order = self.unpaid_order_with_redeemed_points(owner)
 
+        serve_items(order)
         with self.assertRaisesMessage(ValidationError, "customer cannot be changed"):
             collect_order_payment(
                 order_id=order.pk,
@@ -3506,6 +3518,7 @@ class LoyaltyPortalTests(TestCase):
         self.assertContains(pos, 'id="posLoyaltyPanel"')
         self.assertContains(pos, "Redeem points or a reward")
 
+        serve_items(order)
         response = self.client.post(
             reverse("order-pay", args=[order.pk]),
             {"payment_method": Payment.Method.CARD, "customer_id": self.customer.pk},
@@ -3534,6 +3547,7 @@ class LoyaltyPortalTests(TestCase):
         )
         self.assertEqual(created.status_code, 201)
         customer_id = created.json()["customer"]["id"]
+        serve_items(order)
         self.client.post(reverse("order-pay", args=[order.pk]), {"payment_method": Payment.Method.CASH, "amount_received": "200", "customer_id": customer_id})
         order.refresh_from_db()
         self.assertEqual(order.customer.name, "Hari Thapa")
@@ -3548,6 +3562,7 @@ class LoyaltyPortalTests(TestCase):
             staff=self.cashier,
         )
         self.client.force_login(self.cashier)
+        serve_items(order)
         self.client.post(reverse("order-pay", args=[order.pk]), {"payment_method": Payment.Method.CARD, "customer_id": ""})
         order.refresh_from_db()
         self.assertTrue(order.payment.is_settled)
@@ -3744,6 +3759,7 @@ class LoyaltyPortalTests(TestCase):
         self.customer.refresh_from_db()
         self.assertEqual((self.customer.loyalty_points, self.customer.stamps_balance), (0, 0))
         self.client.force_login(self.cashier)
+        serve_items(order)
         response = self.client.post(
             reverse("order-pay", args=[order.pk]), {"payment_method": "card", "amount_received": "0"}, follow=True
         )
@@ -3806,6 +3822,7 @@ class LoyaltyPortalTests(TestCase):
             loyalty_points_to_redeem=100,
             stamp_reward={"reward_id": self.reward.pk, "product_id": self.coffee.pk},
         )
+        serve_items(order)
         collect_order_payment(order_id=order.pk, payment_method="cash", amount_received="500", staff=self.cashier)
         order.refresh_from_db()
         self.assertEqual((order.loyalty_points_earned, order.stamps_earned), (15, 2))
@@ -4021,6 +4038,7 @@ class LoyaltyPortalTests(TestCase):
             customer_id=None,
         )
         self.assertContains(self.client.get(reverse("receipt-print", args=[unpaid.pk])), "BILL (UNPAID)")
+        serve_items(unpaid)
         paid = self.client.post(
             reverse("order-pay", args=[unpaid.pk]), {"payment_method": "card", "amount_received": "0"}, follow=True
         )
@@ -5069,6 +5087,7 @@ class CustomerCreditBillingTests(TestCase):
         self.assertEqual(self.client.post(url, {"credit_limit": "0"}).status_code, 400)
         data = self.client.post(url, {"credit_limit": "5000"}).json()
         self.assertEqual((data["allows_credit"], data["available_credit"]), (True, "5000.00"))
+        serve_items(self.order)
         response = self.client.post(
             reverse("order-pay", args=[self.order.pk]),
             {"payment_method": "credit", "customer_id": self.customer.pk, "amount_received": "0"},
@@ -5091,6 +5110,7 @@ class CustomerCreditBillingTests(TestCase):
         url = reverse("order-pay", args=[self.order.pk])
         page = self.client.get(reverse("order-detail", args=[self.order.pk]))
         self.assertContains(page, 'value="split"')
+        serve_items(self.order)
         # The shares must add up to the bill (900).
         self.client.post(
             url,
@@ -5190,6 +5210,7 @@ class CustomerCreditBillingTests(TestCase):
         self.client.post(reverse("order-item-cancel", args=[thakali.pk]))
         self.assertTrue(OrderItem.objects.filter(pk=thakali.pk).exists())
         # Once paid, items cannot be cancelled.
+        serve_items(order)
         collect_order_payment(order_id=order.pk, payment_method="cash", amount_received="770", staff=self.manager)
         with self.assertRaises(ValidationError):
             cancel_order_item(thakali.pk, self.manager)
@@ -5263,6 +5284,7 @@ class CustomerCreditBillingTests(TestCase):
         )
 
         # Paid orders take no more items.
+        serve_items(order)
         collect_order_payment(order_id=order.pk, payment_method="cash", amount_received="660", staff=self.manager)
         response = self.client.post(
             reverse("order-add-items", args=[order.pk]),
@@ -5271,6 +5293,70 @@ class CustomerCreditBillingTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("already paid", response.json()["error"])
+
+    def two_item_order(self):
+        tea = Product.objects.create(category=self.product.category, name="Masala tea", price=Decimal("100"))
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}, {"product_id": tea.pk, "quantity": 2}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.manager,
+        )
+        return order, order.items.get(product=self.product), order.items.get(product=tea)
+
+    def test_payment_waits_until_every_item_is_served(self):
+        order, thakali, tea = self.two_item_order()
+        self.client.force_login(self.cashier)
+        pay = lambda: self.client.post(
+            reverse("order-pay", args=[order.pk]), {"payment_method": "card", "amount_received": "0"}, follow=True
+        )
+        self.assertContains(pay(), "Not served yet: 1× Thakali set, 2× Masala tea.")
+        self.client.post(reverse("order-item-served", args=[thakali.pk]), {"served": "on"})
+        self.assertContains(pay(), "Not served yet: 2× Masala tea.")
+        order.payment.refresh_from_db()
+        self.assertFalse(order.payment.is_settled)
+
+        # An item that never arrived can come off, even if the kitchen completed the order.
+        Order.objects.filter(pk=order.pk).update(status=Order.Status.COMPLETED)
+        self.client.post(reverse("order-item-cancel", args=[tea.pk]))
+        self.assertNotContains(pay(), "Not served yet")
+        order.payment.refresh_from_db()
+        self.assertTrue(order.payment.is_settled)
+        self.assertEqual(order.payment.paid_amount, Decimal("450.00"))
+
+    def test_paid_item_has_cancel_and_refund_for_managers(self):
+        order, thakali, tea = self.two_item_order()
+        refund_url = reverse("order-refund", args=[order.pk])
+        billing_url = reverse("orders") + f"?order={order.pk}"
+        self.client.force_login(self.manager)
+        self.assertNotContains(self.client.get(billing_url), refund_url)
+        serve_items(order)
+        collect_order_payment(order_id=order.pk, payment_method="cash", amount_received="650", staff=self.manager)
+        for url in (billing_url, reverse("order-detail", args=[order.pk])):
+            page = self.client.get(url)
+            self.assertContains(page, f"{refund_url}?item={tea.pk}")
+            self.assertNotContains(page, reverse("order-item-cancel", args=[tea.pk]))
+
+        form = self.client.get(f"{refund_url}?item={tea.pk}")
+        self.assertEqual({item.pk: item.refund_quantity for item in form.context["items"]}, {thakali.pk: 0, tea.pk: 2})
+        self.client.post(refund_url, {f"qty_{tea.pk}": "2", f"qty_{thakali.pk}": "0", "method": "cash", "reason": "Wrong item"})
+        self.assertEqual(order.refunds.get().amount, Decimal("200.00"))
+        page = self.client.get(billing_url)
+        self.assertNotContains(page, f"{refund_url}?item={tea.pk}")
+        self.assertContains(page, '<span class="item-refunded">Refunded</span>', html=True)
+        self.assertContains(page, f"{refund_url}?item={thakali.pk}")
+
+        self.client.force_login(self.cashier)
+        self.assertNotContains(self.client.get(billing_url), refund_url)
+
+    def test_cancelling_the_only_item_cancels_the_order_for_managers(self):
+        self.client.force_login(self.manager)
+        page = self.client.get(reverse("orders") + f"?order={self.order.pk}")
+        self.assertContains(page, "This is the only item, so the whole order will be cancelled")
+        self.client.force_login(self.cashier)
+        page = self.client.get(reverse("orders") + f"?order={self.order.pk}")
+        self.assertNotContains(page, "This is the only item, so the whole order will be cancelled")
 
     def test_split_bill_is_not_accepted_when_creating_a_paid_order(self):
         with self.assertRaises(ValidationError):
@@ -5298,6 +5384,7 @@ class CustomerCreditBillingTests(TestCase):
     def test_customer_record_shows_orders_favourites_and_credit(self):
         self.client.force_login(self.manager)
         self.client.post(reverse("customer-credit-limit", args=[self.customer.pk]), {"credit_limit": "5000"})
+        serve_items(self.order)
         self.client.post(
             reverse("order-pay", args=[self.order.pk]),
             {"payment_method": "credit", "customer_id": self.customer.pk, "amount_received": "0"},

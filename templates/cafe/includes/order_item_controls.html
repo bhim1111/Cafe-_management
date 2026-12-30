@@ -1,16 +1,23 @@
-{% comment %}Served tick and Cancel button for one order item. Context: item, order, next_url (optional), can_mark_served, can_cancel_items.{% endcomment %}
+{% comment %}Served tick and Cancel button for one order item. Unpaid: Cancel takes it off the bill. Paid: Cancel & refund opens the refund page for that item (managers). Context: item, order, next_url (optional), can_mark_served, can_cancel_items, can_update_status, can_refund_order.{% endcomment %}
 {% if order.status != 'cancelled' %}
 <div class="item-controls">
  {% if can_mark_served %}
- <form method="post" action="{% url 'order-item-served' item.pk %}" class="item-served-form" data-item-served>{% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+ <form method="post" action="{% url 'order-item-served' item.pk %}" class="item-served-form" data-item-served data-item-name="{{ item.quantity }}× {{ item.display_name }}">{% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <label class="item-served{% if item.served %} is-served{% endif %}" title="Tick when this item reaches the customer"><input type="checkbox" name="served" {% if item.served %}checked{% endif %}><span>Served</span></label>
   <noscript><button class="btn btn-sm btn-light">Save</button></noscript>
  </form>
  {% elif item.served %}<span class="item-served is-served"><i class="fa-solid fa-check" aria-hidden="true"></i><span>Served</span></span>{% endif %}
- {% if can_cancel_items and not order.payment.is_settled and order.status != 'completed' and order.items.all|length > 1 and not order.loyalty_points_redeemed and not order.reward_discount %}
+ {% if can_cancel_items and not order.payment.is_settled and order.items.all|length > 1 and not order.loyalty_points_redeemed and not order.reward_discount %}
  <form method="post" action="{% url 'order-item-cancel' item.pk %}" class="item-cancel-form" data-item-cancel{% if item.served %} hidden{% endif %} onsubmit="return confirm('Cancel {{ item.quantity }}× {{ item.display_name|escapejs }}? It comes off the bill and the stock goes back.');">{% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
   <button class="item-cancel" aria-label="Cancel {{ item.display_name }}"><i class="fa-solid fa-xmark" aria-hidden="true"></i><span>Cancel</span></button>
  </form>
+ {% elif can_update_status and not order.payment.is_settled and order.status != 'completed' and order.items.all|length == 1 %}
+ <form method="post" action="{% url 'order-status' order.pk %}" class="item-cancel-form" data-item-cancel{% if item.served %} hidden{% endif %} onsubmit="return confirm('This is the only item, so the whole order will be cancelled. Continue?');">{% csrf_token %}<input type="hidden" name="status" value="cancelled">{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <button class="item-cancel" aria-label="Cancel {{ item.display_name }}"><i class="fa-solid fa-xmark" aria-hidden="true"></i><span>Cancel</span></button>
+ </form>
+ {% elif can_refund_order and item.refundable_quantity %}
+ <a class="item-cancel" href="{% url 'order-refund' order.pk %}?item={{ item.pk }}" aria-label="Cancel and refund {{ item.display_name }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Cancel &amp; refund</span></a>
+ {% elif can_refund_order %}<span class="item-refunded">Refunded</span>
  {% endif %}
 </div>
 {% endif %}

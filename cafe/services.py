@@ -624,6 +624,12 @@ def collect_order_payment(
         raise ValidationError("Cancelled orders cannot be paid.")
     if payment.is_settled:
         raise ValidationError("This order has already been paid.")
+    unserved = [f"{item.quantity}× {item.display_name}" for item in order.items.filter(served=False)]
+    if unserved:
+        names = ", ".join(unserved[:5]) + (f" and {len(unserved) - 5} more" if len(unserved) > 5 else "")
+        raise ValidationError(
+            f"Not served yet: {names}. Tick each item as Served, or cancel it, before taking payment."
+        )
     if payment_method not in Payment.Method.values:
         raise ValidationError("Choose a valid payment method.")
     if not isinstance(allow_partial_credit, bool):
@@ -872,8 +878,10 @@ def cancel_order_item(item_id, staff):
         payment = Payment.objects.select_for_update().get(order=order)
     except (OrderItem.DoesNotExist, Payment.DoesNotExist) as exc:
         raise ValidationError("This item is no longer on the order.") from exc
-    if order.status in (Order.Status.CANCELLED, Order.Status.COMPLETED):
-        raise ValidationError("Items can only be cancelled on an order that is still open.")
+    # A completed order that is still unpaid is allowed: an item that never arrived
+    # must come off the bill before payment can be taken.
+    if order.status == Order.Status.CANCELLED:
+        raise ValidationError("This order was already cancelled.")
     if payment.is_settled:
         raise ValidationError("This order is already paid. Use Refund instead.")
     if item.served:

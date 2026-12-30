@@ -752,6 +752,15 @@ a.payroll-due:hover { text-decoration: underline; }
 .item-cancel { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid #f0d6d2; border-radius: 999px; background: #fff; color: #b0473b; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .item-cancel:hover { background: #fcf0ee; }
 .item-cancel-form[hidden] { display: none !important; }
+a.item-cancel { text-decoration: none; }
+.item-refunded { padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 600; }
+.needs-serving { background: var(--warn-bg); box-shadow: inset 3px 0 0 var(--warn); }
+.payment-unserved { display: flex; gap: 10px; margin: 0 0 13px; padding: 11px 12px; border: 1px solid #f0d9ab; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
+.payment-unserved[hidden] { display: none !important; }
+.payment-unserved i { margin-top: 2px; }
+.payment-unserved strong, .payment-unserved span, .payment-unserved small { display: block; }
+.payment-unserved span { color: var(--ink-2); }
+.payment-submit.is-blocked { opacity: .55; }
 .billing-item-end { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .billing-item.is-served > div:not(.billing-item-end) strong, tr.is-served td:first-child { color: #6f8a77; }
 

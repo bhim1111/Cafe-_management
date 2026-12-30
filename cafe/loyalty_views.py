@@ -360,12 +360,20 @@ class OrderRefundView(ManagerRequiredMixin, View):
         if not can_refund(order):
             messages.error(request, "Only fully paid, non-cancelled orders with something left to refund can be refunded.")
             return redirect("order-detail", pk=pk)
+        items = refundable_items(order)
+        # Opened from one item's "Cancel & refund" button: fill in that item. After an
+        # error, keep what the manager typed.
+        chosen = request.GET.get("item", "")
+        for item in items:
+            item.refund_quantity = request.POST.get(f"qty_{item.pk}") or (
+                item.refundable_quantity if chosen == str(item.pk) else 0
+            )
         return render(
             request,
             self.template_name,
             {
                 "order": order,
-                "items": refundable_items(order),
+                "items": items,
                 "already_refunded": refunded_amount(order),
                 "methods": Refund.Method.choices,
                 "default_method": order.payment.method if order.payment.method in Refund.Method.values else "cash",

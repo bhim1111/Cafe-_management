@@ -78,7 +78,7 @@ from .models import (
 )
 from . import loyalty, product_sizes
 from .loyalty_payloads import loyalty_rules_payload
-from .refunds import can_refund, refunds_between
+from .refunds import can_refund, refundable_items, refunds_between
 from .services import (
     cash_credit_repayments_for_date,
     cash_sales_for_date,
@@ -1491,6 +1491,11 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         if selected_order is None:
             selected_order = visible_orders.first()
         context["selected_order"] = selected_order
+        context["can_refund_order"] = bool(
+            selected_order and context["can_update_status"] and can_refund(selected_order)
+        )
+        if context["can_refund_order"]:
+            refundable_items(selected_order)  # sets refundable_quantity on each item for the buttons
         context["status_steps"] = self.status_steps(selected_order)
         return context
 
@@ -1606,6 +1611,8 @@ class OrderDetailView(TransactionStaffRequiredMixin, DetailView):
         context["can_refund_order"] = (self.request.user.is_superuser or role in {"admin", "manager"}) and can_refund(
             self.object
         )
+        if context["can_refund_order"]:
+            refundable_items(self.object)  # sets refundable_quantity on each item for the buttons
         return context
 
 

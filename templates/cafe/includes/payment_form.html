@@ -6,6 +6,7 @@ Used by the Orders & Billing workspace and the order detail page.
 <form class="payment-box" method="post" action="{% url 'order-pay' order.pk %}" data-payment-form data-total="{{ order.total }}" data-currency="{{ cafe_brand.currency|escape }}">
  {% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
  <div class="payment-box-head"><h3>Collect payment</h3><p>Choose how the customer paid, then save it.</p></div>
+ <div class="payment-unserved" data-unserved-notice role="alert" hidden><i class="fa-solid fa-bell-concierge" aria-hidden="true"></i><div><strong data-unserved-title></strong><span data-unserved-names></span><small>Tick each item as Served, or cancel it, to take payment.</small></div></div>
  <div class="payment-due"><span>Amount due</span><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></div>
  <div class="payment-customer" data-payment-customer data-search-url="{% url 'pos-customer-search' %}" data-register-url="{% url 'pos-customer-register' %}" data-currency="{{ cafe_brand.currency|escape }}">
   <label class="form-label" for="paymentCustomerSearch{{ order.pk }}">Customer <small class="text-muted fw-normal">optional · earns loyalty points on this bill</small></label>
