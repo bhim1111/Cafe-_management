@@ -1978,6 +1978,37 @@ class PageSmokeTests(TestCase):
         finally:
             settings.logo.delete(save=False)
 
+    @override_settings(
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        }
+    )
+    def test_settings_payment_qr_upload_is_saved_and_previewed(self):
+        image_buffer = BytesIO()
+        Image.new("RGB", (2, 2), color="black").save(image_buffer, format="PNG")
+        data = {
+            "name": "Bean House",
+            "currency": "NPR",
+            "tax_rate": "0.00",
+            "receipt_footer": "Thank you!",
+            "accept_digital": "on",
+        }
+        upload = SimpleUploadedFile("fonepay.png", image_buffer.getvalue(), content_type="image/png")
+        self.assertRedirects(self.client.post(reverse("settings"), {**data, "payment_qr": upload}), reverse("settings"))
+        settings = CafeSettings.objects.get()
+        self.assertTrue(settings.payment_qr)
+        self.assertContains(self.client.get(reverse("settings")), f'src="{settings.payment_qr.url}"')
+
+        # Saving other settings keeps the QR; a file that is not an image is refused.
+        self.client.post(reverse("settings"), data)
+        settings.refresh_from_db()
+        self.assertTrue(settings.payment_qr)
+        bad = SimpleUploadedFile("qr.png", b"not an image", content_type="image/png")
+        response = self.client.post(reverse("settings"), {**data, "payment_qr": bad})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("payment_qr", response.context["form"].errors)
+
     def test_low_stock_alert_and_inventory_status_update_from_current_stock(self):
         Ingredient.objects.create(
             name="Coffee beans",
@@ -5293,6 +5324,28 @@ class CustomerCreditBillingTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("already paid", response.json()["error"])
+
+    def test_payment_qr_pops_up_on_the_bill(self):
+        order, _, _ = self.two_item_order()
+        bill = reverse("order-detail", args=[order.pk])
+        self.client.force_login(self.manager)
+        self.assertContains(self.client.get(bill), "Add your payment QR in Settings")
+        self.client.force_login(self.cashier)
+        page = self.client.get(bill)
+        self.assertContains(page, "Ask a manager to add it in Settings")
+        self.assertNotContains(page, "data-qr-dialog")
+
+        cafe = CafeSettings.objects.first() or CafeSettings.objects.create()
+        cafe.payment_qr = "cafe/our-qr.png"
+        cafe.save()
+        page = self.client.get(bill)
+        self.assertContains(page, "data-qr-dialog", count=1)
+        self.assertContains(page, "cafe/our-qr")
+        self.assertNotContains(page, "Ask a manager to add it in Settings")
+
+        cafe.accept_digital = False
+        cafe.save()
+        self.assertNotContains(self.client.get(bill), "data-qr-pay")
 
     def two_item_order(self):
         tea = Product.objects.create(category=self.product.category, name="Masala tea", price=Decimal("100"))

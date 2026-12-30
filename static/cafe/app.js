@@ -1165,14 +1165,84 @@
   }
   refreshUnserved();
   document.addEventListener("submit", (event) => {
-    if (!event.target.matches?.("[data-payment-form]")) return;
-    const waiting = unservedForms();
-    if (!waiting.length) return;
+    if (!event.target.matches?.("[data-payment-form]") || !warnUnserved()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+  }, true);
+  function warnUnserved() {
+    const waiting = unservedForms();
+    if (!waiting.length) return false;
     waiting.forEach((form) => form.closest(".billing-item, tr")?.classList.add("needs-serving"));
     window.alert(`Payment is not possible yet. Not served:\n\n${waiting.map((form) => `• ${form.dataset.itemName}`).join("\n")}\n\nTick each item as Served, or cancel it.`);
     waiting[0].scrollIntoView({block: "center", behavior: "smooth"});
     waiting[0].querySelector('input[name="served"]').focus({preventScroll: true});
-  }, true);
+    return true;
+  }
+
+  // Payment QR: pops up with the amount for the customer to scan. In a split bill,
+  // each person paying online gets a button that shows the QR with their own share.
+  document.querySelectorAll("[data-qr-pay]").forEach((box) => {
+    const form = box.closest("[data-payment-form]");
+    const dialog = box.querySelector("[data-qr-dialog]");
+    const buttons = box.querySelector("[data-qr-buttons]");
+    const received = box.querySelector("[data-qr-received]");
+    const methodField = form.elements.namedItem("payment_method");
+    const money = (value) => `${form.dataset.currency} ${Number(value || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+
+    function digitalPayments() {
+      if (methodField.value === "digital") {
+        const partial = form.querySelector('[name="allow_partial_credit"]')?.checked;
+        return [{person: "", amount: partial ? form.querySelector('[name="amount_received"]').value : form.dataset.total}];
+      }
+      if (methodField.value !== "split") return [];
+      return [...form.querySelectorAll("[data-split-rows] .split-row")]
+        .filter((row) => row.querySelector("select").value === "digital")
+        .map((row) => ({
+          person: row.querySelector(".split-person").textContent,
+          amount: row.querySelector('[name="split_amount"]').value,
+        }));
+    }
+
+    function showQr({person, amount}) {
+      if (!dialog || dialog.open || warnUnserved()) return;
+      dialog.querySelector("[data-qr-person]").textContent = person ? ` · ${person}` : "";
+      dialog.querySelector("[data-qr-amount]").textContent = money(amount);
+      received.hidden = Boolean(person);
+      dialog.showModal();
+    }
+
+    function refreshQr() {
+      const payments = digitalPayments();
+      box.hidden = !payments.length;
+      buttons?.replaceChildren(...payments.map((payment) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "qr-pay-show";
+        const icon = document.createElement("i");
+        icon.className = "fa-solid fa-qrcode";
+        icon.setAttribute("aria-hidden", "true");
+        button.append(icon, `Show QR · ${payment.person ? `${payment.person} · ` : ""}${money(payment.amount)}`);
+        button.addEventListener("click", () => showQr(payment));
+        return button;
+      }));
+    }
+
+    form.addEventListener("change", (event) => {
+      refreshQr();
+      if (event.target.name === "payment_method" && event.target.value === "digital") showQr(digitalPayments()[0]);
+    });
+    form.addEventListener("input", refreshQr);
+    form.addEventListener("click", (event) => {
+      // composedPath still holds the row when its own Remove button has just taken it out.
+      if (event.composedPath().includes(form.querySelector("[data-split-bill]"))) refreshQr();
+    });
+    dialog?.addEventListener("click", (event) => {
+      if (event.target === dialog || event.target.closest("[data-qr-close]")) dialog.close();
+    });
+    received?.addEventListener("click", () => {
+      dialog.close();
+      form.querySelector(".payment-submit").click();
+    });
+    refreshQr();
+  });
 })();

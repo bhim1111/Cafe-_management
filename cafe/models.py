@@ -288,6 +288,13 @@ class CafeSettings(TenantOwnedModel):
     accept_card = models.BooleanField(default=True)
     accept_digital = models.BooleanField(default=True)
     accept_credit = models.BooleanField(default=True)
+    payment_qr = models.ImageField(
+        "Payment QR code",
+        upload_to="cafe/",
+        blank=True,
+        help_text="Your Fonepay, eSewa, Khalti or bank QR. It pops up for the customer to scan when staff choose Digital / QR.",
+    )
+
     class Meta:
         ordering = ["pk"]
 

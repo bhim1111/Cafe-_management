@@ -938,3 +938,20 @@ body.bm-theme { background: var(--bg); color: var(--ink); }
 .qr-toggle:hover { border-color: var(--muted-2); color: var(--ink-2); }
 .qr-toggle.is-shown { background: var(--ok-bg); border-color: #c4e3d1; color: var(--ok); }
 .qr-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* ===== Payment QR popup ===== */
+.qr-pay { margin: 0 0 13px; }
+.qr-pay[hidden] { display: none !important; }
+.qr-pay-buttons { display: grid; gap: 6px; }
+.qr-pay-show { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--brand); border-radius: 10px; background: #fff; color: var(--brand); font-size: 13px; font-weight: 700; }
+.qr-pay-show:hover { background: var(--surface-2); }
+.qr-pay-missing { display: flex; gap: 8px; margin: 0; padding: 9px 11px; border-radius: 10px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; }
+.qr-pay-missing i { margin-top: 2px; }
+.qr-dialog { width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 22px; border: 0; border-radius: var(--r-xl); background: #fff; color: var(--ink); text-align: center; box-shadow: 0 30px 80px rgba(31, 24, 28, .28); }
+.qr-dialog[open] { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.qr-dialog::backdrop { background: rgba(31, 24, 28, .6); }
+.qr-dialog-close { position: absolute; top: 10px; right: 10px; width: 38px; height: 38px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--ink-2); }
+.qr-dialog-cafe { max-width: calc(100% - 70px); font-size: 17px; overflow-wrap: anywhere; }
+.qr-dialog-hint, .qr-dialog small { color: var(--muted); font-size: 13px; }
+.qr-dialog img { flex: 0 0 auto; width: 100%; height: min(320px, 48dvh); object-fit: contain; background: #fff; }
+.qr-dialog-amount { font-size: 28px; line-height: 1.2; }

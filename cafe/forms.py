@@ -546,6 +546,7 @@ class CafeSettingsForm(BootstrapModelForm):
         fields = [
             "name", "logo", "phone", "address", "currency", "tax_rate",
             "receipt_footer", "pan_number", "receipt_paper_width", "auto_print_kot", "auto_print_receipt", "accept_cash", "accept_card", "accept_digital", "accept_credit",
+            "payment_qr",
         ]
 
     def __init__(self, *args, **kwargs):
@@ -560,6 +561,12 @@ class CafeSettingsForm(BootstrapModelForm):
         if logo and logo.size > 5 * 1024 * 1024:
             raise ValidationError("Cafe logos must be no larger than 5 MB.")
         return logo
+
+    def clean_payment_qr(self):
+        payment_qr = self.cleaned_data.get("payment_qr")
+        if payment_qr and payment_qr.size > 5 * 1024 * 1024:
+            raise ValidationError("Payment QR images must be no larger than 5 MB.")
+        return payment_qr
 
     def clean(self):
         cleaned_data = super().clean()

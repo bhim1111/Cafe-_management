@@ -35,6 +35,27 @@ Used by the Orders & Billing workspace and the order detail page.
    <label class="payment-method payment-method-split"><input type="radio" name="payment_method" value="split" required><span><i class="fa-solid fa-people-group" aria-hidden="true"></i>Split bill</span></label>
   </div>
  </fieldset>
+ {% if cafe_brand.accept_digital %}
+ <div class="qr-pay" data-qr-pay hidden>
+  {% if cafe_brand.payment_qr %}
+  <div class="qr-pay-buttons" data-qr-buttons></div>
+  <dialog class="qr-dialog" data-qr-dialog aria-label="Scan to pay">
+   <button type="button" class="qr-dialog-close" data-qr-close aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+   <strong class="qr-dialog-cafe">{{ cafe_brand.name }}</strong>
+   <span class="qr-dialog-hint">Scan to pay<span data-qr-person></span></span>
+   <img src="{{ cafe_brand.payment_qr.url }}" alt="Payment QR code of {{ cafe_brand.name }}">
+   <strong class="qr-dialog-amount" data-qr-amount></strong>
+   <small>Enter this amount in your payment app.</small>
+   <button type="button" class="btn btn-coffee w-100" data-qr-received><i class="fa-solid fa-check me-2" aria-hidden="true"></i>Money received – save payment</button>
+   <button type="button" class="btn btn-light w-100" data-qr-close>Close</button>
+  </dialog>
+  {% elif request.user.is_superuser or request.user.staffprofile.role == "admin" or request.user.staffprofile.role == "manager" %}
+  <p class="qr-pay-missing"><i class="fa-solid fa-qrcode" aria-hidden="true"></i><span>Want a QR to pop up here for the customer to scan? <a class="text-link" href="{% url 'settings' %}#id_payment_qr">Add your payment QR in Settings</a>.</span></p>
+  {% else %}
+  <p class="qr-pay-missing"><i class="fa-solid fa-qrcode" aria-hidden="true"></i><span>No payment QR is saved yet. Ask a manager to add it in Settings.</span></p>
+  {% endif %}
+ </div>
+ {% endif %}
  <div class="split-bill" data-split-bill hidden>
   <div class="split-bill-head"><span>Who pays what?</span><button type="button" class="split-link" data-split-equal>Split equally</button></div>
   <div class="split-rows" data-split-rows></div>
