@@ -904,9 +904,17 @@ class ProductListView(ManagerRequiredMixin, ListView):
             Product.objects.select_related("category")
             .prefetch_related("variants")
             .annotate(times_sold=Count("order_items"))
+            # The pk keeps same-named items from repeating or going missing between pages.
+            .order_by("category__name", "name", "pk")
         )
         query = self.request.GET.get("q", "").strip()
         return queryset.filter(name__icontains=query) if query else queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        page = context["page_obj"]
+        context["page_numbers"] = list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1))
+        return context
 
 
 class MenuImportView(ManagerRequiredMixin, View):

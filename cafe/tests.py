@@ -1640,6 +1640,21 @@ class PageSmokeTests(TestCase):
         self.assertEqual(Category.objects.count(), 2)
         self.assertEqual(Product.objects.get(name="Lemon soda").price, Decimal("180.50"))
 
+    def test_products_list_links_to_every_page(self):
+        rows = "".join(f"Paged item {number:03},50,Paged\n" for number in range(65))
+        token = self._import_rows("Item,Price,Category\n" + rows).context["token"]
+        self.client.post(reverse("menu-import"), {"action": "confirm", "token": token})
+
+        seen = []
+        for page_number in (1, 2, 3):
+            page = self.client.get(reverse("products"), {"q": "Paged item", "page": page_number})
+            seen += [product.name for product in page.context["products"]]
+            self.assertContains(page, "of 65 products")
+            for other in {1, 2, 3} - {page_number}:
+                self.assertContains(page, f"?q=Paged+item&amp;page={other}")
+        self.assertEqual(len(seen), 65)
+        self.assertEqual(len(set(seen)), 65)
+
     def _import_rows(self, text):
         upload = SimpleUploadedFile("menu.csv", text.encode("utf-8"), content_type="text/csv")
         return self.client.post(reverse("menu-import"), {"menu_file": upload})
