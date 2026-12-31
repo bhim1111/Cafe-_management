@@ -32,6 +32,7 @@
   const clearMenuFiltersButton = document.getElementById("clearMenuFilters");
   const productTiles = [...document.querySelectorAll(".product-tile")];
   const tableSelect = document.getElementById("tableSelect");
+  const tableError = document.getElementById("tableError");
   const messageNode = document.getElementById("checkoutMessage");
   const mobileCartCount = document.getElementById("mobileCartCount");
   const mobileCartCountLabel = document.getElementById("mobileCartCountLabel");
@@ -425,7 +426,8 @@
       return;
     }
     if (!config.addToOrderUrl && orderType === "dine_in" && !tableSelect.value) {
-      messageNode.textContent = "Choose a table before sending this dine-in order.";
+      messageNode.textContent = "Not sent: choose a table first.";
+      showTableError(true);
       return;
     }
     submittingOrder = true;
@@ -446,8 +448,7 @@
           headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
           body: JSON.stringify({items, notes: orderNotesNode.value}),
         });
-        const addedResult = await added.json();
-        if (!added.ok) throw new Error(addedResult.error || "The items could not be added.");
+        const addedResult = await readReply(added, "The items could not be added.");
         window.location.assign(addedResult.order_url);
         return;
       }
@@ -470,12 +471,13 @@
           notes: orderNotesNode.value,
         }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Order could not be saved.");
+      const result = await readReply(response, "Order could not be saved.");
       window.location.assign(result.order_url);
     } catch (error) {
       submittingOrder = false;
-      messageNode.textContent = error.message || "Order could not be saved. Please try again.";
+      messageNode.textContent = error instanceof TypeError
+        ? "No connection. Check the internet, then look in Orders & Billing before sending again."
+        : `Not sent: ${error.message}`;
       render();
     }
   });
@@ -483,6 +485,7 @@
     orderType = button.dataset.type;
     document.querySelectorAll(".order-type").forEach((type) => type.classList.toggle("active", type === button));
     tableSelect.classList.toggle("d-none", orderType !== "dine_in");
+    showTableError(false);
     render();
   }));
   document.querySelectorAll(".order-type").forEach((button) => {
@@ -704,7 +707,28 @@
       }
     });
   }
-  tableSelect.addEventListener("change", render);
+  tableSelect.addEventListener("change", () => {
+    if (tableSelect.value) showTableError(false);
+    render();
+  });
+
+  function showTableError(show) {
+    if (!show && !tableError.hidden) messageNode.textContent = "";
+    tableError.hidden = !show;
+    tableSelect.classList.toggle("is-invalid", show);
+    if (!show) return;
+    tableSelect.scrollIntoView({block: "center", behavior: "smooth"});
+    tableSelect.focus({preventScroll: true});
+  }
+
+  // An expired login or a refused request answers with a web page, not JSON.
+  async function readReply(response, fallback) {
+    const data = await response.json().catch(() => null);
+    if (response.ok && data) return data;
+    if (data?.error) throw new Error(data.error);
+    if (response.redirected || response.status === 403) throw new Error("your sign-in has ended. Refresh the page and sign in again.");
+    throw new Error(fallback);
+  }
 
   function csrfToken() {
     // Prefer the token rendered into the page; fall back to the cookie.

@@ -16,6 +16,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core import mail
 from django.core.mail import EmailMessage
 from django.db.models import Sum
+from django.conf import settings
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -400,7 +401,13 @@ class POSWorkflowTests(TestCase):
         page = self.client.get(reverse("pos"))
         self.assertContains(page, 'initialOrderType:"dine_in"')
         self.assertContains(page, 'class="order-type active" data-type="dine_in"')
-        self.assertContains(page, 'id="tableSelect" class="form-select "')
+        self.assertContains(page, 'aria-describedby="tableError" class="form-select "')
+
+    def test_page_fade_in_does_not_trap_the_phone_order_sheet(self):
+        # A fade that keeps its end state puts the sheet behind its backdrop, so Send order cannot be tapped.
+        css = (settings.BASE_DIR / "static/cafe/theme.css").read_text()
+        rule = re.search(r"animation: ds-rise ([^;]+);", css).group(1)
+        self.assertNotRegex(rule, "both|forwards")
 
     def test_pos_hides_out_of_stock_finished_products(self):
         out_of_stock = Product.objects.create(
@@ -1352,7 +1359,15 @@ class POSWorkflowTests(TestCase):
         self.assertEqual(order.staff, waiter)
         self.assertEqual(order.table, table)
         self.assertFalse(order.payment.is_settled)
-        self.assertFalse(self.client.get(reverse("orders")).context["can_record_payment"])
+        orders_page = self.client.get(reverse("orders"))
+        self.assertFalse(orders_page.context["can_record_payment"])
+        self.assertIn(order, orders_page.context["orders"])
+        self.assertContains(pos, 'id="tableError"')
+        cook = get_user_model().objects.create_user(username="floor-cook", password="long-safe-password")
+        StaffProfile.objects.create(user=cook, role=StaffProfile.Role.KITCHEN)
+        self.client.force_login(cook)
+        self.assertIn(order, self.client.get(reverse("kitchen")).context["orders"])
+        self.client.force_login(waiter)
         self.assertEqual(self.client.get(reverse("order-detail", args=[order.pk])).status_code, 200)
         self.assertEqual(self.client.get(reverse("tables")).status_code, 200)
         self.assertEqual(self.client.get(reverse("attendance")).status_code, 200)
