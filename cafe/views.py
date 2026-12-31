@@ -854,16 +854,18 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
             .select_related("category")
             .prefetch_related("addons", "variants")
         )
+        tables = CafeTable.objects.filter(is_active=True)
         context.update(
             categories=Category.objects.filter(is_active=True).prefetch_related("products"),
             products=products,
             pos_menu=pos_menu_payload(products),
-            tables=CafeTable.objects.filter(is_active=True),
+            tables=tables,
             is_waiter=is_waiter,
             cafe_settings=CafeSettings.current(),
             loyalty_rules=loyalty_rules_payload(loyalty.get_settings()),
             selected_table_id=selected_table.pk if selected_table else "",
-            initial_order_type=Order.Type.DINE_IN if selected_table else Order.Type.TAKEAWAY,
+            # Dine-in orders need a table, so a cafe without tables starts on takeaway.
+            initial_order_type=Order.Type.DINE_IN if tables.exists() else Order.Type.TAKEAWAY,
             pos_claim=self.claim_payload(is_waiter),
             add_to_order=add_to_order,
         )

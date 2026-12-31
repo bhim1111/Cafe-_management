@@ -392,6 +392,16 @@ class POSWorkflowTests(TestCase):
         self.assertEqual(self.product.stock_quantity, 1)
         self.assertFalse(Order.objects.exists())
 
+    def test_pos_starts_on_dine_in_when_the_cafe_has_tables(self):
+        self.client.force_login(self.staff)
+        CafeTable.objects.update(is_active=False)
+        self.assertContains(self.client.get(reverse("pos")), 'initialOrderType:"takeaway"')
+        CafeTable.objects.create(number=61, name="Window", seats=2)
+        page = self.client.get(reverse("pos"))
+        self.assertContains(page, 'initialOrderType:"dine_in"')
+        self.assertContains(page, 'class="order-type active" data-type="dine_in"')
+        self.assertContains(page, 'id="tableSelect" class="form-select "')
+
     def test_pos_hides_out_of_stock_finished_products(self):
         out_of_stock = Product.objects.create(
             category=self.category,
