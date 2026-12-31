@@ -4523,6 +4523,30 @@ class PortalPinSignInTests(TestCase):
     def portal(self, name, *args):
         return reverse(name, args=[self.restaurant.slug, *args])
 
+    def test_loyalty_qr_sign_opens_the_portal_of_this_cafe(self):
+        from cafe import loyalty as loyalty_service
+
+        admin = get_user_model().objects.create_user(username="pin-admin", password="long-safe-password")
+        StaffProfile.objects.create(user=admin, role=StaffProfile.Role.ADMIN)
+        link = f"http://testserver{self.portal('portal-login')}"
+        self.client.force_login(self.waiter)
+        self.assertEqual(self.client.get(reverse("loyalty-qr")).status_code, 403)
+
+        self.client.force_login(admin)
+        with mock.patch("cafe.loyalty_views.qr_code_svg", return_value=b"<svg/>") as draw:
+            sign = self.client.get(reverse("loyalty-qr"))
+        draw.assert_called_once_with(link)
+        self.assertContains(sign, "Scan to join our rewards")
+        self.assertNotContains(sign, "Bmestro")
+        self.assertContains(self.client.get(reverse("loyalty")), 'src="data:image/svg+xml;base64,')
+
+        # With the portal off the link is dead, so no QR is offered.
+        rules = loyalty_service.get_settings()
+        rules.portal_enabled = False
+        rules.save()
+        self.assertNotContains(self.client.get(reverse("loyalty")), "data:image/svg+xml;base64,")
+        self.assertRedirects(self.client.get(reverse("loyalty-qr")), reverse("loyalty-settings"), fetch_redirect_response=False)
+
     def test_join_with_pin_signs_in_and_stores_only_a_hash(self):
         page = self.client.get(self.portal("portal-register"))
         self.assertContains(page, "Choose a 4-digit PIN")

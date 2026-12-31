@@ -1,5 +1,6 @@
 """Staff-side loyalty: POS customer lookup/registration, admin settings, reports and refunds."""
 
+import base64
 import json
 
 from django.contrib import messages
@@ -20,6 +21,7 @@ from .models import (
     PointsTransaction,
     Product,
     Refund,
+    Restaurant,
     Reward,
     RewardClaim,
     RewardRedemption,
@@ -28,7 +30,17 @@ from .models import (
     pin_problem,
 )
 from .refunds import can_refund, create_refund, refundable_items, refunded_amount
-from .views import AdminOnlyMixin, CafeRoleRequiredMixin, ManagerRequiredMixin, SafeDeleteView
+from .views import AdminOnlyMixin, CafeRoleRequiredMixin, ManagerRequiredMixin, SafeDeleteView, qr_code_svg
+
+
+def portal_link(request):
+    """The customer portal address of the current cafe, and a QR code image that opens it."""
+    from .tenant_context import get_current_restaurant_id
+
+    slug = Restaurant.objects.get(pk=get_current_restaurant_id()).slug
+    url = request.build_absolute_uri(reverse("portal-login", args=[slug]))
+    image = base64.b64encode(qr_code_svg(url)).decode()
+    return {"portal_url": url, "portal_qr": f"data:image/svg+xml;base64,{image}"}
 
 POS_CUSTOMER_ROLES = ("admin", "manager", "cashier")
 
@@ -237,17 +249,20 @@ class LoyaltyDashboardView(AdminOnlyMixin, TemplateView):
             rewards=Reward.objects.annotate(
                 times=Count("redemptions", filter=Q(redemptions__status=RewardRedemption.Status.REDEEMED))
             ),
-            portal_url=self.request.build_absolute_uri(
-                reverse("portal-login", args=[self.request_restaurant_slug()])
-            ),
+            **portal_link(self.request),
         )
         return context
 
-    def request_restaurant_slug(self):
-        from .models import Restaurant
-        from .tenant_context import get_current_restaurant_id
 
-        return Restaurant.objects.get(pk=get_current_restaurant_id()).slug
+class LoyaltyQRSignView(AdminOnlyMixin, View):
+    """A counter sign customers scan to join the loyalty programme. It carries the cafe's own brand only."""
+
+    def get(self, request):
+        rules = loyalty.get_settings()
+        if not rules.portal_enabled:
+            messages.error(request, "Switch on the customer portal first, then print the QR sign.")
+            return redirect("loyalty-settings")
+        return render(request, "cafe/loyalty_qr_sign.html", {"rules": rules, **portal_link(request)})
 
 
 class LoyaltySettingsView(AdminOnlyMixin, View):

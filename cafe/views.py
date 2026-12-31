@@ -1694,17 +1694,20 @@ class TableListView(TransactionStaffRequiredMixin, ListView):
         )
 
 
+def qr_code_svg(url):
+    code = qrcode.QRCode(version=None, box_size=8, border=2)
+    code.add_data(url)
+    code.make(fit=True)
+    output = BytesIO()
+    code.make_image(image_factory=SvgPathImage).save(output)
+    return output.getvalue()
+
+
 class TableQRCodeView(TransactionStaffRequiredMixin, View):
     def get(self, request, token):
         table = get_object_or_404(CafeTable.objects.filter(is_active=True), qr_token=token)
         menu_url = request.build_absolute_uri(reverse("qr-menu", kwargs={"token": table.qr_token}))
-        code = qrcode.QRCode(version=None, box_size=8, border=2)
-        code.add_data(menu_url)
-        code.make(fit=True)
-        image = code.make_image(image_factory=SvgPathImage)
-        output = BytesIO()
-        image.save(output)
-        response = HttpResponse(output.getvalue(), content_type="image/svg+xml")
+        response = HttpResponse(qr_code_svg(menu_url), content_type="image/svg+xml")
         response["Cache-Control"] = "private, no-store"
         return response
 

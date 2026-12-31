@@ -18,7 +18,8 @@
   <small>Stamps are only given when a customer is selected on the order and the order is paid.</small>
 </section>{% endif %}
 {% if missing_mobile %}<div class="alert alert-warning"><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ missing_mobile }} customer{{ missing_mobile|pluralize }} {{ missing_mobile|pluralize:"has,have" }} a phone number that isn't a unique Nepali mobile (for example a landline, or the same number as another customer), so {{ missing_mobile|pluralize:"they,they" }} can't sign in to the portal. Fix the number on the Customers page.</div>{% endif %}
-<div class="payroll-callout"><div><strong><i class="fa-solid fa-qrcode me-2"></i>Customer portal link</strong><small>Share this link or print it as a QR code at the counter so customers can join and check their rewards.</small></div><code class="user-select-all">{{ portal_url }}</code></div>
+{% if rules.portal_enabled %}<div class="payroll-callout loyalty-qr"><img src="{{ portal_qr }}" alt="QR code of the customer loyalty page"><div><strong>Customers scan to join</strong><small>Customers scan this with their phone camera to join and check their points and rewards. Print it for the counter, or share the link.</small><code class="user-select-all">{{ portal_url }}</code></div><a class="btn btn-coffee" href="{% url 'loyalty-qr' %}" target="_blank" rel="noopener"><i class="fa-solid fa-print me-2" aria-hidden="true"></i>Open QR sign</a></div>
+{% else %}<div class="payroll-callout"><div><strong><i class="fa-solid fa-qrcode me-2"></i>Customer loyalty QR</strong><small>The customer portal is switched off, so there is nothing for customers to scan yet.</small></div><a class="btn btn-light" href="{% url 'loyalty-settings' %}">Switch it on</a></div>{% endif %}
 
 <div class="row g-3">
   <div class="col-xl-7">

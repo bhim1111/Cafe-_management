@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loyalty QR · {{ cafe_brand.name }}</title>
+<style>
+  /* Counter sign: one page, any paper from A6 up. Shows the cafe's own brand only. */
+  @page { margin: 10mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: #eee; color: #1f181c; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .bar { display: flex; justify-content: center; gap: 8px; margin: 0 0 18px; }
+  .bar button, .bar a { padding: 11px 18px; border: 1px solid #630132; border-radius: 10px; background: #630132; color: #fff; font: 600 14px/1.2 inherit; font-family: inherit; text-decoration: none; cursor: pointer; }
+  .bar a { background: #fff; color: #630132; }
+  .sign { max-width: 440px; margin: 0 auto; padding: 32px 28px; border-radius: 18px; background: #fff; text-align: center; break-inside: avoid; }
+  .logo { display: block; max-width: 130px; max-height: 80px; margin: 0 auto 12px; object-fit: contain; }
+  .cafe { margin: 0; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+  h1 { margin: 6px 0 4px; font-size: 30px; line-height: 1.15; }
+  .earn { margin: 0; color: #5d5157; }
+  .qr { display: block; width: 100%; max-width: 300px; margin: 14px auto; }
+  .how { margin: 0; font-weight: 600; }
+  .link { margin: 10px 0 0; color: #5d5157; font-size: 12px; overflow-wrap: anywhere; }
+  @media print { body { padding: 0; background: #fff; } .bar { display: none; } .sign { padding: 0; } }
+</style>
+</head>
+<body>
+<div class="bar"><button type="button" onclick="window.print()">Print</button><a href="{% url 'loyalty' %}">Back to loyalty</a></div>
+<main class="sign">
+  {% if cafe_brand.logo %}<img class="logo" src="{{ cafe_brand.logo.url }}" alt="">{% endif %}
+  <p class="cafe">{{ cafe_brand.name }}</p>
+  <h1>Scan to join our rewards</h1>
+  {% if rules.is_enabled %}<p class="earn">Earn {{ rules.earn_points }} point{{ rules.earn_points|pluralize }} for every {{ cafe_brand.currency }} {{ rules.earn_spend_amount|floatformat:"-2" }} you spend.</p>{% endif %}
+  <img class="qr" src="{{ portal_qr }}" alt="QR code to join the rewards of {{ cafe_brand.name }}">
+  <p class="how">Open your phone camera and point it at the code.</p>
+  <p class="link">{{ portal_url }}</p>
+</main>
+</body>
+</html>

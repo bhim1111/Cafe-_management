@@ -955,3 +955,9 @@ body.bm-theme { background: var(--bg); color: var(--ink); }
 .qr-dialog-hint, .qr-dialog small { color: var(--muted); font-size: 13px; }
 .qr-dialog img { flex: 0 0 auto; width: 100%; height: min(320px, 48dvh); object-fit: contain; background: #fff; }
 .qr-dialog-amount { font-size: 28px; line-height: 1.2; }
+
+/* ===== Loyalty page: QR customers scan to join ===== */
+.loyalty-qr { justify-content: flex-start; }
+.loyalty-qr img { flex: 0 0 auto; width: 150px; height: 150px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.loyalty-qr > div { flex: 1 1 240px; min-width: 0; }
+.loyalty-qr code { display: inline-block; margin-top: 9px; }

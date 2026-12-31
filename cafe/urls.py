@@ -51,6 +51,7 @@ urlpatterns = [
     path("staff/<int:pk>/active/", views.StaffActiveUpdateView.as_view(), name="staff-active"),
     path("attendance/", views.AttendanceView.as_view(), name="attendance"),
     path("loyalty/", loyalty_views.LoyaltyDashboardView.as_view(), name="loyalty"),
+    path("loyalty/qr/", loyalty_views.LoyaltyQRSignView.as_view(), name="loyalty-qr"),
     path("loyalty/settings/", loyalty_views.LoyaltySettingsView.as_view(), name="loyalty-settings"),
     path("loyalty/rewards/add/", loyalty_views.RewardCreateView.as_view(), name="reward-add"),
     path("loyalty/rewards/<int:pk>/edit/", loyalty_views.RewardUpdateView.as_view(), name="reward-edit"),
