@@ -829,6 +829,20 @@ def pos_menu_payload(products):
     return menu
 
 
+def open_order_payload(order):
+    """An open order as the POS shows it while more items are added to it."""
+    return {
+        "url": reverse("order-add-items", args=[order.pk]),
+        "name": order.display_name,
+        "number": order.short_number,
+        "total": str(order.total),
+        "items": [
+            {"quantity": item.quantity, "name": item.display_name, "total": str(item.line_total)}
+            for item in order.items.all()
+        ],
+    }
+
+
 class POSView(CafeRoleRequiredMixin, TemplateView):
     template_name = "cafe/pos.html"
     allowed_roles = ("admin", "manager", "cashier", "waiter")
@@ -842,11 +856,14 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
         add_to_order = None
         requested_order = self.request.GET.get("add_to", "")
         if requested_order.isdigit():
-            add_to_order = Order.objects.select_related("table", "customer", "payment").filter(pk=int(requested_order)).first()
+            add_to_order = (
+                Order.objects.select_related("table", "customer", "payment")
+                .prefetch_related("items")
+                .filter(pk=int(requested_order))
+                .first()
+            )
         if requested_table.isdigit():
             selected_table = CafeTable.objects.filter(pk=int(requested_table), is_active=True).first()
-            if selected_table and selected_table.orders.filter(status__in=Order.OPEN_STATUSES).exists():
-                selected_table = None
         if add_to_order and (add_to_order.status == Order.Status.CANCELLED or add_to_order.payment.is_settled):
             add_to_order = None
         products = list(
@@ -855,7 +872,27 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
             .select_related("category")
             .prefetch_related("addons", "variants")
         )
-        tables = CafeTable.objects.filter(is_active=True)
+        open_orders = (
+            Order.objects.filter(status__in=Order.OPEN_STATUSES)
+            .select_related("table", "customer", "payment")
+            .prefetch_related("items")
+        )
+        tables = list(
+            CafeTable.objects.filter(is_active=True).prefetch_related(
+                Prefetch("orders", queryset=open_orders, to_attr="active_orders")
+            )
+        )
+        # A busy table can be chosen too: its items then join the order it already has.
+        # Not while serving a reward claim: the free item needs an order of its own.
+        pos_claim = self.claim_payload(is_waiter)
+        table_orders = {}
+        for table in tables:
+            order = table.active_order
+            table.can_add = bool(order and not order.payment.is_settled and not pos_claim)
+            if table.can_add:
+                table_orders[table.pk] = open_order_payload(order)
+            elif order and selected_table == table:
+                selected_table = None
         context.update(
             categories=Category.objects.filter(is_active=True).prefetch_related("products"),
             products=products,
@@ -866,9 +903,13 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
             loyalty_rules=loyalty_rules_payload(loyalty.get_settings()),
             selected_table_id=selected_table.pk if selected_table else "",
             # Dine-in orders need a table, so a cafe without tables starts on takeaway.
-            initial_order_type=Order.Type.DINE_IN if tables.exists() else Order.Type.TAKEAWAY,
-            pos_claim=self.claim_payload(is_waiter),
+            initial_order_type=Order.Type.DINE_IN if tables else Order.Type.TAKEAWAY,
+            pos_claim=pos_claim,
             add_to_order=add_to_order,
+            open_orders={
+                "tables": table_orders,
+                "fixed": open_order_payload(add_to_order) if add_to_order else None,
+            },
         )
         return context
 

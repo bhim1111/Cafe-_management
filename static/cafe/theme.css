@@ -767,8 +767,9 @@ a.item-cancel { text-decoration: none; }
 .billing-item.is-served > div:not(.billing-item-end) strong, tr.is-served td:first-child { color: #6f8a77; }
 
 /* ===== Add items to an open order ===== */
-.cart-panel.is-adding .order-type-switch,
-.cart-panel.is-adding #tableSelect,
+.cart-panel.is-fixed .order-type-switch,
+.cart-panel.is-fixed #tableSelect,
+.cart-panel.is-adding #posLoyaltyPanel,
 .cart-panel.is-adding #posCustomer,
 .cart-panel.is-adding #loyaltyRedemptionRow,
 .cart-panel.is-adding .discount-row,
@@ -778,6 +779,14 @@ a.item-cancel { text-decoration: none; }
 .pos-adding-banner > div { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .pos-adding-banner strong { font-size: 14px; color: #630132; }
 .pos-adding-banner small { font-size: 11px; color: #7d7168; }
+.pos-adding { margin-top: 10px; }
+.pos-adding[hidden] { display: none; }
+.pos-adding h3 { margin: 0 0 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.pos-adding ul { max-height: 150px; margin: 0 0 12px; padding: 0 0 10px; overflow-y: auto; border-bottom: 1px dashed var(--line); list-style: none; }
+.pos-adding li { display: flex; gap: 8px; padding: 3px 0; color: var(--ink-2); font-size: 13px; }
+.pos-adding li b { flex: 0 0 26px; color: var(--brand); }
+.pos-adding li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pos-adding li em { font-style: normal; white-space: nowrap; }
 .pos-adding-new { font-size: 11px; font-weight: 600; color: #7d7168; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 .item-round { display: inline-block; margin: 2px 0 0; padding: 1px 7px; border-radius: 999px; background: #fdf0d9; color: #8a5a1f; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .billing-item .item-round { align-self: flex-start; }

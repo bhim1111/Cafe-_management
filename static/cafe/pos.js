@@ -62,6 +62,29 @@
   let selectedCustomer = null;
   let selectedReward = null;
 
+  // Adding to an order that is already open: one opened with "Add order", or
+  // the order of a busy table chosen in the table list.
+  const openOrders = JSON.parse(document.getElementById("posOpenOrders").textContent);
+  function addTarget() {
+    if (openOrders.fixed) return openOrders.fixed;
+    return orderType === "dine_in" && openOrders.tables[tableSelect.value] || null;
+  }
+
+  function renderAdding(target, added) {
+    cartPanel.classList.toggle("is-adding", Boolean(target));
+    document.getElementById("addingBox").hidden = !target;
+    document.getElementById("cartTitle").textContent = target ? "Add order" : "Current order";
+    document.getElementById("totalLabel").textContent = target ? "Adds to the bill" : "Total due";
+    document.getElementById("confirmLabel").textContent = target ? "Add order" : "Send order to kitchen";
+    document.getElementById("newTotalRow").classList.toggle("d-none", !target || !added);
+    if (!target) return;
+    const count = target.items.reduce((sum, item) => sum + item.quantity, 0);
+    document.getElementById("addingName").textContent = target.name;
+    document.getElementById("addingMeta").textContent = `Order #${target.number} · ${count} ${count === 1 ? "item" : "items"} · ${money(target.total)}`;
+    document.getElementById("addingItems").innerHTML = target.items.map((item) => `<li><b>${item.quantity}×</b><span>${escapeHtml(item.name)}</span><em>${money(item.total)}</em></li>`).join("");
+    document.getElementById("newTotalText").textContent = money(Number(target.total) + added);
+  }
+
   function pointsDiscount(points) {
     const redeemPoints = Number(loyaltyRules.redeemPoints) || 100;
     const redeemValue = Number(loyaltyRules.redeemValue) || 1;
@@ -82,6 +105,11 @@
 
   function totals() {
     const subtotal = [...cart.values()].reduce((sum, item) => sum + item.price * item.quantity, 0);
+    if (addTarget()) {
+      // Discounts, points and rewards belong to the whole bill, not to added items.
+      const tax = subtotal * Number(config.taxRate) / 100;
+      return {subtotal, discount: 0, rewardDiscount: 0, loyaltyPointsRedeemed: 0, loyaltyDiscount: 0, maximumRedeemable: 0, belowMinimum: false, tax, total: subtotal + tax};
+    }
     const discount = Math.min(Math.max(Number(discountNode.value) || 0, 0), subtotal);
     if (selectedReward && !cartHasProduct(selectedReward.productId)) selectedReward = null;
     if (selectedReward) selectedReward.value = rewardValueFor(selectedReward.productId);
@@ -122,6 +150,7 @@
       cartNode.innerHTML = entries.map((item) => `<div class="cart-row" data-id="${item.id}"><div><div class="cart-product-name">${escapeHtml(item.name)}${item.sizeName ? ` <span class="cart-size">${escapeHtml(item.sizeName)}</span>` : ""}</div>${item.addons.length ? `<div class="cart-addons">${item.addons.map((addon) => escapeHtml(addon.name)).join(" · ")}</div>` : ""}<div class="cart-product-price">${money(item.price)} each</div><div class="quantity-control mt-2"><button type="button" data-action="minus" aria-label="Decrease quantity">−</button><span>${item.quantity}</span><button type="button" data-action="plus" aria-label="Increase quantity">+</button></div></div><strong class="cart-row-total">${money(item.price * item.quantity)}</strong></div>`).join("");
     }
     const amounts = totals();
+    renderAdding(addTarget(), amounts.total);
     document.getElementById("cartCount").setAttribute("aria-label", `${totalQuantity} ${totalQuantity === 1 ? "item" : "items"}`);
     document.getElementById("subtotalText").textContent = money(amounts.subtotal);
     document.getElementById("taxText").textContent = money(amounts.tax);
@@ -425,14 +454,19 @@
       messageNode.textContent = "Choose at least one menu item first.";
       return;
     }
-    if (!config.addToOrderUrl && orderType === "dine_in" && !tableSelect.value) {
+    const target = addTarget();
+    if (!target && orderType === "dine_in" && !tableSelect.value) {
       messageNode.textContent = "Not sent: choose a table first.";
       showTableError(true);
       return;
     }
+    if (target && (selectedReward || Number(loyaltyPointsNode?.value) > 0)) {
+      messageNode.textContent = "Not sent: a reward or points cannot be used while adding to an open order. Choose a free table to change them.";
+      return;
+    }
     submittingOrder = true;
     messageNode.textContent = "";
-    messageNode.textContent = config.addToOrderUrl ? "Adding the items and sending them to the kitchen…" : "Saving order and sending it to the kitchen…";
+    messageNode.textContent = target ? "Adding the items and sending them to the kitchen…" : "Saving order and sending it to the kitchen…";
     render();
     try {
       const amounts = totals();
@@ -442,8 +476,8 @@
         quantity,
         addon_ids: addons.map((addon) => addon.id),
       }));
-      if (config.addToOrderUrl) {
-        const added = await fetch(config.addToOrderUrl, {
+      if (target) {
+        const added = await fetch(target.url, {
           method: "POST",
           headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
           body: JSON.stringify({items, notes: orderNotesNode.value}),

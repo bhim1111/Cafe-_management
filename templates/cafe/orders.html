@@ -57,7 +57,7 @@
     </p>
    </div>
    <div class="workspace-actions">
-    {% if not selected_order.payment.is_settled and selected_order.status != 'cancelled' and can_add_items %}<a class="btn btn-sm btn-coffee" href="{% url 'pos' %}?add_to={{ selected_order.pk }}"><i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Add items</a>{% endif %}{% if not selected_order.payment.is_settled and selected_order.status == 'pending' and can_edit_order %}<a class="btn btn-sm btn-light" href="{% url 'order-edit' selected_order.pk %}"><i class="fa-solid fa-pen me-1" aria-hidden="true"></i>Edit details</a>{% endif %}
+    {% if not selected_order.payment.is_settled and selected_order.status != 'cancelled' and can_add_items %}<a class="btn btn-sm btn-coffee" href="{% url 'pos' %}?add_to={{ selected_order.pk }}"><i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Add order</a>{% endif %}{% if not selected_order.payment.is_settled and selected_order.status == 'pending' and can_edit_order %}<a class="btn btn-sm btn-light" href="{% url 'order-edit' selected_order.pk %}"><i class="fa-solid fa-pen me-1" aria-hidden="true"></i>Edit details</a>{% endif %}
     <button type="button" class="btn btn-sm btn-light" data-thermal-print="{% url 'kot-print' selected_order.pk %}?embed=1"><i class="fa-solid fa-fire-burner me-1" aria-hidden="true"></i>KOT</button>
     <button type="button" class="btn btn-sm btn-coffee" data-thermal-print="{% url 'receipt-print' selected_order.pk %}?embed=1"><i class="fa-solid fa-print me-1" aria-hidden="true"></i>Print bill</button>
     <a class="btn btn-sm btn-light" href="{% url 'receipt' selected_order.pk %}"><i class="fa-solid fa-receipt me-1" aria-hidden="true"></i>Receipt</a>

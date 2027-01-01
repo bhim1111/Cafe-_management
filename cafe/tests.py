@@ -5447,10 +5447,17 @@ class CustomerCreditBillingTests(TestCase):
         StaffProfile.objects.create(user=waiter, role=StaffProfile.Role.WAITER)
         self.client.force_login(waiter)
 
-        # The Tables page has no "Add items" button and a busy table does not open adding mode.
+        # The Tables page opens the bill; it has no add button of its own.
         self.assertNotContains(self.client.get(reverse("tables")), f"?add_to={order.pk}")
-        self.assertIsNone(self.client.get(reverse("pos") + f"?table={table.pk}").context["add_to_order"])
-        # Adding starts from the billing section, where the waiter can also tick items served.
+        # In the POS the waiter can choose the busy table and add to its order.
+        busy = self.client.get(reverse("pos") + f"?table={table.pk}")
+        self.assertEqual(busy.context["selected_table_id"], table.pk)
+        target = busy.context["open_orders"]["tables"][table.pk]
+        self.assertEqual(target["url"], reverse("order-add-items", args=[order.pk]))
+        self.assertEqual([(item["quantity"], item["name"]) for item in target["items"]], [(1, "Thakali set")])
+        self.assertIsNone(busy.context["open_orders"]["fixed"])
+        self.assertContains(busy, "occupied, add order")
+        # Adding also starts from the billing section, where the waiter can also tick items served.
         billing = self.client.get(reverse("orders") + f"?order={order.pk}")
         self.assertContains(billing, f"?add_to={order.pk}")
         detail = self.client.get(reverse("order-detail", args=[order.pk]))
@@ -5458,7 +5465,8 @@ class CustomerCreditBillingTests(TestCase):
         self.assertContains(detail, reverse("order-item-served", args=[order.items.get().pk]))
         page = self.client.get(reverse("pos") + f"?add_to={order.pk}")
         self.assertEqual(page.context["add_to_order"], order)
-        self.assertContains(page, "Add to order &amp; send to kitchen")
+        self.assertContains(page, '<span id="confirmLabel">Add order</span>')
+        self.assertEqual(page.context["open_orders"]["fixed"]["url"], reverse("order-add-items", args=[order.pk]))
         served = self.client.post(
             reverse("order-item-served", args=[order.items.get().pk]), {"served": "on"}, HTTP_X_REQUESTED_WITH="fetch"
         )
@@ -5503,6 +5511,10 @@ class CustomerCreditBillingTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("already paid", response.json()["error"])
+        Order.objects.filter(pk=order.pk).update(status=Order.Status.PREPARING)
+        paid = self.client.get(reverse("pos") + f"?table={table.pk}")
+        self.assertEqual((paid.context["selected_table_id"], paid.context["open_orders"]["tables"]), ("", {}))
+        self.assertNotContains(paid, "occupied, add order")
 
     def test_payment_qr_pops_up_on_the_bill(self):
         order, _, _ = self.two_item_order()
