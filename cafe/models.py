@@ -435,6 +435,7 @@ class CafeTable(TenantOwnedModel):
     name = models.CharField(max_length=100, blank=True)
     qr_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     seats = models.PositiveSmallIntegerField(default=2, validators=[MinValueValidator(1)])
+    area = models.CharField(max_length=60, blank=True)
     is_active = models.BooleanField(default=True)
     is_reserved = models.BooleanField(default=False)
 
@@ -450,6 +451,17 @@ class CafeTable(TenantOwnedModel):
     @property
     def display_name(self):
         return self.name.strip() or f"Table {self.number}"
+
+    @property
+    def size_label(self):
+        return "Small" if self.seats <= 4 else "Medium" if self.seats <= 6 else "Large"
+
+    @property
+    def chairs(self):
+        """Where to draw the chairs on the floor plan: one at each end, the rest along the two long sides."""
+        ends = min(self.seats, 2)
+        sides = min(self.seats - ends, 10)  # a bigger table would not fit its card
+        return {"left": range(1), "right": range(ends - 1), "top": range((sides + 1) // 2), "bottom": range(sides // 2)}
 
     @property
     def active_order(self):

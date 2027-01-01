@@ -1519,6 +1519,30 @@ class POSWorkflowTests(TestCase):
         order.refresh_from_db()
         self.assertEqual(order.table, destination_table)
 
+    def test_tables_page_shows_real_counts_chairs_and_areas(self):
+        CafeTable.objects.update(is_active=False)
+        busy = CafeTable.objects.create(number=41, name="Busy", seats=6, area="Garden")
+        CafeTable.objects.create(number=42, name="Held", seats=1, is_reserved=True)
+        CafeTable.objects.create(number=43, name="Party", seats=40)
+        order = create_order_for_later_payment(
+            cart=[{"product_id": self.product.pk, "quantity": 1}], order_type=Order.Type.DINE_IN,
+            discount="0", notes="", staff=self.staff, table_id=busy.pk,
+        )
+        self.client.force_login(self.staff)
+        page = self.client.get(reverse("tables"))
+        self.assertEqual([state[2] for state in page.context["table_states"]], [1, 1, 1])
+        self.assertEqual(page.context["orders_today"], 1)
+        self.assertEqual(page.context["table_areas"], ["Garden"])
+        self.assertContains(page, f'{reverse("orders")}?order={order.pk}')
+        drawn = {t.name: sum(len(side) for side in t.chairs.values()) for t in page.context["tables"]}
+        self.assertEqual(drawn, {"Busy": 6, "Held": 1, "Party": 12})
+
+        # Typing a known area in another letter case does not create a second area.
+        self.client.post(
+            reverse("table-add"), {"name": "New", "number": 44, "seats": 2, "area": " garden ", "is_active": "on"}
+        )
+        self.assertEqual(CafeTable.objects.get(number=44).area, "Garden")
+
     def test_waiter_can_add_a_table_and_transfer_an_order_but_not_edit_tables(self):
         source_table = CafeTable.objects.create(number=31, name="Corner")
         destination_table = CafeTable.objects.create(number=32, name="Garden")

@@ -374,10 +374,23 @@ class CategoryForm(BootstrapModelForm):
 class TableForm(BootstrapModelForm):
     class Meta:
         model = CafeTable
-        fields = ["name", "number", "seats", "is_active"]
+        fields = ["name", "number", "seats", "area", "is_active"]
         help_texts = {
             "name": "Optional label such as Patio, Window, or VIP. Leave blank to use the table number.",
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.areas = sorted(set(CafeTable.objects.exclude(area="").values_list("area", flat=True)))
+        help_text = "Optional. Where the table is, such as Ground floor, Garden or Rooftop."
+        if self.areas:
+            help_text += f" Already used: {', '.join(self.areas)}."
+        self.fields["area"].help_text = help_text
+
+    def clean_area(self):
+        # "garden" and "Garden" are one area.
+        area = " ".join(self.cleaned_data["area"].split())
+        return next((known for known in self.areas if known.lower() == area.lower()), area)
 
     def clean_is_active(self):
         is_active = self.cleaned_data["is_active"]

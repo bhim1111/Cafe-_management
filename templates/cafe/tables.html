@@ -1,19 +1,41 @@
 {% extends "cafe/base.html" %}
 {% load static %}
 {% block title %}Tables · {{ cafe_brand.name }}{% endblock %}
-{% block head %}<link href="{% static 'cafe/tables.css' %}?v=4" rel="stylesheet">{% endblock %}
+{% block head %}<link href="{% static 'cafe/tables.css' %}?v=5" rel="stylesheet">{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">FLOOR MANAGEMENT</p><h1>Tables</h1><p class="muted">Take an order or open a bill. QR, reserve and edit are under More.</p></div><a class="btn btn-coffee" href="{% url 'table-add' %}"><i class="fa-solid fa-plus me-2"></i>Add table</a></div>
-<div class="table-grid">
+<div class="page-heading"><div><p class="eyebrow">FLOOR MANAGEMENT</p><h1>Tables</h1><p class="muted">See which tables are free, take an order or open a bill.</p></div><a class="btn btn-coffee" href="{% url 'table-add' %}"><i class="fa-solid fa-plus me-2"></i>Add table</a></div>
+
+<section class="floor-summary" aria-label="Tables summary">
+ <div class="floor-total"><span>Total orders</span><strong>{{ orders_today }} <small>today</small></strong><svg viewBox="0 0 48 40" aria-hidden="true"><ellipse cx="24" cy="9" rx="20" ry="6"/><path d="M24 15v17M16 36c0-3 3-4 8-4s8 1 8 4"/></svg></div>
+ {% for key, label, count in table_states %}<button type="button" class="floor-count is-{{ key }}" data-floor-status="{{ key }}" aria-pressed="false"><span>{{ label }}</span><strong>{{ count }}</strong></button>{% endfor %}
+</section>
+
+{% if tables %}
+<div class="floor-tools">
+ <label class="floor-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="floorSearch" placeholder="Search table name or number" aria-label="Search tables" autocomplete="off"></label>
+ <select id="floorStatus" class="form-select" aria-label="Show tables by status"><option value="">All statuses</option>{% for key, label, count in table_states %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+ {% if table_areas %}<select id="floorArea" class="form-select" aria-label="Show tables by area"><option value="">All areas</option>{% for area in table_areas %}<option>{{ area }}</option>{% endfor %}</select>{% endif %}
+</div>
+{% endif %}
+
+<div class="table-grid" id="floorGrid">
 {% for table in tables %}
- {% with active=table.active_order %}
- <article class="table-tile{% if active %} occupied{% elif table.is_reserved %} reserved{% endif %}">
-  <div class="table-tile-head"><h2>{{ table.display_name }}</h2><span class="table-state">{% if active %}Occupied{% elif table.is_reserved %}Reserved{% else %}Free{% endif %}</span></div>
-  <p>{% if active %}{{ cafe_brand.currency }} {{ active.total|floatformat:2 }} · {{ active.created_at|date:"g:i A" }}{% else %}#{{ table.number }} · {{ table.seats }} seats{% endif %}</p>
-  {% if active %}<a class="btn btn-sm btn-outline-coffee" href="{% url 'orders' %}?order={{ active.pk }}">Open bill</a>
-  {% else %}<a class="btn btn-sm btn-coffee" href="{% url 'pos' %}?table={{ table.pk }}">Take order</a>{% endif %}
+ {% with active=table.active_order chairs=table.chairs %}
+ <article class="table-tile is-{% if active %}occupied{% elif table.is_reserved %}reserved{% else %}available{% endif %}" data-status="{% if active %}occupied{% elif table.is_reserved %}reserved{% else %}available{% endif %}" data-area="{{ table.area }}" data-search="{{ table.display_name|lower }} {{ table.number }} t-{{ table.number|stringformat:'02d' }} {{ table.area|lower }}">
+  <div class="table-tile-top">
+   <div class="floor-table" aria-hidden="true">
+    <span class="chairs chairs-top">{% for chair in chairs.top %}<i></i>{% endfor %}</span>
+    <span class="chairs chairs-left">{% for chair in chairs.left %}<i></i>{% endfor %}</span>
+    <b>T-{{ table.number|stringformat:"02d" }}</b>
+    <span class="chairs chairs-right">{% for chair in chairs.right %}<i></i>{% endfor %}</span>
+    <span class="chairs chairs-bottom">{% for chair in chairs.bottom %}<i></i>{% endfor %}</span>
+   </div>
+   <span class="table-state">{% if active %}Occupied{% elif table.is_reserved %}Reserved{% else %}Available{% endif %}</span>
+  </div>
+  <div class="table-tile-name">
+  <h2>{{ table.display_name }}{% if table.area %}<small>{{ table.area }}</small>{% endif %}</h2>
   <details class="table-more">
-   <summary>More</summary>
+   <summary aria-label="More options for {{ table.display_name }}" title="More options"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></summary>
    <div class="table-more-body">
     {% if active %}
     <form method="post" action="{% url 'table-transfer' active.pk %}">{% csrf_token %}<select class="form-select form-select-sm" name="table_id" aria-label="Move this order to another table" required><option value="">Move order to…</option>{% for candidate in tables %}{% if candidate.pk != table.pk and not candidate.active_order and not candidate.is_reserved %}<option value="{{ candidate.pk }}">{{ candidate.display_name }} · #{{ candidate.number }}</option>{% endif %}{% endfor %}</select><button class="btn btn-sm btn-light">Move</button></form>
@@ -30,15 +52,82 @@
     {% endif %}
    </div>
   </details>
+  </div>
+  <div class="table-tile-foot">
+   <span>{{ table.size_label }}</span><span>{{ table.seats }} {{ table.seats|pluralize:"person,people" }}</span>
+   {% if active %}<a class="table-go" href="{% url 'orders' %}?order={{ active.pk }}" aria-label="Open the bill of {{ table.display_name }}">{{ cafe_brand.currency }} {{ active.total|floatformat:2 }}</a>
+   {% else %}<a class="table-go" href="{% url 'pos' %}?table={{ table.pk }}" aria-label="Take an order for {{ table.display_name }}">Take order</a>{% endif %}
+  </div>
  </article>
  {% endwith %}
 {% empty %}
  <div class="panel-card empty-state table-none">No tables yet. Add floor tables to take dine-in orders.</div>
 {% endfor %}
 </div>
+<p class="panel-card empty-state" id="floorEmpty" hidden>No table matches. <button type="button" class="text-button" id="floorReset">Show all tables</button></p>
 {% if archived_tables and staff_role == 'admin' or archived_tables and staff_role == 'manager' %}
 <div class="panel-card mt-4"><div class="panel-header"><div><h2>Archived tables</h2><p>Hidden from the floor plan, the POS and QR ordering.</p></div></div>
 {% for table in archived_tables %}<div class="supplier-row"><span><strong>{{ table.display_name }}</strong><small>{{ table.seats }} seats · #{{ table.number }}</small></span><span><a class="btn btn-sm btn-light" href="{% url 'table-edit' table.pk %}">Edit</a><form method="post" action="{% url 'table-restore' table.pk %}" class="d-inline ms-1">{% csrf_token %}<button class="btn btn-sm btn-light text-success">Restore</button></form><form method="post" action="{% url 'table-delete' table.pk %}" class="d-inline ms-1" onsubmit="return confirm('Delete {{ table.display_name|escapejs }} permanently? This cannot be undone.');">{% csrf_token %}<button class="btn btn-sm btn-light text-danger">Delete</button></form></span></div>{% endfor %}
 </div>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const grid = document.getElementById("floorGrid");
+  const search = document.getElementById("floorSearch");
+  const status = document.getElementById("floorStatus");
+  const area = document.getElementById("floorArea");
+  const counts = [...document.querySelectorAll("[data-floor-status]")];
+  const menus = [...grid.querySelectorAll(".table-more")];
+  if (search) {
+    const filter = () => {
+      const words = search.value.trim().toLowerCase();
+      let shown = 0;
+      grid.querySelectorAll(".table-tile").forEach((tile) => {
+        tile.hidden = !(tile.dataset.search.includes(words)
+          && (!status.value || tile.dataset.status === status.value)
+          && (!area?.value || tile.dataset.area === area.value));
+        if (!tile.hidden) shown += 1;
+      });
+      counts.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.floorStatus === status.value)));
+      document.getElementById("floorEmpty").hidden = shown > 0;
+    };
+    search.addEventListener("input", filter);
+    status.addEventListener("change", filter);
+    area?.addEventListener("change", filter);
+    counts.forEach((button) => button.addEventListener("click", () => {
+      status.value = status.value === button.dataset.floorStatus ? "" : button.dataset.floorStatus;
+      filter();
+    }));
+    document.getElementById("floorReset").addEventListener("click", () => {
+      search.value = "";
+      status.value = "";
+      if (area) area.value = "";
+      filter();
+    });
+    filter();  // a browser can restore earlier choices when going back
+  }
+
+  // One options menu at a time; it opens upwards when there is no room below.
+  const closeMenus = (except) => menus.forEach((menu) => { if (menu !== except) menu.open = false; });
+  menus.forEach((menu) => menu.addEventListener("toggle", () => {
+    const body = menu.querySelector(".table-more-body");
+    body.classList.remove("opens-up");
+    if (!menu.open) return;
+    closeMenus(menu);
+    const tabbar = document.querySelector(".tabbar");
+    const bottom = window.innerHeight - (tabbar ? tabbar.offsetHeight : 0);
+    const box = body.getBoundingClientRect();
+    if (box.bottom > bottom && menu.closest(".table-tile").getBoundingClientRect().bottom > box.height + 70) body.classList.add("opens-up");
+  }));
+  document.addEventListener("click", (event) => closeMenus(event.target.closest(".table-more")));
+  document.addEventListener("keydown", (event) => {
+    const open = event.key === "Escape" && menus.find((menu) => menu.open);
+    if (!open) return;
+    open.open = false;
+    open.querySelector("summary").focus();
+  });
+})();
+</script>
 {% endblock %}

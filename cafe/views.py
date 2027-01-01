@@ -2,6 +2,7 @@ import json
 import logging
 import secrets
 import smtplib
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
@@ -1687,6 +1688,18 @@ class TableListView(TransactionStaffRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["archived_tables"] = CafeTable.objects.filter(is_active=False)
+        states = Counter(
+            "occupied" if table.active_order else "reserved" if table.is_reserved else "available"
+            for table in context["tables"]
+        )
+        context["table_states"] = [
+            (key, label, states[key])
+            for key, label in (("occupied", "Occupied"), ("reserved", "Reserved"), ("available", "Available"))
+        ]
+        context["table_areas"] = sorted({table.area for table in context["tables"] if table.area})
+        context["orders_today"] = (
+            Order.objects.filter(created_at__date=timezone.localdate()).exclude(status=Order.Status.CANCELLED).count()
+        )
         return context
 
     def get_queryset(self):
