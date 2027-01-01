@@ -149,7 +149,7 @@ a, button, .btn, label, summary, [role="button"] { touch-action: manipulation; }
   .product-photo { height: 92px !important; border-radius: 10px; font-size: 22px; }
   .product-tile > strong { min-height: 0; font-size: 14px; line-height: 1.25; }
   .product-price { font-size: 14px; }
-  .product-category { font-size: 10px; margin-top: 7px; }
+  .product-category { font-size: 11px; margin-top: 7px; }
   .add-product { width: 34px; height: 34px; font-size: 14px; border-radius: 10px; }
 
   /* Cart becomes a bottom sheet opened from the cart bar */
@@ -215,7 +215,7 @@ a, button, .btn, label, summary, [role="button"] { touch-action: manipulation; }
 
 /* Very small phones */
 @media (max-width: 360px) {
-  .tabbar span { font-size: 10px; }
+  .tabbar span { font-size: 11px; }
   .product-photo { height: 76px !important; }
 }
 

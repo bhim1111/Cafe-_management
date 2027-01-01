@@ -403,6 +403,37 @@ class POSWorkflowTests(TestCase):
         self.assertContains(page, 'class="order-type active" data-type="dine_in"')
         self.assertContains(page, 'aria-describedby="tableError" class="form-select "')
 
+    def test_touch_layer_is_loaded_for_staff_and_customers(self):
+        table = CafeTable.objects.create(number=71, name="Garden", seats=2)
+        self.client.force_login(self.staff)
+        for url in (reverse("pos"), reverse("orders"), reverse("qr-menu", kwargs={"token": table.qr_token})):
+            page = self.client.get(url)
+            self.assertContains(page, "cafe/touch")
+            self.assertContains(page, "viewport-fit=cover")
+
+    def test_qr_menu_has_category_row_and_hides_the_empty_order_box(self):
+        table = CafeTable.objects.create(number=72)
+        other = Category.objects.create(name="Bakery corner")
+        Product.objects.create(category=other, name="Plain bun", price=Decimal("2.00"))
+
+        menu = self.client.get(reverse("qr-menu", kwargs={"token": table.qr_token}))
+
+        self.assertContains(menu, f'href="#menu-{other.pk}"')
+        self.assertContains(menu, f'id="menu-{other.pk}"')
+        self.assertContains(menu, 'class="guest-cart is-empty"')
+        self.assertNotContains(menu, "Bmestro")
+
+    def test_kitchen_ticket_leads_with_the_table_name(self):
+        table = CafeTable.objects.create(number=73, name="Window seat", seats=2)
+        order = self.checkout(cart=[{"product_id": self.product.pk, "quantity": 1}])
+        Order.objects.filter(pk=order.pk).update(
+            order_type=Order.Type.DINE_IN, table=table, status=Order.Status.PENDING
+        )
+        self.login_as_manager()
+        kitchen = self.client.get(reverse("kitchen"))
+        self.assertContains(kitchen, '<span class="ticket-number">Window seat</span>', html=True)
+        self.assertContains(kitchen, f"#{order.short_number}")
+
     def test_page_fade_in_does_not_trap_the_phone_order_sheet(self):
         # A fade that keeps its end state puts the sheet behind its backdrop, so Send order cannot be tapped.
         css = (settings.BASE_DIR / "static/cafe/theme.css").read_text()

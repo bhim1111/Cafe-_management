@@ -185,6 +185,7 @@
     countDisplay.textContent = String(itemCount);
     totalDisplay.textContent = `${currency} ${total.toFixed(2)}`;
     submitButton.disabled = itemCount === 0;
+    form.querySelector(".guest-cart").classList.toggle("is-empty", itemCount === 0);
   }
 
   cards.forEach((card) => {
@@ -702,13 +703,6 @@
     updatePaymentFields();
     updateCredit();
   });
-
-  // On phones the bill sits below the order list: bring it into view after choosing an order.
-  const workspace = document.getElementById("billWorkspace");
-  if (workspace && new URLSearchParams(window.location.search).has("order")
-      && window.matchMedia("(max-width: 850px)").matches) {
-    workspace.scrollIntoView({block: "start"});
-  }
 })();
 
 (() => {

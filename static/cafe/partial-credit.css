@@ -20,19 +20,19 @@
 }
 
 .partial-credit-toggle strong {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .partial-credit-toggle small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
 .partial-credit-help {
   color: #8a5e3d;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -48,7 +48,7 @@
   border-radius: 7px;
   background: #f5eee8;
   color: var(--coffee);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -64,7 +64,7 @@
   border-radius: 7px;
   background: #eaf4ec;
   color: #4f805b;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .payment-step-note i {

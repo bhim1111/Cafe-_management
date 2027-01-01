@@ -1,0 +1,247 @@
+/* ==========================================================================
+   Touch layer. Loaded last on every page that people open on a phone: staff
+   app, owner console, rewards club and the customer QR menu.
+   Works together with touch.js.
+   ========================================================================== */
+
+.bar-strip, .ptr, .note-toggle { display: none; }
+.badge { font-size: 11px; }
+
+/* Kitchen ticket heading, all sizes */
+.ticket-number { font-size: 18px; overflow-wrap: anywhere; }
+.ticket-head .badge { margin: 0 6px 0 0 !important; }
+
+/* Connection message */
+.net-bar {
+  position: fixed; z-index: 1500; left: 50%; top: calc(10px + env(safe-area-inset-top)); transform: translate(-50%, -160%);
+  display: flex; align-items: center; gap: 9px; width: max-content; max-width: calc(100vw - 24px); padding: 11px 16px;
+  border-radius: 14px; background: #2b1d24; color: #fff; font-size: 14px; font-weight: 600; line-height: 1.3;
+  box-shadow: 0 12px 32px rgba(43, 29, 36, .3); visibility: hidden; transition: transform .28s cubic-bezier(.2, .8, .2, 1), visibility 0s .28s;
+}
+.net-bar.show { transform: translate(-50%, 0); visibility: visible; transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+.net-bar.is-online { background: #1d7a4f; }
+.net-bar.nudge { animation: net-nudge .35s ease; }
+@keyframes net-nudge { 25% { margin-left: -7px; } 75% { margin-left: 7px; } }
+
+/* ---- Customer QR menu: category row ---- */
+.guest-chips {
+  position: sticky; z-index: 4; top: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+  margin: 0 -22px 14px; padding: 10px 22px; background: rgba(246, 244, 242, .96);
+}
+.guest-chips::-webkit-scrollbar { display: none; }
+.guest-chips[hidden] { display: none; }
+.guest-chips a {
+  flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border: 1px solid #ebe5e2;
+  border-radius: 999px; background: #fff; color: #5d4b55; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.guest-chips a.active { border-color: #630132; background: #630132; color: #fff; }
+.guest-category { scroll-margin-top: 72px; }
+
+@media (max-width: 850px) {
+  /* ---- Moving between pages: a quick fade, with the bars staying still ---- */
+  @view-transition { navigation: auto; }
+  .topbar, .portal-header { view-transition-name: bm-top; }
+  .tabbar, .portal-tabbar { view-transition-name: bm-tabs; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; }
+  ::view-transition-group(bm-top), ::view-transition-group(bm-tabs) { animation-duration: .16s; z-index: 1; }
+
+  /* iPhone zooms in on any field with text smaller than 16px */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; }
+
+  /* ---- Scrolling ---- */
+  .sidebar, .cart-panel, .global-search-results, .pos-picker, dialog { overscroll-behavior: contain; }
+  .table-responsive, .category-pills, .filter-tabs, .order-tabs, .report-presets, .owner-tabs, .guest-chips { overscroll-behavior-x: contain; }
+  body.nav-open { overflow: hidden; }
+
+  /* The app bar slides away while reading down and returns on the way up */
+  .topbar { transition: top .24s ease; }
+  body.bar-away .topbar { top: calc(-70px - env(safe-area-inset-top)); }
+  body.bar-away .bar-strip { display: block; position: fixed; z-index: 29; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: #fff; }
+  .topbar-title { cursor: pointer; }
+
+  /* The app bar already shows this title; screen readers still hear it */
+  body.title-in-bar .page-heading h1 {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+
+  /* Pull down to refresh (installed app) */
+  .ptr {
+    display: grid; place-items: center; position: fixed; z-index: 65; left: 50%; top: calc(58px + env(safe-area-inset-top));
+    width: 42px; height: 42px; margin-left: -21px; border-radius: 50%; background: #fff; color: #630132; font-size: 17px;
+    box-shadow: 0 6px 20px rgba(43, 29, 36, .22); opacity: 0; transform: translateY(-50px); pointer-events: none;
+  }
+  .ptr.settle { transition: transform .22s ease, opacity .22s ease; }
+  .ptr.ready { background: #630132; color: #fff; }
+  .ptr.loading i { animation: m-spin .7s linear infinite; }
+
+  /* ---- Press feedback ---- */
+  a, button, summary, label { -webkit-tap-highlight-color: transparent; }
+  .queue-card, .category-pill, .order-tab, .report-preset, .guest-chips a, .qr-toggle, .quick-cash-btn, .portal-list-link, .icon-btn, .guest-quantity-step { transition: transform .12s ease, background-color .15s, border-color .15s; }
+  .queue-card:active, .portal-list-link:active { transform: scale(.985); background-color: #faf3f6; }
+  .order-tab:active, .report-preset:active, .guest-chips a:active, .qr-toggle:active, .quick-cash-btn:active, .icon-btn:active, .guest-quantity-step:active { transform: scale(.94); }
+  .as-cards tbody tr:active { background-color: #fdfafb; }
+  button, .btn, .tabbar, .order-tab, .category-pill, summary { -webkit-user-select: none; user-select: none; }
+
+  /* ---- Chip rows: one line that slides ---- */
+  .order-tabs, .owner-tabs {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -12px; margin-right: -12px; padding: 2px 12px 4px;
+  }
+  .order-tabs::-webkit-scrollbar, .owner-tabs::-webkit-scrollbar { display: none; }
+  .order-tab, .owner-tabs a { flex: 0 0 auto; min-height: 40px; padding: 8px 14px; font-size: 14px; display: inline-flex; align-items: center; }
+  .category-pills, .filter-tabs { scroll-padding-left: 12px; }
+  .pos-toolbar .category-pills { padding: 2px 12px 4px; scrollbar-width: none; }
+
+  /* ---- Finger-sized targets ---- */
+  .text-link, .order-link, .customer-link, .payroll-employee-link, .text-coffee:not(.btn):not(i), .panel-header a:not(.btn), .alert-link, .portal-points-side-link, .split-link, .owner-back {
+    display: inline-flex; align-items: center; min-height: 36px; font-size: 13px;
+  }
+  p .text-link, small .text-link, span .text-link, .alert .text-link { display: inline; min-height: 0; font-size: inherit; padding: 9px 2px; }
+  .qr-toggle { min-height: 38px; padding: 6px 14px; font-size: 13px; }
+  .report-preset, .quick-cash-btn { min-height: 40px; padding-left: 15px; padding-right: 15px; font-size: 14px; display: inline-flex; align-items: center; }
+  .pos-customer-add { width: 42px; height: 42px; }
+  .form-select-sm, .form-control-sm { min-height: 40px; }
+  .add-product { width: 38px; height: 38px; }
+  .product-category, .product-size-badge { font-size: 12px; }
+  details > summary { min-height: 40px; display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary:not(:has(> i)):not([class*="owner"])::after { content: ""; flex: none; width: 7px; height: 7px; margin-left: auto; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .18s; }
+  details[open] > summary:not(:has(> i)):not([class*="owner"])::after { transform: rotate(225deg); }
+  .item-served, .item-cancel { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+  .item-served input { width: 20px; height: 20px; }
+  .split-remove { width: 38px; height: 38px; }
+  .split-row { grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr) 38px; }
+  .split-add { min-height: 42px; font-size: 13px; }
+  .pagination .page-link { min-width: 42px; min-height: 42px; display: grid; place-items: center; }
+
+  input[type="checkbox"]:not([role="switch"]), input[type="radio"] { width: 22px; height: 22px; flex: none; }
+  .form-check { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 42px; padding-left: 0; }
+  .form-check > :not(input):not(label) { flex-basis: 100%; }
+  .form-check .form-check-input { float: none; margin: 0; }
+  .form-check label { flex: 1 1 60%; padding: 10px 0; font-size: 14px; }
+  .form-check.form-switch .form-check-input { width: 2.6em; height: 1.4em; }
+  .loyalty-product-list label { display: flex; align-items: center; gap: 10px; min-height: 42px; }
+  .loyalty-product-list input { margin-right: 0; }
+  .kot-auto-toggle { min-height: 42px; font-size: 13px; }
+
+  /* Comfortable reading */
+  .page-content p.muted, .panel-header p { font-size: 13px; }
+  .table-responsive { overflow-y: hidden; }
+  .metric-card { min-height: 0; padding: 15px 16px; }
+  .metric-card > strong { font-size: 20px; }
+
+  /* ---- Kitchen ---- */
+  .ticket-number { font-size: 21px; }
+  .ticket-type, .ticket-time { font-size: 13px; }
+  .ticket-items div { font-size: 17px; }
+  .ticket-note { font-size: 15px; }
+  .ticket-actions .btn { min-height: 50px; font-size: 16px; }
+  .ticket-actions .btn-sm { min-height: 42px; font-size: 14px; }
+
+  /* ---- Owner console ---- */
+  .owner-top { padding: max(10px, env(safe-area-inset-top)) 16px 10px; gap: 4px 16px; }
+  .owner-top nav { gap: 2px 18px; }
+  .owner-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .owner-stat { padding: 13px 14px; }
+  .owner-table a:not(.btn) { display: inline-flex; align-items: center; min-height: 36px; }
+  .owner-brand, .owner-top nav a, .owner-logout { display: inline-flex; align-items: center; min-height: 40px; }
+
+  /* ---- Rewards club ---- */
+  .portal-list-link { min-height: 44px; }
+  .portal-tabbar a { min-height: 50px; justify-content: center; }
+}
+
+/* ==========================================================================
+   Wide tables become cards (touch.js adds .as-cards and the labels)
+   ========================================================================== */
+@media (max-width: 650px) {
+  .as-cards, .as-cards tbody { display: block; width: 100%; }
+  .as-cards { position: relative; }
+  .as-cards thead { position: absolute; left: 0; top: 0; display: block; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .as-cards tbody { display: grid; gap: 10px; }
+  .as-cards tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 14px; align-items: start;
+    padding: 13px 14px; border: 1px solid #ebe5e2; border-radius: 14px; background: #fff;
+  }
+  .as-cards tbody tr[hidden] { display: none; }
+  .as-cards tbody td {
+    display: block; width: auto !important; min-width: 0; max-width: none; padding: 0 !important; border: 0 !important; background: transparent !important;
+    box-shadow: none !important; font-size: 14px; text-align: left !important; overflow-wrap: anywhere; white-space: normal;
+  }
+  .as-cards tbody td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: #82727a; font-size: 12px; font-weight: 500; line-height: 1.3; }
+  .as-cards td.card-title, .as-cards td.card-wide, .as-cards td.card-actions { grid-column: 1 / -1; }
+  .as-cards td.card-title { padding-right: 0; font-size: 16px; font-weight: 700; }
+  .as-cards td.card-title small, .as-cards td.card-title .muted { font-size: 12.5px; font-weight: 400; }
+  .as-cards td.card-title::before { content: none !important; }
+  .as-cards td.card-blank { display: none; }
+  .as-cards td.card-actions { border-top: 1px solid #f1ecea !important; padding-top: 10px !important; }
+  .as-cards td.card-actions:not(:has(> div, > details)), .as-cards td.card-actions > .d-flex { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start !important; gap: 8px; }
+  .as-cards td.card-actions .btn { min-width: 44px; min-height: 42px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+  .as-cards td.card-actions form { margin: 0; }
+  .as-cards td form:has(.form-control) { display: flex; align-items: center; gap: 8px; width: 100%; margin: 6px 0 0; }
+  .as-cards td form .form-control { flex: 1 1 90px; width: auto; min-width: 0; height: 42px; }
+  .as-cards td form .form-select { flex: 0 1 110px; width: auto; height: 42px; }
+  .as-cards td form .btn { flex: none; height: 42px; }
+}
+
+@media (max-width: 575px) {
+  .row:has(> .col-sm-6 > .metric-card) > .col-sm-6 { width: 50%; }
+  .row:has(> .col-sm-6 > .metric-card) { --bs-gutter-x: 10px; --bs-gutter-y: 10px; }
+}
+
+/* ==========================================================================
+   Customer QR menu on a phone
+   ========================================================================== */
+@media (max-width: 650px) {
+  .guest-main { padding: 6px 14px calc(120px + env(safe-area-inset-bottom)); }
+  .guest-welcome { padding: 16px 0 14px; }
+  .guest-welcome h1 { font-size: 27px; margin-top: 4px; }
+  .guest-welcome p { font-size: 14px; }
+  .guest-menu-search { padding: 0; margin-bottom: 4px; border: 0; background: transparent; box-shadow: none; }
+  .guest-menu-search-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .guest-menu-search-field { height: 48px; background: #fff; border-radius: 14px; }
+  .guest-menu-search-field input { height: 46px; }
+  .guest-menu-search-clear { width: 38px; height: 38px; }
+  .guest-menu-search-status { font-size: 13px; }
+  .guest-chips { margin: 0 -14px 10px; padding: 10px 14px; scroll-padding-left: 14px; }
+  .guest-category-heading h2 { font-size: 19px; }
+  .guest-category-heading span { font-size: 12px; }
+  .guest-product { grid-template-columns: 84px minmax(0, 1fr); padding: 12px; border-radius: 16px; }
+  .guest-product-photo { grid-row: 1 / span 2; width: 84px; height: 84px; border-radius: 13px; }
+  .guest-product-category { display: none; }
+  .guest-product-copy h3 { font-size: 16px; line-height: 1.3; margin-top: 0; }
+  .guest-product-copy p { font-size: 13px; }
+  .guest-product-price { font-size: 15px; }
+  .guest-quantity-control { gap: 2px; }
+  .guest-quantity-step { width: 42px; height: 42px; border-radius: 13px; font-size: 21px; }
+  .guest-quantity { width: 38px; height: 42px; }
+  .guest-size-row { padding: 4px 0 4px 8px; }
+  .guest-size-name { font-size: 15px; }
+  .guest-size-name b { font-size: 13px; }
+  .guest-addons { gap: 0; }
+  .guest-addons label { min-height: 44px; gap: 11px; font-size: 14px; }
+  .guest-addons label span { font-size: 13px; }
+
+  /* The order box stays out of the way until something is chosen */
+  .guest-cart { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 14px; align-items: center; transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+  .guest-cart.is-empty { transform: translateY(110%); visibility: hidden; }
+  .guest-cart-count { display: block; grid-column: 1; margin: 0; padding: 0; border: 0; font-size: 13px; }
+  .guest-total-row { grid-column: 1; padding: 0; }
+  .guest-total-row > span { display: none; }
+  .guest-total-row strong { font-size: 19px; }
+  .guest-submit { grid-column: 2; grid-row: 2 / span 2; width: auto; min-height: 50px; gap: 12px; padding: 0 20px; border-radius: 14px; font-size: 16px; }
+  .guest-cart textarea, .guest-note-label { grid-column: 1 / -1; display: none; }
+  .note-toggle { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0; border: 0; background: none; color: #630132; font-size: 14px; font-weight: 600; }
+  .guest-cart.note-open .note-toggle { display: none; }
+  .guest-cart.note-open textarea { display: block; grid-row: 1; height: 64px; margin: 2px 0 10px; font-size: 16px; }
+  .guest-footer { padding-bottom: calc(110px + env(safe-area-inset-bottom)); font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  .topbar, .guest-cart, .net-bar, .ptr { transition: none !important; animation: none !important; }
+}
+
+@media print {
+  .net-bar, .ptr, .bar-strip, .guest-chips { display: none !important; }
+}
+@keyframes m-spin { to { transform: rotate(360deg); } }

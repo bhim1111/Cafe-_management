@@ -5,19 +5,19 @@
 .product-size-badge {
   position: absolute; left: 8px; top: 8px; z-index: 1;
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
-  background: rgba(255, 255, 255, .92); color: #630132; font-size: 10px; font-weight: 700;
+  background: rgba(255, 255, 255, .92); color: #630132; font-size: 11px; font-weight: 700;
   box-shadow: 0 2px 8px rgba(43, 29, 36, .12); backdrop-filter: blur(4px);
 }
 .product-price small { font-size: .78em; font-weight: 600; opacity: .7; margin-right: 1px; }
 .product-size-names {
-  display: block; margin-top: 3px; font-size: 10.5px; color: #8a7d84;
+  display: block; margin-top: 3px; font-size: 11px; color: #8a7d84;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .product-tile.just-added { animation: posTilePop .35s ease; }
 @keyframes posTilePop { 40% { transform: scale(.96); } 100% { transform: none; } }
 .cart-size {
   display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; vertical-align: 1px;
-  background: #f6e9ef; color: #630132; font-size: 10.5px; font-weight: 700;
+  background: #f6e9ef; color: #630132; font-size: 11px; font-weight: 700;
 }
 
 /* Picker shell */
@@ -50,7 +50,7 @@ body.pos-picker-open { overflow: hidden; }
   background: linear-gradient(135deg, #f4e6df, #ead7cc);
 }
 .pos-picker-photo img { width: 100%; height: 100%; object-fit: cover; }
-.pos-picker-category { font-size: 10px; letter-spacing: 1.3px; text-transform: uppercase; font-weight: 700; color: #a3828f; }
+.pos-picker-category { font-size: 11px; letter-spacing: 1.3px; text-transform: uppercase; font-weight: 700; color: #a3828f; }
 .pos-picker-head h2 { font-family: 'Plus Jakarta Sans', Georgia, serif; font-size: 24px; font-weight: 700; margin: 2px 0 4px; color: #2b1d24; }
 .pos-picker-head p { margin: 0; font-size: 12.5px; color: #8a7d84; }
 
@@ -58,7 +58,7 @@ body.pos-picker-open { overflow: hidden; }
 .pos-picker-body section { margin-top: 14px; }
 .pos-picker-body section[hidden] { display: none; }
 .pos-picker-body h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #2b1d24; margin: 0 0 10px; }
-.pos-picker-required, .pos-picker-optional { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.pos-picker-required, .pos-picker-optional { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
 .pos-picker-required { background: #630132; color: #ffffff; }
 .pos-picker-optional { background: #f1ebe2; color: #8a7d84; }
 
@@ -74,10 +74,10 @@ body.pos-picker-open { overflow: hidden; }
 .pos-picker-size:focus-visible { outline: 3px solid rgba(99, 1, 50, .3); outline-offset: 1px; }
 .pos-picker-size b { font-size: 14px; color: #2b1d24; padding-right: 22px; }
 .pos-picker-size strong { font-size: 13px; color: #630132; }
-.pos-picker-size small { font-size: 10.5px; color: #a3959b; }
+.pos-picker-size small { font-size: 11px; color: #a3959b; }
 .pos-picker-size-check {
   position: absolute; right: 10px; top: 10px; width: 20px; height: 20px; border-radius: 50%;
-  display: grid; place-items: center; border: 1.5px solid #dcd2c4; color: transparent; font-size: 10px; transition: .15s;
+  display: grid; place-items: center; border: 1.5px solid #dcd2c4; color: transparent; font-size: 11px; transition: .15s;
 }
 .pos-picker-size.active { border-color: #630132; background: #fdf6f9; box-shadow: 0 0 0 3px rgba(99, 1, 50, .1); }
 .pos-picker-size.active .pos-picker-size-check { background: #630132; border-color: #630132; color: #ffffff; }
@@ -88,7 +88,7 @@ body.pos-picker-open { overflow: hidden; }
   display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 999px;
   border: 1.5px solid #ebe5e2; background: #fff; font-size: 12.5px; font-weight: 600; color: #2b1d24; transition: .15s;
 }
-.pos-picker-addon i { font-size: 10px; color: #a3959b; transition: transform .15s; }
+.pos-picker-addon i { font-size: 11px; color: #a3959b; transition: transform .15s; }
 .pos-picker-addon small { color: #8a7d84; font-weight: 600; }
 .pos-picker-addon.active { border-color: #630132; background: #630132; color: #ffffff; }
 .pos-picker-addon.active i { color: #ffffff; transform: rotate(45deg); }

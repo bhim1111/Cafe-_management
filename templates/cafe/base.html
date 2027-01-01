@@ -20,6 +20,7 @@
   {% block head %}{% endblock %}
   <link href="{% static 'cafe/mobile.css' %}" rel="stylesheet">
   <link href="{% static 'cafe/theme.css' %}" rel="stylesheet">
+  <link href="{% static 'cafe/touch.css' %}" rel="stylesheet">
 </head>
 <body class="{% if user.is_authenticated %}has-tabbar{% else %}bm-theme{% endif %} page-{{ request.resolver_match.url_name|default:'page' }}">
 <div class="nav-progress" id="navProgress" aria-hidden="true"></div>
@@ -91,6 +92,7 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 {% if auto_print_url %}<div hidden data-auto-print-url="{{ auto_print_url }}"></div>{% endif %}
 <script src="{% static 'cafe/app.js' %}"></script>
+<script src="{% static 'cafe/touch.js' %}"></script>
 {% if user.is_authenticated %}{% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' or staff_role == 'cashier' %}<div class="claim-alerts" id="claimAlerts" data-feed="{% url 'reward-claims-feed' %}" data-list="{% url 'reward-claims' %}" aria-live="assertive"></div><script src="{% static 'cafe/claims.js' %}" defer></script>{% endif %}{% endif %}
 <script src="{% static 'cafe/effects.js' %}" defer></script>
 {% block scripts %}{% endblock %}

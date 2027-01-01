@@ -11,6 +11,7 @@
   <link href="{% static 'cafe/app.css' %}" rel="stylesheet">
   <link href="{% static 'cafe/portal.css' %}?v=1" rel="stylesheet">
   <link href="{% static 'cafe/theme.css' %}" rel="stylesheet">
+  <link href="{% static 'cafe/touch.css' %}" rel="stylesheet">
 </head>
 <body class="portal-body{% if customer %} portal-signed-in{% endif %}">
   <header class="portal-header">
@@ -34,6 +35,7 @@
   </nav>
   {% endif %}
   {% block scripts %}{% endblock %}
+  <script src="{% static 'cafe/touch.js' %}"></script>
   <script src="{% static 'cafe/effects.js' %}" defer></script>
 </body>
 </html>

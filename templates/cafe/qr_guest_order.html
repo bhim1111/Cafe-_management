@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#630132">
   <title>Menu · {{ cafe_settings.name }}</title>
   <link rel="manifest" href="{% url 'qr-manifest' table.qr_token %}">
@@ -12,6 +12,7 @@
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
   <link href="{% static 'cafe/app.css' %}" rel="stylesheet">
   <link href="{% static 'cafe/theme.css' %}" rel="stylesheet">
+  <link href="{% static 'cafe/touch.css' %}" rel="stylesheet">
 </head>
 <body class="guest-order-page">
   <header class="guest-header">
@@ -57,6 +58,12 @@
       </div>
     {% endif %}
 
+    {% if categories|length > 1 %}
+      <nav class="guest-chips" id="guestChips" aria-label="Menu categories">
+        {% for category in categories %}<a href="#menu-{{ category.pk }}"{% if forloop.first %} class="active"{% endif %}>{{ category.name }}</a>{% endfor %}
+      </nav>
+    {% endif %}
+
     <form method="post" class="guest-order-layout" id="guestOrderForm">
       {% csrf_token %}
       <input type="hidden" name="items" id="guestCartPayload" value="[]">
@@ -67,7 +74,7 @@
           <p>Try a different dish, drink, or category.</p>
         </div>
         {% for category in categories %}
-          <div class="guest-category">
+          <div class="guest-category" id="menu-{{ category.pk }}">
             <div class="guest-category-heading"><h2>{{ category.name }}</h2><span>{{ category.menu_products|length }} item{{ category.menu_products|length|pluralize }}</span></div>
             <div class="guest-product-grid">
               {% for product in category.menu_products %}
@@ -117,9 +124,10 @@
         {% endfor %}
       </section>
 
-      <aside class="guest-cart">
+      <aside class="guest-cart is-empty">
         <div class="guest-cart-heading"><div><span class="guest-eyebrow">YOUR SELECTION</span><h2>Your order</h2></div><i class="fa-solid fa-basket-shopping"></i></div>
         <div class="guest-cart-count"><span id="guestItemCount">0</span> items selected</div>
+        <button type="button" class="note-toggle" id="guestNoteToggle"><i class="fa-regular fa-note-sticky" aria-hidden="true"></i> Add a note for the kitchen</button>
         <label class="guest-note-label" for="guestOrderNotes">Anything we should know? <span>Optional</span></label>
         <textarea id="guestOrderNotes" name="notes" rows="3" maxlength="450" placeholder="Allergies or special requests">{{ initial_notes }}</textarea>
         <div class="guest-total-row"><span>Estimated total</span><strong id="guestTotal">{{ cafe_settings.currency }} 0.00</strong></div>
@@ -215,6 +223,7 @@
     });
   </script>
   <script src="{% static 'cafe/app.js' %}"></script>
+  <script src="{% static 'cafe/touch.js' %}"></script>
   <script src="{% static 'cafe/effects.js' %}" defer></script>
 </body>
 </html>

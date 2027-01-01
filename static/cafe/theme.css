@@ -83,14 +83,14 @@ h1, h2, h3, h4, h5, h6, .h5, .h6 { color: var(--ink); letter-spacing: -.02em; }
 }
 .brand { color: #fff; margin: 0 0 18px; padding: 6px 8px 16px; border-bottom: 1px solid rgba(255, 255, 255, .08); gap: 11px; }
 .brand > span:last-child { font-size: 15px; font-weight: 700; letter-spacing: -.01em; line-height: 1.15; }
-.brand small { color: rgba(255, 255, 255, .55); font-size: 9.5px; letter-spacing: .14em; font-weight: 600; margin-top: 4px; }
+.brand small { color: rgba(255, 255, 255, .55); font-size: 11px; letter-spacing: .14em; font-weight: 600; margin-top: 4px; }
 .brand-mark {
   width: 38px; height: 38px; border-radius: 11px; font-size: 16px;
   background: linear-gradient(145deg, #fff, #f3e6ec); color: var(--brand);
   box-shadow: 0 4px 12px rgba(0, 0, 0, .18), inset 0 -1px 0 rgba(99, 1, 50, .08);
 }
 .brand-mark img { border-radius: 10px; }
-.nav-caption { color: rgba(255, 255, 255, .42); font-size: 10px; letter-spacing: .14em; font-weight: 700; margin: 14px 0 6px; padding: 0 12px; }
+.nav-caption { color: rgba(255, 255, 255, .42); font-size: 11px; letter-spacing: .14em; font-weight: 700; margin: 14px 0 6px; padding: 0 12px; }
 .side-nav { gap: 1px; padding-right: 2px; margin-right: -4px; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
 .side-nav a {
   display: flex; align-items: center; gap: 2px;
@@ -779,10 +779,10 @@ a.item-cancel { text-decoration: none; }
 .pos-adding-banner strong { font-size: 14px; color: #630132; }
 .pos-adding-banner small { font-size: 11px; color: #7d7168; }
 .pos-adding-new { font-size: 11px; font-weight: 600; color: #7d7168; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
-.item-round { display: inline-block; margin: 2px 0 0; padding: 1px 7px; border-radius: 999px; background: #fdf0d9; color: #8a5a1f; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.item-round { display: inline-block; margin: 2px 0 0; padding: 1px 7px; border-radius: 999px; background: #fdf0d9; color: #8a5a1f; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .billing-item .item-round { align-self: flex-start; }
 .ticket-added { background: #fff6e5; border-radius: 6px; }
-.ticket-added-tag { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #f0a83a; color: #3b2500; font-size: 10px; font-style: normal; font-weight: 800; letter-spacing: .02em; }
+.ticket-added-tag { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #f0a83a; color: #3b2500; font-size: 11px; font-style: normal; font-weight: 800; letter-spacing: .02em; }
 
 /* POS: loyalty redemption sits folded at the bottom of the order; customers are added at payment. */
 .pos-loyalty-panel { margin: 10px 0; border: 1px solid #eadfe4; border-radius: 12px; background: #fdf9fb; }

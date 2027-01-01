@@ -2039,7 +2039,7 @@ class KitchenView(KitchenStaffRequiredMixin, ListView):
                 status__in=Order.OPEN_STATUSES,
                 created_at__date=timezone.localdate(),
             )
-            .select_related("table", "payment")
+            .select_related("table", "customer", "payment")
             .prefetch_related("items__addons")
             .order_by("-created_at", "-pk")
         )
