@@ -3114,6 +3114,18 @@ class OrdersBillingLayoutTests(TestCase):
         self.assertEqual(Order.objects.get(pk=self.cancelled_paid.pk).payment_state, "cancelled")
         self.assertEqual(Order.objects.get(pk=self.paid.pk).payment_state, "paid")
 
+    def test_phone_shows_the_list_first_then_the_chosen_bill(self):
+        first = self.client.get(reverse("orders"), {"payment": "unpaid"})
+        self.assertFalse(first.context["order_chosen"])
+        self.assertContains(first, "Today</h3>", count=1)
+        chosen = self.client.get(reverse("orders"), {"payment": "unpaid", "order": self.unpaid.pk})
+        self.assertTrue(chosen.context["order_chosen"])
+        self.assertContains(chosen, 'class="back-to-orders" href="?payment=unpaid"')
+        # An order that has left this tab (for example, just paid) goes back to the list.
+        self.assertFalse(
+            self.client.get(reverse("orders"), {"payment": "unpaid", "order": self.paid.pk}).context["order_chosen"]
+        )
+
     def test_progress_steps_mark_current_status(self):
         response = self.client.get(reverse("orders"), {"order": self.unpaid.pk})
         states = [step["state"] for step in response.context["status_steps"]]
@@ -3144,6 +3156,69 @@ class OrdersBillingLayoutTests(TestCase):
         self.assertContains(response, "Awaiting payment")
         self.assertNotContains(response, "Save payment")
         self.assertNotContains(response, "Cancel order")
+
+
+class StaffEditTests(TestCase):
+    def setUp(self):
+        restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        self.admin = self.make_staff("edit-admin", StaffProfile.Role.ADMIN)
+        self.waiter = self.make_staff("edit-waiter", StaffProfile.Role.WAITER)
+        self.client.force_login(self.admin.user)
+
+    def make_staff(self, username, role, **extra):
+        user = get_user_model().objects.create_user(
+            username=username, email=f"{username}@example.test", password="long-safe-password", **extra
+        )
+        return StaffProfile.objects.create(user=user, role=role)
+
+    def edit(self, profile, **data):
+        data = {"first_name": "Anish", "last_name": "Rai", "email": "anish@example.test", "role": "kitchen", **data}
+        return self.client.post(reverse("staff-edit", args=[profile.pk]), data)
+
+    def test_admin_changes_name_email_and_role(self):
+        self.assertContains(self.client.get(reverse("staff")), reverse("staff-edit", args=[self.waiter.pk]))
+        self.assertContains(self.client.get(reverse("staff-edit", args=[self.waiter.pk])), "edit-waiter@example.test")
+        self.assertRedirects(self.edit(self.waiter), reverse("staff"))
+        self.waiter.refresh_from_db()
+        user = self.waiter.user
+        self.assertEqual(
+            (self.waiter.role, user.first_name, user.last_name, user.email),
+            ("kitchen", "Anish", "Rai", "anish@example.test"),
+        )
+        self.assertTrue(user.check_password("long-safe-password"))
+
+    def test_edit_refuses_a_used_email_own_role_and_non_admins(self):
+        self.assertContains(self.edit(self.waiter, email="EDIT-ADMIN@example.test"), "already exists")
+        self.waiter.refresh_from_db()
+        self.assertEqual(self.waiter.role, "waiter")
+
+        self.edit(self.admin, role="waiter", email="me@example.test")
+        self.admin.refresh_from_db()
+        self.assertEqual((self.admin.role, self.admin.user.email), ("admin", "me@example.test"))
+
+        owner = self.make_staff("edit-owner", StaffProfile.Role.ADMIN, is_superuser=True)
+        self.assertEqual(self.edit(owner).status_code, 404)
+
+        manager = self.make_staff("edit-manager", StaffProfile.Role.MANAGER)
+        self.client.force_login(manager.user)
+        self.assertEqual(self.edit(self.waiter).status_code, 403)
+
+    def test_pending_invitation_email_can_be_corrected(self):
+        user = self.waiter.user
+        user.is_active = False
+        user.set_unusable_password()
+        user.save()
+        self.assertContains(self.edit(self.waiter, email=""), "This field is required")
+        self.edit(self.waiter, email="fixed@example.test")
+        self.assertContains(self.client.get(reverse("staff")), "press Resend invite")
+        self.client.post(reverse("staff-resend-invitation", args=[self.waiter.pk]))
+        self.assertEqual(mail.outbox[-1].to, ["fixed@example.test"])
 
 
 class HRPayrollTests(TestCase):

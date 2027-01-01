@@ -47,7 +47,7 @@ from .forms import (
     ProductVariantFormSet,
     RestaurantSignupForm,
     StaffAccountForm,
-    StaffRoleForm,
+    StaffEditForm,
     SupplierForm,
     TableForm,
 )
@@ -628,28 +628,28 @@ class StaffInvitationResendView(AdminOnlyMixin, View):
         return redirect("staff")
 
 
-class StaffRoleUpdateView(AdminOnlyMixin, UpdateView):
+class StaffEditView(AdminOnlyMixin, UpdateView):
     model = StaffProfile
-    form_class = StaffRoleForm
+    form_class = StaffEditForm
     template_name = "cafe/form.html"
-    success_url = "/staff/"
-    extra_context = {"page_title": "Change staff role"}
 
-    def dispatch(self, request, *args, **kwargs):
-        if request.user.is_superuser:
-            return super().dispatch(request, *args, **kwargs)
-        role = getattr(getattr(request.user, "staffprofile", None), "role", None)
-        if role != "admin":
-            raise PermissionDenied
-        return super().dispatch(request, *args, **kwargs)
+    def get_queryset(self):
+        profiles = StaffProfile.objects.select_related("user")
+        # A cafe admin must not be able to take over the platform owner's account.
+        return profiles if self.request.user.is_superuser else profiles.filter(user__is_superuser=False)
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "editor": self.request.user}
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(page_title=f"Edit {self.object.user.get_username()}", **kwargs)
 
     def form_valid(self, form):
-        profile = form.save(commit=False)
-        if profile.user == self.request.user:
-            messages.error(self.request, "You cannot change your own staff role.")
-            return redirect("staff")
-        profile.save()
-        messages.success(self.request, f"{profile.user.get_username()} is now {profile.get_role_display()}.")
+        profile = form.save()
+        message = f"{profile.user.get_username()} saved as {profile.get_role_display()}."
+        if form.invitation_pending and "email" in form.changed_data:
+            message += " The email changed, so press Resend invite."
+        messages.success(self.request, message)
         return redirect("staff")
 
 
@@ -1490,6 +1490,8 @@ class OrderListView(TransactionStaffRequiredMixin, ListView):
         selected_order = None
         if selected_id and selected_id.isdecimal():
             selected_order = visible_orders.filter(pk=int(selected_id)).first()
+        # Phones show the list first, and the bill only after an order is chosen.
+        context["order_chosen"] = selected_order is not None
         if selected_order is None:
             selected_order = visible_orders.first()
         context["selected_order"] = selected_order

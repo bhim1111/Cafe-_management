@@ -1,65 +1,26 @@
-.table-card.reserved {
-  border-color: #e8c987;
-  background: #fffdf7;
-}
-
-.reserved-copy {
-  padding: 14px 0;
-  color: #ad7929;
-}
-
-.table-card .btn {
-  font-size: 10px;
-}
-
-.table-qr-tools {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border-top: 1px solid #f0f2ef;
-  margin-top: 14px;
-  padding-top: 12px;
-}
-
-.table-qr-tools img {
-  width: 68px;
-  height: 68px;
-  padding: 4px;
-  border: 1px solid #e8ece8;
-  border-radius: 8px;
-  background: #fff;
-}
-
-.table-qr-tools div {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  min-width: 0;
-}
-
-.table-qr-tools strong {
-  font-size: 10px;
-}
-
-.table-qr-tools small {
-  color: #8b958e;
-  font-size: 8px;
-  line-height: 1.4;
-}
-
-.table-qr-tools a {
-  color: #d85c22;
-  font-size: 9px;
-  font-weight: 600;
-}
+/* Tables page: small tiles. Less-used actions sit under "More". */
+.table-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); align-items: start; gap: 10px; }
+.table-none { grid-column: 1 / -1; }
+.table-tile { display: grid; gap: 7px; min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-top: 3px solid #4f8a62; border-radius: 12px; background: #fff; }
+.table-tile.occupied { border-top-color: #d9892b; background: #fffaf3; }
+.table-tile.reserved { border-top-color: #7a5aa6; background: #fbf9fe; }
+.table-tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.table-tile h2 { min-width: 0; margin: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.table-state { flex: 0 0 auto; color: #35704a; font-size: 11px; font-weight: 700; }
+.occupied .table-state { color: #96560f; }
+.reserved .table-state { color: #65468f; }
+.table-tile p { margin: 0; color: var(--muted); font-size: 12px; }
+.table-tile .btn { width: 100%; }
+.table-more summary { padding: 3px 0; color: var(--muted); font-size: 12px; font-weight: 600; text-align: center; cursor: pointer; }
+.table-more-body, .table-more form { display: grid; gap: 6px; }
+.table-more-body { padding-top: 6px; }
+.table-qr { display: flex; align-items: center; gap: 8px; }
+.table-qr img { width: 56px; height: 56px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.table-qr span { display: grid; gap: 5px; }
+.table-qr a { color: var(--brand); font-size: 12px; font-weight: 600; text-decoration: underline; }
 
 @media (max-width: 576px) {
-  .table-card .btn {
-    font-size: 12px;
-  }
-
-  .transfer-form .form-select {
-    font-size: 13px;
-  }
+  .table-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .table-tile .btn { min-height: 40px; }
+  .table-more summary { padding: 8px 0; }
 }

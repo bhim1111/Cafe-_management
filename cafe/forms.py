@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
+from django.db import transaction
 from django.db.models import Q
 
 from .product_sizes import split_name
@@ -127,14 +128,47 @@ class BootstrapModelForm(forms.ModelForm):
         return ValidationError(error_dict)
 
 
-class StaffRoleForm(forms.ModelForm):
+class StaffEditForm(forms.ModelForm):
+    first_name = forms.CharField(max_length=150, required=False, label="First name")
+    last_name = forms.CharField(max_length=150, required=False, label="Last name")
+    email = forms.EmailField(max_length=254, required=False)
+
     class Meta:
         model = StaffProfile
         fields = ["role"]
 
-    def __init__(self, *args, **kwargs):
+    field_order = ["first_name", "last_name", "email", "role"]
+
+    def __init__(self, *args, editor, **kwargs):
         super().__init__(*args, **kwargs)
+        user = self.instance.user
+        for name in ("first_name", "last_name", "email"):
+            self.fields[name].initial = getattr(user, name)
+            self.fields[name].widget.attrs["class"] = "form-control"
         self.fields["role"].widget.attrs["class"] = "form-select"
+        self.fields["role"].help_text = "Decides which pages this person can open."
+        if user == editor:
+            # Also keeps at least one admin in the cafe.
+            self.fields["role"].disabled = True
+            self.fields["role"].help_text = "You cannot change your own role. Ask another admin."
+        self.invitation_pending = not user.is_active and not user.has_usable_password()
+        if self.invitation_pending:
+            self.fields["email"].required = True
+            self.fields["email"].help_text = "If you correct this, press Resend invite afterwards."
+
+    def clean_email(self):
+        email = self.cleaned_data.get("email", "").strip().lower()
+        if email and get_user_model().objects.filter(email__iexact=email).exclude(pk=self.instance.user_id).exists():
+            raise ValidationError("An account with this email already exists.")
+        return email
+
+    @transaction.atomic
+    def save(self, commit=True):
+        user = self.instance.user
+        for name in ("first_name", "last_name", "email"):
+            setattr(user, name, self.cleaned_data[name])
+        user.save(update_fields=["first_name", "last_name", "email"])
+        return super().save(commit=commit)
 
 
 class StaffAccountForm(forms.Form):

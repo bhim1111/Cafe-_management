@@ -968,3 +968,24 @@ body.bm-theme { background: var(--bg); color: var(--ink); }
 .table-error { margin-top: 7px; padding: 9px 11px; border: 1px solid #f0d6d2; border-radius: 10px; background: #fcf0ee; color: #9b3529; font-size: 13px; }
 .table-error[hidden] { display: none !important; }
 .table-error a { text-decoration: underline; font-weight: 700; }
+
+/* ===== Orders & Billing: simple list ===== */
+.orders-money { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.orders-money strong { color: var(--ink); }
+.queue-day { margin: 8px 2px 0; color: var(--muted); font-size: 12px; font-weight: 700; }
+.queue-day:first-child { margin-top: 0; }
+.queue-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.queue-main { display: grid; gap: 3px; min-width: 0; }
+.queue-main .queue-title { display: block; font-size: 15px; }
+.queue-main .queue-ref { overflow: hidden; font-size: 12px; text-overflow: ellipsis; }
+.queue-ref b { color: var(--ink-2); font-weight: 600; }
+.queue-side { display: grid; flex: 0 0 auto; justify-items: end; gap: 4px; }
+.back-to-orders { display: none; }
+@media (max-width: 850px) {
+  /* One thing at a time: the list, then the chosen bill. */
+  .billing-board:not(.order-chosen) .billing-workspace,
+  .billing-board.order-chosen .order-queue,
+  .orders-heading.order-chosen { display: none; }
+  .billing-board:not(.order-chosen) .queue-card.selected { border-color: var(--line); background: #fff; box-shadow: none; }
+  .back-to-orders { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-bottom: 8px; color: var(--brand); font-size: 14px; font-weight: 700; }
+}

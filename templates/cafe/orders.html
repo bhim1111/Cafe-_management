@@ -2,23 +2,17 @@
 {% block title %}Orders &amp; Billing · {{ cafe_brand.name }}{% endblock %}
 {% block breadcrumb %}Workspace <span>/</span> Orders &amp; Billing{% endblock %}
 {% block content %}
-<div class="page-heading compact-heading">
- <div><p class="eyebrow">ORDERS &amp; BILLING</p><h1>Orders &amp; Billing</h1><p class="muted">Pick an order, follow its progress, and take payment.</p></div>
+<div class="page-heading compact-heading orders-heading{% if order_chosen %} order-chosen{% endif %}">
+ <div><h1>Orders &amp; Billing</h1><p class="muted orders-money"><span><strong>{{ cafe_brand.currency }} {{ unpaid_total|floatformat:2 }}</strong> to collect</span><span><strong>{{ cafe_brand.currency }} {{ today_sales|floatformat:2 }}</strong> sold today</span></p></div>
 </div>
 
-<div class="billing-summary">
- <a href="?status=active"><span class="summary-icon"><i class="fa-solid fa-fire-burner" aria-hidden="true"></i></span><div><small>Active orders</small><strong>{{ open_count }}</strong><small class="summary-subtext">In the kitchen or waiting to serve</small></div></a>
- <a href="?payment=unpaid"><span class="summary-icon unpaid"><i class="fa-solid fa-wallet" aria-hidden="true"></i></span><div><small>Needs payment</small><strong>{{ unpaid_count }}</strong><small class="summary-subtext">{{ cafe_brand.currency }} {{ unpaid_total|floatformat:2 }} to collect</small></div></a>
- <a href="?payment=paid&amp;date=today"><span class="summary-icon paid"><i class="fa-solid fa-coins" aria-hidden="true"></i></span><div><small>Today's sales</small><strong>{{ cafe_brand.currency }} {{ today_sales|floatformat:2 }}</strong><small class="summary-subtext">Paid today, excluding cancelled</small></div></a>
-</div>
-
-<div class="billing-board">
+<div class="billing-board{% if order_chosen %} order-chosen{% endif %}">
  <section class="order-queue panel-card" aria-label="Order list">
   <form method="get" class="order-search" role="search">
    {% if request.GET.status %}<input type="hidden" name="status" value="{{ request.GET.status }}">{% endif %}
    {% if request.GET.payment %}<input type="hidden" name="payment" value="{{ request.GET.payment }}">{% endif %}
    {% if date_filter %}<input type="hidden" name="date" value="{{ date_filter }}">{% endif %}
-   <label class="order-search-input"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="{{ search_term }}" maxlength="120" placeholder="Search order no., customer, phone or table" aria-label="Search orders by number, customer, phone, or table"></label>
+   <label class="order-search-input"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="{{ search_term }}" maxlength="120" placeholder="Search table, customer or order no." aria-label="Search orders by number, customer, phone, or table"></label>
    {% if search_term %}<a class="order-search-clear" href="?{{ clear_search_query }}" aria-label="Clear order search" title="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>{% endif %}
   </form>
 
@@ -28,16 +22,18 @@
   {% if date_filter or search_term %}<p class="queue-filter-note">{{ page_obj.paginator.count }} order{{ page_obj.paginator.count|pluralize }}{% if date_filter %} created today{% endif %}{% if search_term %} matching “{{ search_term }}”{% endif %} · <a class="text-link" href="{% url 'orders' %}">Show all</a></p>{% endif %}
 
   <div class="queue-list">
+   {% now "Ymd" as today %}
    {% for order in orders %}
+   {% ifchanged order.created_at|date:"Ymd" %}<h3 class="queue-day">{% if order.created_at|date:"Ymd" == today %}Today{% else %}{{ order.created_at|date:"l, j M" }}{% endif %}</h3>{% endifchanged %}
    <a class="queue-card state-{{ order.payment_state }}{% if selected_order.pk == order.pk %} selected{% endif %}" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}order={{ order.pk }}" {% if selected_order.pk == order.pk %}aria-current="true"{% endif %}>
-    <div class="queue-card-top">
-     <strong class="queue-title"><i class="fa-solid {% if order.order_type == 'dine_in' %}fa-chair{% elif order.order_type == 'delivery' %}fa-motorcycle{% else %}fa-bag-shopping{% endif %}" aria-hidden="true"></i>{{ order.display_name }}</strong>
+    <span class="queue-main">
+     <strong class="queue-title">{{ order.display_name }}</strong>
+     <small class="queue-ref" title="{{ order.number }}">{% if order.status != 'cancelled' and order.status != 'completed' %}<b>{{ order.get_status_display }}</b> · {% endif %}{{ order.created_at|date:"g:i A" }} · #{{ order.short_number }}</small>
+    </span>
+    <span class="queue-side">
      <strong class="queue-amount">{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong>
-    </div>
-    <div class="queue-card-bottom">
-     <small class="queue-ref" title="{{ order.number }}">#{{ order.short_number }} · {{ order.created_at|date:"g:i A" }}</small>
-     <span class="queue-badges">{% if order.status != 'cancelled' %}<span class="status status-{{ order.status }}">{{ order.get_status_display }}</span>{% endif %}<span class="pay-badge pay-{{ order.payment_state }}">{{ order.payment_state_label }}</span></span>
-    </div>
+     <span class="pay-badge pay-{{ order.payment_state }}">{{ order.payment_state_label }}</span>
+    </span>
    </a>
    {% empty %}
    <div class="empty-state"><i class="fa-solid fa-receipt d-block mb-2" aria-hidden="true"></i>No orders here yet.</div>
@@ -47,6 +43,7 @@
  </section>
 
  <section class="billing-workspace panel-card" id="billWorkspace" aria-label="Selected order">
+  <a class="back-to-orders" href="?{{ filter_query }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>All orders</a>
   {% if selected_order %}
   <header class="workspace-header">
    <div>

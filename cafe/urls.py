@@ -47,7 +47,7 @@ urlpatterns = [
         views.StaffInvitationResendView.as_view(),
         name="staff-resend-invitation",
     ),
-    path("staff/<int:pk>/role/", views.StaffRoleUpdateView.as_view(), name="staff-role"),
+    path("staff/<int:pk>/edit/", views.StaffEditView.as_view(), name="staff-edit"),
     path("staff/<int:pk>/active/", views.StaffActiveUpdateView.as_view(), name="staff-active"),
     path("attendance/", views.AttendanceView.as_view(), name="attendance"),
     path("loyalty/", loyalty_views.LoyaltyDashboardView.as_view(), name="loyalty"),
