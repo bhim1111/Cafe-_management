@@ -2,6 +2,7 @@
   const config = window.cafePOS;
   const cart = new Map();
   let activeCategory = "all";
+  let activeMain = "all"; // Food, Drinks...
   let orderType = config.initialOrderType || "takeaway";
   const currency = config.currency;
   const money = (amount) => `${currency} ${Number(amount || 0).toFixed(2)}`;
@@ -184,15 +185,16 @@
     const query = searchNode.value.trim().toLowerCase();
     let visibleCount = 0;
     productTiles.forEach((tile) => {
-      const matchesCategory = activeCategory === "all" || tile.dataset.category === activeCategory;
-      const searchableText = `${tile.dataset.name} ${tile.dataset.categoryName}`.toLowerCase();
+      const matchesCategory = (activeMain === "all" || tile.dataset.main === activeMain)
+        && (activeCategory === "all" || tile.dataset.category === activeCategory);
+      const searchableText = `${tile.dataset.name} ${tile.dataset.categoryName} ${tile.dataset.main}`.toLowerCase();
       const matchesSearch = !query || searchableText.includes(query);
       const isVisible = matchesCategory && matchesSearch;
       tile.classList.toggle("hidden", !isVisible);
       if (isVisible) visibleCount += 1;
     });
     searchClearButton.hidden = !searchNode.value;
-    searchCountNode.textContent = query || activeCategory !== "all"
+    searchCountNode.textContent = query || activeCategory !== "all" || activeMain !== "all"
       ? `${visibleCount} of ${productTiles.length} menu items`
       : `${productTiles.length} menu items`;
     if (searchEmptyNode) searchEmptyNode.hidden = productTiles.length === 0 || visibleCount > 0;
@@ -400,13 +402,31 @@
       tile.click();
     });
   });
-  document.querySelectorAll(".category-pill").forEach((button) => button.addEventListener("click", () => {
-    activeCategory = button.dataset.category;
-    document.querySelectorAll(".category-pill").forEach((pill) => {
-      const active = pill === button;
-      pill.classList.toggle("active", active);
-      pill.setAttribute("aria-pressed", String(active));
+  const press = (selector, isActive) => document.querySelectorAll(selector).forEach((chip) => {
+    chip.classList.toggle("active", isActive(chip));
+    chip.setAttribute("aria-pressed", String(isActive(chip)));
+  });
+  function chooseCategory(category) {
+    activeCategory = category;
+    press(".category-pill", (pill) => pill.dataset.category === category);
+  }
+  // A main category shows only its own categories and items.
+  function chooseMain(main) {
+    activeMain = main;
+    press(".main-cat", (chip) => chip.dataset.main === main);
+    document.querySelectorAll(".category-pill[data-main]").forEach((pill) => {
+      pill.hidden = main !== "all" && pill.dataset.main !== main;
     });
+    document.querySelector(".category-pill[data-category=all]").textContent = main === "all" ? "All items" : `All ${main}`;
+    document.querySelector(".category-pills").scrollLeft = 0;
+    chooseCategory("all");
+  }
+  document.querySelectorAll(".category-pill").forEach((button) => button.addEventListener("click", () => {
+    chooseCategory(button.dataset.category);
+    filterProducts();
+  }));
+  document.querySelectorAll(".main-cat").forEach((button) => button.addEventListener("click", () => {
+    chooseMain(button.dataset.main);
     filterProducts();
   }));
   searchNode.addEventListener("input", filterProducts);
@@ -424,12 +444,7 @@
   if (clearMenuFiltersButton) {
     clearMenuFiltersButton.addEventListener("click", () => {
       searchNode.value = "";
-      activeCategory = "all";
-      document.querySelectorAll(".category-pill").forEach((pill) => {
-        const active = pill.dataset.category === "all";
-        pill.classList.toggle("active", active);
-        pill.setAttribute("aria-pressed", String(active));
-      });
+      chooseMain("all");
       filterProducts();
       searchNode.focus();
     });

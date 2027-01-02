@@ -368,7 +368,13 @@ class ProductAddonForm(BootstrapModelForm):
 class CategoryForm(BootstrapModelForm):
     class Meta:
         model = Category
-        fields = ["name", "description", "is_active"]
+        fields = ["name", "main_category", "description", "is_active"]
+        help_texts = {"main_category": "Food, Drinks or your own name. The point of sale shows these first."}
+
+    def clean_main_category(self):
+        from .main_category import clean_name, used_names
+
+        return clean_name(self.cleaned_data["main_category"], used_names())
 
 
 class TableForm(BootstrapModelForm):

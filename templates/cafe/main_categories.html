@@ -1,0 +1,34 @@
+{% extends "cafe/base.html" %}
+{% block title %}Main categories · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">MENU MANAGEMENT</p><h1>Main categories</h1><p class="muted">Put each category under Food, Drinks or your own main category. The point of sale shows these first.</p></div></div>
+{% if categories %}
+{% if has_suggestions %}<div class="alert alert-info py-2"><i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i> We filled in some from the category names. Check them, then press Save.</div>{% endif %}
+<div class="panel-card main-cat-new"><label class="form-label mb-1" for="newMain">Need another main category?</label><div class="d-flex gap-2"><input class="form-control" id="newMain" maxlength="{{ max_length }}" placeholder="e.g. Hookah" autocomplete="off"><button type="button" class="btn btn-outline-coffee" id="addMain">Add</button></div><p class="muted mb-0 mt-2" id="newMainNote" role="status"></p></div>
+{% include "cafe/includes/live_search.html" with target="#mainCatRows > .main-cat-row" label="Search categories" %}
+<form method="post" class="panel-card">{% csrf_token %}
+  <div id="mainCatRows">{% for category in categories %}<div class="main-cat-row"><label for="main{{ category.pk }}"><strong>{{ category.name }}</strong>{% if not category.is_active %} <small class="muted">Archived</small>{% endif %}</label><select class="form-select" id="main{{ category.pk }}" name="main_{{ category.pk }}"><option value="">Other</option>{% for name in names %}<option{% if name == category.choice %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>{% endfor %}</div>
+  <div class="d-flex gap-2 mt-4 form-actions"><button class="btn btn-coffee">Save</button><a class="btn btn-light" href="{% url 'categories' %}">Cancel</a></div>
+</form>
+{% else %}<div class="panel-card empty-state">Add a category first.</div>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const input = document.getElementById("newMain");
+  if (!input) return;
+  const note = document.getElementById("newMainNote");
+  const add = () => {
+    const name = input.value.trim().replace(/\s+/g, " ");
+    if (!name) return;
+    const selects = [...document.querySelectorAll("#mainCatRows select")];
+    const exists = [...selects[0].options].some((option) => option.text.toLowerCase() === name.toLowerCase());
+    if (!exists) selects.forEach((select) => select.add(new Option(name, name)));
+    note.textContent = exists ? `${name} is already in the lists below.` : `${name} added. Now choose it for a category below and press Save.`;
+    input.value = "";
+  };
+  document.getElementById("addMain").addEventListener("click", add);
+  input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); add(); } });
+})();
+</script>
+{% endblock %}

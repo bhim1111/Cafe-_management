@@ -6552,3 +6552,81 @@ class CategoryReportTests(TestCase):
         self.assertGreater(pages(self.client.get(pdf, {"category": self.drinks.pk}).content), 2)
         empty = self.client.get(pdf, {"period": "custom", "from": "2020-01-01", "to": "2020-01-01"})
         self.assertEqual(pages(empty.content), 1)
+
+
+class MainCategoryTests(TestCase):
+    """POS: Food, Drinks and other main categories above the categories."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="main-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = user_model.objects.create_user(username="main-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        Category.objects.update(is_active=False)
+        self.momo = Category.objects.create(name="Chicken Momo")
+        self.cold = Category.objects.create(name="Cold drinks")
+        self.hookah = Category.objects.create(name="Hookah")
+        for category in (self.momo, self.cold, self.hookah):
+            Product.objects.create(category=category, name=f"{category.name} item", price=Decimal("100"))
+        self.client.force_login(self.manager)
+        self.url = reverse("main-categories")
+
+    def save(self, **values):
+        return self.client.post(self.url, {f"main_{getattr(self, key).pk}": value for key, value in values.items()})
+
+    def test_pos_is_unchanged_until_main_categories_are_set(self):
+        page = self.client.get(reverse("pos"))
+        self.assertEqual(page.context["main_categories"], [])
+        self.assertNotContains(page, 'class="main-cats"')
+
+    def test_setup_page_suggests_then_saves(self):
+        page = self.client.get(self.url)
+        choices = {category.name: category.choice for category in page.context["categories"]}
+        self.assertEqual(
+            (choices["Chicken Momo"], choices["Cold drinks"], choices["Hookah"]), ("Food", "Drinks", "")
+        )
+        self.momo.refresh_from_db()
+        self.assertEqual(self.momo.main_category, "")  # only a suggestion until it is saved
+        self.assertRedirects(self.save(momo=" food ", cold="Drinks", hookah="other"), reverse("categories"))
+        pos = self.client.get(reverse("pos"))
+        self.assertEqual(pos.context["main_categories"], ["Food", "Drinks", "Other"])
+        self.assertContains(pos, f'data-category="{self.momo.pk}" data-main="Food"', count=2)  # its button and its item
+        self.assertContains(pos, f'data-category="{self.hookah.pk}" data-main="Other"', count=2)
+
+    def test_own_names_keep_one_spelling(self):
+        self.save(momo="Food", cold="Smoke Zone", hookah="smoke  zone")
+        self.assertEqual(self.client.get(reverse("pos")).context["main_categories"], ["Food", "Smoke Zone"])
+        self.client.post(
+            reverse("category-edit", args=[self.cold.pk]),
+            {"name": "Cold drinks", "main_category": "FOOD", "description": "", "is_active": "on"},
+        )
+        self.cold.refresh_from_db()
+        self.assertEqual(self.cold.main_category, "Food")
+        self.save(momo="x" * 41)
+        self.momo.refresh_from_db()
+        self.assertEqual(self.momo.main_category, "Food")
+
+    def test_unclear_names_are_not_guessed(self):
+        from .main_category import suggest
+
+        self.assertEqual([suggest(name) for name in ("Tea & snacks", "Veg", "Momos", "Hot Coffee")], ["", "", "Food", "Drinks"])
+
+    def test_only_managers_and_only_this_cafe(self):
+        other = Restaurant.objects.create(name="Main other cafe", slug="main-other-cafe")
+        with restaurant_context(other.pk):
+            foreign = Category.objects.create(name="Foreign")
+        self.client.post(self.url, {f"main_{foreign.pk}": "Food"})
+        with restaurant_context(other.pk):
+            foreign.refresh_from_db()
+            self.assertEqual(foreign.main_category, "")
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.save(momo="Food").status_code, 403)

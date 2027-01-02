@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import billing
-from . import batch_views, category_report, hr_views, loyalty_views, owner_views, portal_views, search_views, stock_views, views
+from . import batch_views, category_report, hr_views, loyalty_views, main_category, owner_views, portal_views, search_views, stock_views, views
 
 urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
@@ -90,6 +90,7 @@ urlpatterns = [
     path("payroll/payslip/<int:pk>/edit/", hr_views.PayslipUpdateView.as_view(), name="payslip-edit"),
     path("payroll/payslip/<int:pk>/action/", hr_views.PayslipActionView.as_view(), name="payslip-action"),
     path("categories/", views.CategoryListView.as_view(), name="categories"),
+    path("categories/main/", main_category.MainCategoryView.as_view(), name="main-categories"),
     path("categories/add/", views.CategoryCreateView.as_view(), name="category-add"),
     path("categories/<int:pk>/edit/", views.CategoryUpdateView.as_view(), name="category-edit"),
     path("categories/<int:pk>/archive/", views.CategoryArchiveView.as_view(), name="category-archive"),

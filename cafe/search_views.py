@@ -31,6 +31,7 @@ PAGES = [
     ("Cash closing", "cash-closing", {"admin", "manager", "cashier"}, "drawer day end close"),
     ("Products", "products", MANAGERS, "menu items price"),
     ("Categories", "categories", MANAGERS, "menu groups"),
+    ("Main categories", "main-categories", MANAGERS, "food drinks pos menu groups"),
     ("Product options", "addons", MANAGERS, "addons extras modifiers"),
     ("Inventory", "inventory", MANAGERS, "stock ingredients suppliers purchase recipe"),
     ("Assign stock", "stock-assign", MANAGERS, "inventory recipe ingredients menu item link"),

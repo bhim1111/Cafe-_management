@@ -894,8 +894,12 @@ class POSView(CafeRoleRequiredMixin, TemplateView):
                 table_orders[table.pk] = open_order_payload(order)
             elif order and selected_table == table:
                 selected_table = None
+        categories = list(Category.objects.filter(is_active=True))
+        from .main_category import pos_groups
+
         context.update(
-            categories=Category.objects.filter(is_active=True).prefetch_related("products"),
+            categories=categories,
+            main_categories=pos_groups(categories),
             products=products,
             pos_menu=pos_menu_payload(products),
             tables=tables,

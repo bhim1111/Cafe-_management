@@ -316,6 +316,8 @@ class CafeSettings(TenantOwnedModel):
 
 class Category(TenantOwnedModel):
     name = models.CharField(max_length=80)
+    # Food, Drinks... The POS shows these first. Blank is shown as Other.
+    main_category = models.CharField(max_length=40, blank=True, default="")
     description = models.CharField(max_length=200, blank=True)
     is_active = models.BooleanField(default=True)
 
