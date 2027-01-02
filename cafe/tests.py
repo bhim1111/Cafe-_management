@@ -6399,3 +6399,30 @@ class LiveSearchTests(TestCase):
         self.assertEqual(found("momo coke"), [both.pk])
         self.assertEqual(found(one.number), [one.pk])
         self.assertEqual(found("nothing"), [])
+
+    def test_category_shows_its_items_and_editing_one_comes_back_to_it(self):
+        ProductVariant.objects.create(product=self.momo, name="Half", price=Decimal("80"))
+        self.coke.is_available = False
+        self.coke.save()
+        page = self.client.get(reverse("categories"))
+        self.assertContains(page, f'data-bs-target="#categoryItems{self.category.pk}"')
+        self.assertContains(page, "2 menu items")
+        self.assertContains(page, "Half NPR 80")
+        self.assertContains(page, "Not on sale")
+        edit = reverse("product-edit", args=[self.coke.pk]) + "?from=category"
+        self.assertContains(page, f'href="{edit}"')
+        back = f"{reverse('categories')}?open={self.category.pk}#category{self.category.pk}"
+        self.assertContains(self.client.get(edit), back)
+        response = self.client.post(
+            edit,
+            {
+                "name": "Zebra coke big", "category": self.category.pk, "price": "75", "is_available": "on",
+                "sizes-TOTAL_FORMS": "0", "sizes-INITIAL_FORMS": "0", "sizes-MIN_NUM_FORMS": "0", "sizes-MAX_NUM_FORMS": "12",
+            },
+        )
+        self.assertRedirects(response, back)
+        self.coke.refresh_from_db()
+        self.assertEqual((self.coke.name, self.coke.price), ("Zebra coke big", Decimal("75")))
+        self.assertContains(
+            self.client.get(back), f'class="collapse category-items show" id="categoryItems{self.category.pk}"'
+        )

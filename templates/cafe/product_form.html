@@ -114,7 +114,7 @@
   </aside>
 
   <div class="pe-actions pe-span">
-    <a class="btn btn-light" href="{% url 'products' %}">Cancel</a>
+    <a class="btn btn-light" href="{% if request.GET.from == 'category' and product %}{% url 'categories' %}?open={{ product.category_id }}#category{{ product.category_id }}{% else %}{% url 'products' %}{% endif %}">Cancel</a>
     <button class="btn btn-coffee" type="submit"><i class="fa-solid fa-check me-2"></i>Save product</button>
   </div>
 </form>

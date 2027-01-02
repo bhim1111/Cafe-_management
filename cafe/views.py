@@ -1186,6 +1186,8 @@ class ProductEditorMixin:
             self.request,
             f"{product.name} saved" + (f" with {sizes} size{'s' if sizes != 1 else ''}." if sizes else "."),
         )
+        if self.request.GET.get("from") == "category":
+            return redirect(f"{reverse('categories')}?open={product.category_id}#category{product.category_id}")
         return redirect(self.success_url)
 
     def _save_product(self, form, formset, has_sizes, kept):
@@ -1479,6 +1481,14 @@ class CategoryListView(ManagerRequiredMixin, ListView):
     model = Category
     template_name = "cafe/categories.html"
     context_object_name = "categories"
+
+    def get_queryset(self):
+        items = Product.objects.prefetch_related("variants").order_by("-is_available", "name", "pk")
+        return Category.objects.prefetch_related(Prefetch("products", queryset=items, to_attr="items"))
+
+    def get_context_data(self, **kwargs):
+        # After an item is edited from here, its category opens again.
+        return super().get_context_data(open_category=self.request.GET.get("open", ""), **kwargs)
 
 
 class CategoryCreateView(ManagerRequiredMixin, SavedMessageMixin, CreateView):
