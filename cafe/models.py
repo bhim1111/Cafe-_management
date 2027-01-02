@@ -856,6 +856,8 @@ class Ingredient(TenantOwnedModel):
         validators=[MinValueValidator(Decimal("0"))],
     )
     is_active = models.BooleanField(default=True)
+    # Only for stock the cafe makes itself: how much one batch recipe gives.
+    batch_size = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
 
     class Meta:
         ordering = ["name"]
@@ -881,6 +883,23 @@ class Ingredient(TenantOwnedModel):
 
     def __str__(self):
         return f"{self.name} ({self.stock} {self.unit})"
+
+
+class BatchIngredient(TenantOwnedModel):
+    """One raw item in the batch recipe of an item the cafe makes (flour in frozen momo)."""
+
+    made = models.ForeignKey(Ingredient, on_delete=models.CASCADE, related_name="batch_lines")
+    ingredient = models.ForeignKey(Ingredient, on_delete=models.PROTECT, related_name="used_in_batches")
+    quantity = models.DecimalField(max_digits=10, decimal_places=3, validators=[MinValueValidator(Decimal("0.001"))])
+
+    class Meta:
+        verbose_name = "batch recipe line"
+        constraints = [
+            models.UniqueConstraint(fields=["made", "ingredient"], name="unique_batch_ingredient")
+        ]
+
+    def __str__(self):
+        return f"{self.made.name}: {self.quantity} {self.ingredient.unit} {self.ingredient.name}"
 
 
 class OrderIngredient(TenantOwnedModel):
@@ -913,6 +932,7 @@ class StockMovement(TenantOwnedModel):
         PURCHASE = "purchase", "Purchase"
         SALE = "sale", "Sale"
         ADJUSTMENT = "adjustment", "Adjustment"
+        PRODUCTION = "production", "Made in house"
 
     ingredient = models.ForeignKey(Ingredient, on_delete=models.PROTECT, related_name="movements")
     kind = models.CharField(max_length=12, choices=Kind.choices)

@@ -1,0 +1,41 @@
+{% extends "cafe/base.html" %}
+{% block title %}Make stock · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">STOCK CONTROL</p><h1>Inventory</h1><p class="muted">When you make something, such as frozen momo, its raw items come out of stock.</p></div><a class="btn btn-coffee" href="{% url 'stock-batch-add' %}"><i class="fa-solid fa-plus me-2" aria-hidden="true"></i>Add batch recipe</a></div>
+{% include "cafe/includes/stock_tabs.html" with tab="make" %}
+<div class="assign-grid make-grid">
+  {% for item in items %}
+  <article class="assign-card">
+    <div class="assign-card-head"><strong>{{ item.name }}</strong>
+      <div class="assign-actions">
+        <a class="btn btn-outline-coffee" href="{% url 'stock-batch-edit' item.pk %}" aria-label="Edit batch recipe for {{ item.name }}"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
+        <form method="post" action="{% url 'stock-batch-delete' item.pk %}" onsubmit="return confirm('Remove the batch recipe for {{ item.name|escapejs }}? Its stock stays the same.');">{% csrf_token %}<button class="btn btn-outline-danger" aria-label="Remove batch recipe for {{ item.name }}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></form>
+      </div>
+    </div>
+    <p>In stock: <b>{{ item.stock.normalize }} {{ item.unit }}</b> · raw items are enough for {{ item.can_make }} {{ item.unit }}</p>
+    {% if item.is_active %}<form method="post" action="{% url 'stock-make-item' item.pk %}" class="make-form" data-batch="{{ item.batch_size|stringformat:'s' }}">{% csrf_token %}
+      <label class="form-label">How many {{ item.unit }} did you make?<input type="number" class="form-control" name="quantity" step="0.001" min="0.001" inputmode="decimal" value="{{ item.batch_size.normalize }}" required></label>
+      <div class="assign-detail"><ul>{% for line in item.lines %}<li data-per="{{ line.quantity|stringformat:'s' }}" data-have="{{ line.ingredient.stock|stringformat:'s' }}"><span>{{ line.ingredient.name }}</span><b><span data-need>{{ line.quantity.normalize }}</span> {{ line.ingredient.unit }} <small>of {{ line.ingredient.stock.normalize }}</small></b></li>{% endfor %}</ul></div>
+      <button class="btn btn-coffee w-100 mt-2">Make</button>
+    </form>{% else %}<p class="text-danger">Archived. Restore it in Stock list to make more.</p>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% if not items %}<div class="panel-card empty-state">No batch recipes yet. Add one to say what goes into an item you make, such as 100 frozen momo.</div>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll(".make-form").forEach((form) => {
+  const refresh = () => {
+    const times = (Number(form.elements.quantity.value) || 0) / Number(form.dataset.batch);
+    form.querySelectorAll("[data-per]").forEach((row) => {
+      const need = Math.round(Number(row.dataset.per) * times * 1000) / 1000;
+      row.querySelector("[data-need]").textContent = need;
+      row.classList.toggle("text-danger", need > Number(row.dataset.have));
+    });
+  };
+  form.addEventListener("input", refresh);
+  refresh();
+});
+</script>
+{% endblock %}

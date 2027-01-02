@@ -34,6 +34,7 @@ PAGES = [
     ("Product options", "addons", MANAGERS, "addons extras modifiers"),
     ("Inventory", "inventory", MANAGERS, "stock ingredients suppliers purchase recipe"),
     ("Assign stock", "stock-assign", MANAGERS, "inventory recipe ingredients menu item link"),
+    ("Make stock", "stock-make", MANAGERS, "inventory batch production prepare frozen momo"),
     ("Expenses", "expenses", MANAGERS, "spending costs"),
     ("HR · Employees", "hr", MANAGERS, "staff people hr"),
     ("Payroll", "payroll", MANAGERS, "salary payslip wages"),

@@ -852,9 +852,13 @@ kbd{font-family:inherit;font-size:11px;background:#f6f3f1;color:#5c4a52;border:1
 .assign-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:14px;align-items:end;margin-bottom:14px}
 .assign-row .form-label,.assign-item-field .form-label{width:100%;margin:0}
 .assign-item-field{margin-bottom:14px}
+.batch-head{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:6px}
+.batch-head .form-label,.make-form .form-label{width:100%;margin:0}
+.make-form{margin-top:12px}
+.make-grid{grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
 .assign-cost{margin:14px 0 0;font-weight:600}
 .assign-sizes{margin-top:14px}.assign-sizes ul{margin:0;padding-left:18px}
 .assign-form .form-actions{justify-content:flex-end}
 .expense-filter{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .expense-filter .form-select{width:auto;max-width:100%;flex:0 1 200px}
-@media(max-width:650px){.stock-tabs a{flex:1;text-align:center;padding:12px 6px}.assign-row{grid-template-columns:minmax(0,1fr) auto;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}.assign-row label:first-child{grid-column:1/-1}.expense-filter .form-select{flex:1 1 140px}}
+@media(max-width:650px){.batch-head,.make-grid{grid-template-columns:minmax(0,1fr)}.stock-tabs a{flex:1;text-align:center;padding:12px 6px}.assign-row{grid-template-columns:minmax(0,1fr) auto;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}.assign-row label:first-child{grid-column:1/-1}.expense-filter .form-select{flex:1 1 140px}}

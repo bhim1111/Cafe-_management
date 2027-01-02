@@ -7,7 +7,7 @@
 {% elif not product and not products %}
 <div class="panel-card empty-state">Every menu item on sale already has stock assigned. <a class="text-link" href="{% url 'stock-assign' %}">See assigned stock</a></div>
 {% else %}
-<form method="post" class="form-card assign-form" id="assignForm" data-max="{{ max_lines }}" data-currency="{{ cafe_brand.currency }}">{% csrf_token %}
+<form method="post" class="form-card assign-form" id="assignForm" data-max="{{ max_lines }}" data-currency="{{ cafe_brand.currency }}" data-cost-label="Stock cost for one">{% csrf_token %}
   <div class="assign-item-field"><label class="form-label">Menu item{% if product %}<input class="form-control" value="{{ product.name }}" disabled>{% else %}<select name="product" class="form-select" required><option value="">Choose menu item</option>{% regroup products by category as groups %}{% for group in groups %}<optgroup label="{{ group.grouper.name }}">{% for item in group.list %}<option value="{{ item.pk }}"{% if chosen == item.pk|stringformat:"s" %} selected{% endif %}>{{ item.name }}</option>{% endfor %}</optgroup>{% endfor %}</select>{% endif %}</label></div>
   <div id="assignRows">{% for row in rows %}{% include "cafe/includes/stock_assign_row.html" %}{% endfor %}</div>
   <button type="button" class="btn btn-outline-coffee" id="assignAdd"><i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Add item</button>
@@ -19,46 +19,5 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
-<script>
-(() => {
-  const form = document.getElementById("assignForm");
-  if (!form) return;
-  const rows = document.getElementById("assignRows");
-  const add = document.getElementById("assignAdd");
-  const cost = document.getElementById("assignCost");
-  const refresh = () => {
-    let total = 0;
-    const all = [...rows.children];
-    const chosen = all.map((row) => row.querySelector("select").value);
-    all.forEach((row, index) => {
-      const option = row.querySelector("select").selectedOptions[0];
-      row.querySelector("[data-row-unit]").textContent = option?.dataset.unit ? `(${option.dataset.unit})` : "";
-      total += (Number(option?.dataset.cost) || 0) * (Number(row.querySelector("input").value) || 0);
-      // An ingredient picked on one row cannot be picked again on another.
-      [...row.querySelectorAll("option")].forEach((item) => {
-        item.disabled = Boolean(item.value) && chosen.some((value, other) => other !== index && value === item.value);
-      });
-      row.querySelector("input").required = Boolean(chosen[index]) || all.length === 1;
-      row.querySelector("select").required = Boolean(row.querySelector("input").value) || all.length === 1;
-      row.querySelector("[data-remove]").disabled = all.length === 1;
-    });
-    add.disabled = all.length >= Number(form.dataset.max);
-    cost.textContent = `Stock cost for one: ${form.dataset.currency} ${total.toFixed(2)}`;
-  };
-  add.addEventListener("click", () => {
-    rows.append(document.getElementById("assignRowTemplate").content.cloneNode(true));
-    refresh();
-    rows.lastElementChild.querySelector("select").focus();
-  });
-  rows.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-remove]");
-    if (!button) return;
-    button.closest(".assign-row").remove();
-    refresh();
-    add.focus();
-  });
-  form.addEventListener("input", refresh);
-  refresh();
-})();
-</script>
+{% include "cafe/includes/stock_rows_script.html" %}
 {% endblock %}

@@ -55,7 +55,7 @@ def parse_lines(ingredient_ids, quantities, allowed):
         except InvalidOperation:
             valid = False
         if not valid:
-            raise ValidationError(f"Enter how much {ingredient.name} one item uses (more than 0, up to 3 decimals).")
+            raise ValidationError(f"Enter how much {ingredient.name} is used (more than 0, up to 3 decimals).")
         lines[ingredient.pk] = (ingredient, quantity)
     return list(lines.values())
 

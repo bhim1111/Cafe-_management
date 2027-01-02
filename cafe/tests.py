@@ -6214,3 +6214,110 @@ class StockAssignTests(TestCase):
         self.assertContains(page, "Morning milk")
         self.assertNotContains(page, "Shop rent")
         self.assertEqual(self.client.get(url, {"vendor": "abc"}).status_code, 200)
+
+
+class MakeStockTests(TestCase):
+    """Making frozen momo takes the raw items out; selling momo takes the frozen momo."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="make-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = user_model.objects.create_user(username="make-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        self.flour = Ingredient.objects.create(name="Make flour", unit="g", stock=10000, unit_cost=Decimal("0.10"))
+        self.chicken = Ingredient.objects.create(name="Make chicken", unit="g", stock=3000, unit_cost=Decimal("0.50"))
+        self.momo = Ingredient.objects.create(name="Make frozen momo", unit="pcs", stock=0)
+        self.client.force_login(self.manager)
+
+    def recipe(self, rows=None, size="100", pk=None, made=None):
+        rows = rows if rows is not None else [(self.flour.pk, "1500"), (self.chicken.pk, "2000")]
+        url = reverse("stock-batch-edit", args=[pk]) if pk else reverse("stock-batch-add")
+        return self.client.post(
+            url,
+            {
+                "made": self.momo.pk if made is None else made, "batch_size": size,
+                "ingredient": [str(row[0]) for row in rows], "quantity": [row[1] for row in rows],
+            },
+        )
+
+    def make(self, quantity):
+        return self.client.post(reverse("stock-make-item", args=[self.momo.pk]), {"quantity": quantity}, follow=True)
+
+    def stock(self):
+        return tuple(
+            Ingredient.objects.get(pk=item.pk).stock for item in (self.flour, self.chicken, self.momo)
+        )
+
+    def test_make_then_sell(self):
+        self.assertRedirects(self.recipe(), reverse("stock-make"))
+        self.assertEqual(self.stock(), (10000, 3000, 0))
+        page = self.client.get(reverse("stock-make"))
+        self.assertContains(page, "enough for 150 pcs")
+        self.assertContains(self.make("100"), "Made 100 pcs Make frozen momo")
+        self.assertEqual(self.stock(), (8500, 1000, 100))
+        self.momo.refresh_from_db()
+        self.assertEqual(self.momo.unit_cost, Decimal("11.50"))  # (150 + 1000) / 100
+        self.assertEqual(
+            sorted(StockMovement.objects.filter(kind="production").values_list("quantity", flat=True)),
+            [Decimal("-2000"), Decimal("-1500"), Decimal("100")],
+        )
+        self.assertContains(self.client.get(reverse("inventory")), "Made in house")
+        product = Product.objects.create(
+            category=Category.objects.create(name="Make food"), name="Make steam momo", price=Decimal("150")
+        )
+        Recipe.objects.create(product=product, ingredient=self.momo, quantity=10)
+        create_order_for_later_payment(
+            cart=[{"product_id": product.pk, "quantity": 2}],
+            order_type=Order.Type.TAKEAWAY, discount="0", notes="", staff=self.manager,
+        )
+        self.assertEqual(self.stock(), (8500, 1000, 80))
+
+    def test_part_batch_and_not_enough_raw_stock(self):
+        self.recipe()
+        self.make("50")
+        self.assertEqual(self.stock(), (9250, 2000, 50))
+        self.assertContains(self.make("200"), "Not enough stock to make this: Make chicken (need 4000 g, have 2000)")
+        for bad in ("", "0", "-5", "NaN", "abc", "1.2345", "1e99"):
+            with self.subTest(bad=bad):
+                self.assertContains(self.make(bad), "Enter how much you made")
+        self.assertEqual(self.stock(), (9250, 2000, 50))
+        self.assertEqual(StockMovement.objects.count(), 3)
+
+    def test_recipe_rules_edit_and_delete(self):
+        other = Restaurant.objects.create(name="Make other cafe", slug="make-other-cafe")
+        with restaurant_context(other.pk):
+            foreign = Ingredient.objects.create(name="Foreign flour", stock=5)
+        bad = (
+            {"rows": []}, {"size": "0"}, {"size": ""}, {"rows": [(self.momo.pk, "1")]}, {"made": ""},
+            {"rows": [(foreign.pk, "1")]}, {"made": foreign.pk}, {"rows": [(self.flour.pk, "0")]},
+        )
+        for case in bad:
+            with self.subTest(case=case):
+                self.assertEqual(self.recipe(**case).status_code, 400)
+        self.assertContains(self.make("100"), "has no batch recipe")
+        self.recipe()
+        self.assertEqual(self.recipe().status_code, 400)  # already has one
+        self.assertContains(self.client.get(reverse("stock-batch-edit", args=[self.momo.pk])), 'value="1500"')
+        self.recipe(rows=[(self.flour.pk, "1000")], size="50", pk=self.momo.pk)
+        self.make("50")
+        self.assertEqual(self.stock(), (9000, 3000, 50))
+        self.client.post(reverse("stock-batch-delete", args=[self.momo.pk]))
+        self.assertEqual(self.stock(), (9000, 3000, 50))
+        self.assertContains(self.client.get(reverse("stock-make")), "No batch recipes yet")
+
+    def test_only_managers_make_stock(self):
+        self.recipe()
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.get(reverse("stock-make")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("stock-batch-add")).status_code, 403)
+        self.assertEqual(self.make("10").status_code, 403)
+        self.assertEqual(self.client.post(reverse("stock-batch-delete", args=[self.momo.pk])).status_code, 403)
+        self.assertEqual(self.stock(), (10000, 3000, 0))

@@ -1,0 +1,42 @@
+<script>
+(() => {
+  const form = document.getElementById("assignForm");
+  if (!form) return;
+  const rows = document.getElementById("assignRows");
+  const add = document.getElementById("assignAdd");
+  const cost = document.getElementById("assignCost");
+  const refresh = () => {
+    let total = 0;
+    const all = [...rows.children];
+    const chosen = all.map((row) => row.querySelector("select").value);
+    all.forEach((row, index) => {
+      const option = row.querySelector("select").selectedOptions[0];
+      row.querySelector("[data-row-unit]").textContent = option?.dataset.unit ? `(${option.dataset.unit})` : "";
+      total += (Number(option?.dataset.cost) || 0) * (Number(row.querySelector("input").value) || 0);
+      // An ingredient picked on one row cannot be picked again on another.
+      [...row.querySelectorAll("option")].forEach((item) => {
+        item.disabled = Boolean(item.value) && chosen.some((value, other) => other !== index && value === item.value);
+      });
+      row.querySelector("input").required = Boolean(chosen[index]) || all.length === 1;
+      row.querySelector("select").required = Boolean(row.querySelector("input").value) || all.length === 1;
+      row.querySelector("[data-remove]").disabled = all.length === 1;
+    });
+    add.disabled = all.length >= Number(form.dataset.max);
+    cost.textContent = `${form.dataset.costLabel}: ${form.dataset.currency} ${total.toFixed(2)}`;
+  };
+  add.addEventListener("click", () => {
+    rows.append(document.getElementById("assignRowTemplate").content.cloneNode(true));
+    refresh();
+    rows.lastElementChild.querySelector("select").focus();
+  });
+  rows.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove]");
+    if (!button) return;
+    button.closest(".assign-row").remove();
+    refresh();
+    add.focus();
+  });
+  form.addEventListener("input", refresh);
+  refresh();
+})();
+</script>

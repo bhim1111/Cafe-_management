@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import billing
-from . import hr_views, loyalty_views, owner_views, portal_views, search_views, stock_views, views
+from . import batch_views, hr_views, loyalty_views, owner_views, portal_views, search_views, stock_views, views
 
 urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
@@ -130,6 +130,11 @@ urlpatterns = [
     path("inventory/assign/add/", stock_views.StockAssignView.as_view(), name="stock-assign-add"),
     path("inventory/assign/<int:pk>/delete/", stock_views.StockAssignDeleteView.as_view(), name="stock-assign-delete"),
     path("inventory/assign/<int:pk>/", stock_views.StockAssignView.as_view(), name="stock-assign-item"),
+    path("inventory/make/", batch_views.BatchListView.as_view(), name="stock-make"),
+    path("inventory/make/<int:pk>/", batch_views.BatchMakeView.as_view(), name="stock-make-item"),
+    path("inventory/make/recipe/add/", batch_views.BatchRecipeView.as_view(), name="stock-batch-add"),
+    path("inventory/make/recipe/<int:pk>/", batch_views.BatchRecipeView.as_view(), name="stock-batch-edit"),
+    path("inventory/make/recipe/<int:pk>/delete/", batch_views.BatchRecipeDeleteView.as_view(), name="stock-batch-delete"),
     path("inventory/recipe/add/", views.RecipeCreateView.as_view(), name="recipe-add"),
     path("inventory/recipe/<int:pk>/edit/", views.RecipeUpdateView.as_view(), name="recipe-edit"),
     path("inventory/recipe/<int:pk>/delete/", views.RecipeDeleteView.as_view(), name="recipe-delete"),

@@ -1,0 +1,23 @@
+{% extends "cafe/base.html" %}
+{% block title %}Batch recipe · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">STOCK CONTROL</p><h1>{% if made %}Edit batch recipe{% else %}Add batch recipe{% endif %}</h1><p class="muted">Example: 100 pcs frozen momo uses 1500 g flour and 2000 g chicken.</p></div></div>
+{% if not ingredients %}
+<div class="panel-card empty-state">Add your stock items first. <a class="text-link" href="{% url 'ingredient-add' %}">Add ingredient</a></div>
+{% else %}
+<form method="post" class="form-card assign-form" id="assignForm" data-max="{{ max_lines }}" data-currency="{{ cafe_brand.currency }}" data-cost-label="Cost of one batch">{% csrf_token %}
+  <div class="batch-head">
+    <label class="form-label">Item you make{% if made %}<input class="form-control" value="{{ made.name }}" disabled>{% else %}<select name="made" class="form-select" required><option value="">Choose item</option>{% for item in choices %}<option value="{{ item.pk }}"{% if chosen == item.pk|stringformat:"s" %} selected{% endif %}>{{ item.name }} ({{ item.unit }})</option>{% endfor %}</select>{% endif %}</label>
+    <label class="form-label">One batch makes{% if made %} ({{ made.unit }}){% endif %}<input type="number" name="batch_size" class="form-control" step="0.001" min="0.001" inputmode="decimal" placeholder="Such as 100" value="{{ size }}" required></label>
+  </div>
+  {% if not made %}<p class="form-text">Not in the list? <a class="text-link" href="{% url 'ingredient-add' %}">Add it as an ingredient</a> first, with stock 0.</p>{% endif %}
+  <p class="assign-cost mb-2">What goes into one batch</p>
+  <div id="assignRows">{% for row in rows %}{% include "cafe/includes/stock_assign_row.html" with hint="Used in one batch" %}{% endfor %}</div>
+  <button type="button" class="btn btn-outline-coffee" id="assignAdd"><i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Add item</button>
+  <p class="assign-cost" id="assignCost" role="status"></p>
+  <div class="d-flex gap-2 mt-4 form-actions"><a class="btn btn-light" href="{% url 'stock-make' %}">Cancel</a><button class="btn btn-coffee">Save</button></div>
+</form>
+<template id="assignRowTemplate">{% include "cafe/includes/stock_assign_row.html" with row=None hint="Used in one batch" %}</template>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% include "cafe/includes/stock_rows_script.html" %}{% endblock %}
