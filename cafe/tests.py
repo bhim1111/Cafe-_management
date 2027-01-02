@@ -5614,17 +5614,25 @@ class CustomerCreditBillingTests(TestCase):
         order, _thakali, _tea = self.two_item_order()  # 650
         self.client.force_login(self.cashier)
         url = reverse("order-discount", args=[order.pk])
-        for percent, amount in (("10", "65"), ("20", "130"), ("30", "195"), ("40", "260")):
+        for percent, amount in (("5", "32.50"), ("10", "65"), ("20", "130"), ("30", "195"), ("40", "260")):
             # What is typed in the amount box does not count when a percentage is tapped.
             self.client.post(url, {"percent": percent, "discount": "abc"})
             order.refresh_from_db()
             self.assertEqual(order.discount, Decimal(amount))
         self.assertEqual([c["percent"] for c in order.discount_choices if c["active"]], [40])
         self.assertContains(self.client.get(reverse("orders") + f"?order={order.pk}"), 'class="is-active" aria-pressed="true">40%')
+        self.assertFalse(order.has_amount_discount)
         for bad in ("50", "abc", "-10"):
             self.client.post(url, {"percent": bad})
         order.refresh_from_db()
         self.assertEqual(order.discount, Decimal("260"))
+        self.client.post(url, {"discount": "77"})
+        order.refresh_from_db()
+        self.assertTrue(order.has_amount_discount)
+        # Remove
+        self.client.post(url, {"percent": "0", "discount": "77"})
+        order.refresh_from_db()
+        self.assertEqual((order.discount, order.total), (Decimal("0"), Decimal("650")))
 
         # A free item from a reward is not discounted twice.
         Order.objects.filter(pk=order.pk).update(discount=Decimal("100"), reward_discount=Decimal("100"))

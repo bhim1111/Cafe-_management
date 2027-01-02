@@ -1163,6 +1163,17 @@
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
+  // "Amount" opens the box for typing a discount in rupees.
+  document.querySelectorAll("[data-discount-amount]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const box = button.closest("[data-payment-discount]");
+      const input = box.querySelector("[data-discount-input]");
+      box.querySelector(".payment-discount-row").hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      input.focus();
+      input.select();
+    });
+  });
   // A discount that was typed but not applied would be lost when payment is saved.
   document.addEventListener("submit", (event) => {
     if (!event.target.matches?.("[data-payment-form]")) return;

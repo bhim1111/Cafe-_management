@@ -669,7 +669,7 @@ class Order(TenantOwnedModel):
         """Discount given by staff, excluding points and stamp rewards."""
         return max(self.discount - self.loyalty_discount - self.reward_discount, Decimal("0"))
 
-    DISCOUNT_PERCENTS = (10, 20, 30, 40)
+    DISCOUNT_PERCENTS = (5, 10, 20, 30, 40)
 
     def percent_discount(self, percent):
         """A percentage of the items on the bill, after points and stamp rewards, before tax."""
@@ -684,6 +684,11 @@ class Order(TenantOwnedModel):
             {"percent": percent, "active": bool(given) and given == self.percent_discount(percent)}
             for percent in self.DISCOUNT_PERCENTS
         ]
+
+    @property
+    def has_amount_discount(self):
+        """Staff typed an amount instead of tapping one of the percentages."""
+        return bool(self.manual_discount) and not any(choice["active"] for choice in self.discount_choices)
 
     @property
     def short_number(self):
