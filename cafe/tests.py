@@ -2173,6 +2173,10 @@ class PageSmokeTests(TestCase):
             list(low_stock.context["ingredients"].values_list("name", flat=True)),
             ["Oat milk"],
         )
+        searched = self.client.get(reverse("inventory"), {"stock_status": "low_stock", "q": "mi<lk"})
+        self.assertContains(searched, 'id="stockSearch"')
+        self.assertContains(searched, 'value="mi&lt;lk"')
+        self.assertContains(searched, "data-stock-name=")
         in_stock = self.client.get(reverse("inventory"), {"stock_status": "in_stock"})
         self.assertEqual(
             list(in_stock.context["ingredients"].values_list("name", flat=True)),

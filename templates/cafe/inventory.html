@@ -4,9 +4,9 @@
 <div class="page-heading"><div><p class="eyebrow">STOCK CONTROL</p><h1>Inventory</h1><p class="muted">Track ingredients, stock movement and menu recipes.</p></div><div class="d-flex gap-2">{% if staff_role == 'admin' or staff_role == 'manager' %}<a href="{% url 'supplier-add' %}" class="btn btn-outline-coffee">Add supplier</a><a href="{% url 'recipe-add' %}" class="btn btn-outline-coffee">Add recipe</a><a href="{% url 'ingredient-add' %}" class="btn btn-coffee"><i class="fa-solid fa-plus me-2"></i>Add ingredient</a>{% endif %}</div></div>
 {% if low_stock_count %}<div class="alert alert-warning d-flex align-items-center justify-content-between gap-2 mb-3" role="status"><div><i class="fa-solid fa-triangle-exclamation me-1"></i><strong>Low stock alert:</strong> {% if low_stock_count == 1 %}1 active ingredient is at or below its reorder level.{% else %}{{ low_stock_count }} active ingredients are at or below their reorder levels.{% endif %} Review stock status below and replenish as needed.</div><a class="alert-link text-nowrap" href="{% url 'inventory' %}?stock_status=low_stock">Show low stock</a></div>{% endif %}
 <div class="row g-3 mb-3">
- <div class="col-xl-8"><div class="panel-card"><div class="panel-header flex-wrap gap-3"><div><h2>Ingredients</h2><p>Stock levels and reorder thresholds</p></div><form method="get" class="d-flex align-items-end gap-2"><label class="form-label mb-0"><span class="visually-hidden">Filter ingredients by stock status</span><select name="stock_status" class="form-select form-select-sm"><option value="all" {% if stock_filter == "all" %}selected{% endif %}>All stock</option><option value="low_stock" {% if stock_filter == "low_stock" %}selected{% endif %}>Low stock</option><option value="out_of_stock" {% if stock_filter == "out_of_stock" %}selected{% endif %}>Out of stock</option><option value="in_stock" {% if stock_filter == "in_stock" %}selected{% endif %}>In stock</option></select></label><button class="btn btn-sm btn-outline-coffee">Filter</button></form></div><div class="table-responsive"><table class="table data-table"><thead><tr><th>Ingredient</th><th>On hand</th><th>Reorder at</th><th>Unit cost</th><th>Stock status</th><th>Actions</th></tr></thead><tbody>
+ <div class="col-xl-8"><div class="panel-card"><div class="panel-header flex-wrap gap-3"><div><h2>Ingredients</h2><p>Stock levels and reorder thresholds</p></div><form method="get" class="stock-tools"><div class="search-wrap"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" id="stockSearch" class="form-control" value="{{ request.GET.q }}" placeholder="Search stock" aria-label="Search stock by ingredient name" autocomplete="off" enterkeyhint="search"></div><label class="form-label mb-0"><span class="visually-hidden">Filter ingredients by stock status</span><select name="stock_status" class="form-select form-select-sm"><option value="all" {% if stock_filter == "all" %}selected{% endif %}>All stock</option><option value="low_stock" {% if stock_filter == "low_stock" %}selected{% endif %}>Low stock</option><option value="out_of_stock" {% if stock_filter == "out_of_stock" %}selected{% endif %}>Out of stock</option><option value="in_stock" {% if stock_filter == "in_stock" %}selected{% endif %}>In stock</option></select></label><button class="btn btn-sm btn-outline-coffee">Filter</button></form></div><p class="stock-count" id="stockCount" role="status" hidden></p><div class="table-responsive"><table class="table data-table"><thead><tr><th>Ingredient</th><th>On hand</th><th>Reorder at</th><th>Unit cost</th><th>Stock status</th><th>Actions</th></tr></thead><tbody>
  {% for ingredient in ingredients %}
- <tr>
+ <tr data-stock-name="{{ ingredient.name }}">
   <td><strong>{{ ingredient.name }}</strong></td>
   <td>{{ ingredient.stock }} {{ ingredient.unit }}</td>
   <td>{{ ingredient.reorder_level }} {{ ingredient.unit }}</td>
@@ -21,4 +21,29 @@
 </div>
 <div class="row g-3"><div class="col-lg-6"><div class="panel-card"><div class="panel-header"><div><h2>Recipe usage</h2><p>Ingredients deducted per sold item</p></div></div><div class="table-responsive"><table class="table data-table"><thead><tr><th>Product</th><th>Ingredient</th><th>Qty / item</th><th></th></tr></thead><tbody>{% for recipe in recipes %}<tr><td>{{ recipe.product.name }}</td><td>{{ recipe.ingredient.name }}</td><td>{{ recipe.quantity }} {{ recipe.ingredient.unit }}</td><td>{% if staff_role == 'admin' or staff_role == 'manager' %}<a class="btn btn-sm btn-light me-1" href="{% url 'recipe-edit' recipe.pk %}">Edit</a><form method="post" action="{% url 'recipe-delete' recipe.pk %}" class="d-inline" onsubmit="return confirm('Remove this recipe line? Future sales will no longer deduct this ingredient.');">{% csrf_token %}<button class="btn btn-sm btn-light">Remove</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="4" class="empty-state">Add recipes to automatically deduct ingredients at checkout.</td></tr>{% endfor %}</tbody></table></div></div></div>
  <div class="col-lg-6"><div class="panel-card"><div class="panel-header"><div><h2>Recent movements</h2><p>Latest purchases, sales and adjustments</p></div></div><div class="table-responsive"><table class="table data-table"><thead><tr><th>Ingredient</th><th>Movement</th><th>Qty</th><th>Date</th></tr></thead><tbody>{% for movement in movements %}<tr><td>{{ movement.ingredient.name }}</td><td>{{ movement.get_kind_display }}</td><td>{{ movement.quantity }} {{ movement.ingredient.unit }}</td><td>{{ movement.created_at|date:"d M, g:i A" }}</td></tr>{% empty %}<tr><td colspan="4" class="empty-state">Stock movements show up as you adjust inventory or sell products.</td></tr>{% endfor %}</tbody></table></div></div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  // Search stock as you type. Every ingredient is already on the page.
+  const input = document.getElementById("stockSearch");
+  const rows = [...document.querySelectorAll("[data-stock-name]")];
+  const count = document.getElementById("stockCount");
+  if (!input) return;
+  const clean = (text) => text.normalize("NFC").toLowerCase();
+  const apply = () => {
+    const words = clean(input.value).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    rows.forEach((row) => {
+      const match = words.every((word) => clean(row.dataset.stockName).includes(word));
+      row.hidden = !match;
+      if (match) shown += 1;
+    });
+    count.hidden = !words.length || !rows.length;
+    count.textContent = shown ? `${shown} of ${rows.length} ingredients` : `No ingredient matches “${input.value.trim()}”.`;
+  };
+  input.addEventListener("input", apply);
+  apply();
+})();
+</script>
 {% endblock %}
