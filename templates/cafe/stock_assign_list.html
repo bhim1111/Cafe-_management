@@ -1,50 +1,62 @@
 {% extends "cafe/base.html" %}
-{% block title %}Assign stock · {{ cafe_brand.name }}{% endblock %}
+{% block title %}Assigned stock · {{ cafe_brand.name }}{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">STOCK CONTROL</p><h1>Assign stock</h1><p class="muted">Choose what each menu item uses. Every sale then takes it from your stock.</p></div><a class="btn btn-light" href="{% url 'inventory' %}">Back to inventory</a></div>
-{% if not has_ingredients %}<div class="alert alert-warning">Add your ingredients first, then assign them to menu items. <a class="alert-link" href="{% url 'ingredient-add' %}">Add ingredient</a></div>{% endif %}
-<div class="panel-card">
-  <div class="panel-header flex-wrap gap-3">
-    <div><h2>Menu items</h2><p>{{ assigned_count }} of {{ products|length }} have stock assigned</p></div>
-    <div class="stock-tools">
-      <div class="search-wrap"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="assignSearch" class="form-control" placeholder="Search menu" aria-label="Search menu items" autocomplete="off" enterkeyhint="search"></div>
-      <select id="assignFilter" class="form-select form-select-sm" aria-label="Show items"><option value="all">All items</option><option value="no">Not assigned</option><option value="yes">Assigned</option></select>
+<div class="page-heading"><div><p class="eyebrow">STOCK CONTROL</p><h1>Inventory</h1><p class="muted">Menu items that take stock each time they are sold.</p></div></div>
+{% include "cafe/includes/stock_tabs.html" with tab="assigned" %}
+<div class="assign-bar">
+  <div class="search-wrap"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="assignSearch" class="form-control" placeholder="Search" aria-label="Search assigned menu items" autocomplete="off" enterkeyhint="search"></div>
+  <a class="btn btn-coffee" href="{% url 'stock-assign-add' %}"><i class="fa-solid fa-box-archive me-2" aria-hidden="true"></i>Assign stock</a>
+</div>
+<div class="assign-grid">
+  {% for product in products %}
+  <article class="assign-card" data-assign-name="{{ product.name }}{% for line in product.stock_lines %} {{ line.ingredient.name }}{% endfor %}">
+    <div class="assign-card-head"><strong>{{ product.name }}</strong>
+      <div class="assign-actions">
+        <button type="button" class="btn btn-outline-coffee" data-bs-toggle="collapse" data-bs-target="#assigned{{ product.pk }}" aria-expanded="false" aria-controls="assigned{{ product.pk }}" aria-label="View stock for {{ product.name }}"><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
+        <a class="btn btn-outline-coffee" href="{% url 'stock-assign-item' product.pk %}" aria-label="Edit stock for {{ product.name }}"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
+        <form method="post" action="{% url 'stock-assign-delete' product.pk %}" onsubmit="return confirm('Remove the stock assigned to {{ product.name|escapejs }}? The menu item stays, but sales will no longer take stock.');">{% csrf_token %}<button class="btn btn-outline-danger" aria-label="Remove stock assigned to {{ product.name }}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></form>
+      </div>
     </div>
-  </div>
-  <p class="stock-count" id="assignCount" role="status" hidden></p>
-  <div class="assign-list">
-    {% for product in products %}
-    <a class="assign-item" href="{% url 'stock-assign-item' product.pk %}" data-assign-name="{{ product.name }} {{ product.category.name }}" data-assigned="{% if product.stock_lines %}yes{% else %}no{% endif %}">
-      <span class="assign-main"><strong>{{ product.name }}</strong><small>{{ product.category.name }}</small>
-        <small>{% for line in product.stock_lines %}{{ line.ingredient.name }} {{ line.quantity.normalize }} {{ line.ingredient.unit }}{% if not forloop.last %}, {% endif %}{% empty %}No stock assigned{% endfor %}</small></span>
-      <span class="assign-side">{% if product.stock_lines %}<span class="status {% if product.can_make %}status-ready{% else %}status-cancelled{% endif %}">Can make {{ product.can_make }}</span><small>Cost {{ cafe_brand.currency }} {{ product.stock_cost|floatformat:2 }}</small>{% else %}<span class="btn btn-sm btn-outline-coffee">Assign</span>{% endif %}</span>
-    </a>
-    {% empty %}<div class="empty-state">No menu items on sale. Add products first.</div>{% endfor %}
-  </div>
+    <p>Inventory items: {{ product.stock_lines|length }}{% if not product.is_available %} · not on sale{% endif %}</p>
+    <div class="collapse assign-detail" id="assigned{{ product.pk }}"><ul>{% for line in product.stock_lines %}<li><span>{{ line.ingredient.name }}</span><b>{{ line.quantity.normalize }} {{ line.ingredient.unit }}</b></li>{% endfor %}<li><span>Stock cost for one</span><b>{{ cafe_brand.currency }} {{ product.stock_cost|floatformat:2 }}</b></li><li><span>Stock left</span><b class="{% if not product.can_make %}text-danger{% endif %}">Can make {{ product.can_make }}</b></li></ul></div>
+  </article>
+  {% endfor %}
+</div>
+{% if not products %}<div class="panel-card empty-state">No stock assigned yet. Press Assign stock to link a menu item to your inventory.</div>{% endif %}
+<p class="empty-state" id="assignNone" role="status" hidden>No menu item matches.</p>
+<div class="assign-pages" id="assignPages" hidden>
+  <span id="assignRange" role="status"></span>
+  <div><label for="assignSize">Per page</label><select id="assignSize" class="form-select form-select-sm"><option>12</option><option>24</option><option>48</option></select>
+  <button type="button" class="btn btn-light" id="assignPrev" aria-label="Previous page">←</button><span id="assignPage"></span><button type="button" class="btn btn-light" id="assignNext" aria-label="Next page">→</button></div>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
 (() => {
-  const input = document.getElementById("assignSearch");
-  const filter = document.getElementById("assignFilter");
-  const count = document.getElementById("assignCount");
-  const items = [...document.querySelectorAll("[data-assign-name]")];
+  const byId = (id) => document.getElementById(id);
+  const input = byId("assignSearch");
+  const cards = [...document.querySelectorAll("[data-assign-name]")];
   const clean = (text) => text.normalize("NFC").toLowerCase();
+  let page = 1;
   const apply = () => {
     const words = clean(input.value).split(/\s+/).filter(Boolean);
-    let shown = 0;
-    items.forEach((item) => {
-      const match = (filter.value === "all" || item.dataset.assigned === filter.value)
-        && words.every((word) => clean(item.dataset.assignName).includes(word));
-      item.hidden = !match;
-      if (match) shown += 1;
-    });
-    count.hidden = !items.length || (!words.length && filter.value === "all");
-    count.textContent = shown ? `${shown} of ${items.length} items` : "No menu item matches.";
+    const found = cards.filter((card) => words.every((word) => clean(card.dataset.assignName).includes(word)));
+    const size = Number(byId("assignSize").value);
+    const pages = Math.max(1, Math.ceil(found.length / size));
+    page = Math.min(Math.max(page, 1), pages);
+    const shown = new Set(found.slice((page - 1) * size, page * size));
+    cards.forEach((card) => { card.hidden = !shown.has(card); });
+    byId("assignNone").hidden = !cards.length || found.length > 0;
+    byId("assignPages").hidden = !found.length;
+    byId("assignRange").textContent = `${(page - 1) * size + 1}–${(page - 1) * size + shown.size} of ${found.length}`;
+    byId("assignPage").textContent = `${page} / ${pages}`;
+    byId("assignPrev").disabled = page === 1;
+    byId("assignNext").disabled = page === pages;
   };
-  input.addEventListener("input", apply);
-  filter.addEventListener("change", apply);
+  input.addEventListener("input", () => { page = 1; apply(); });
+  byId("assignSize").addEventListener("change", () => { page = 1; apply(); });
+  byId("assignPrev").addEventListener("click", () => { page -= 1; apply(); });
+  byId("assignNext").addEventListener("click", () => { page += 1; apply(); });
   apply();
 })();
 </script>

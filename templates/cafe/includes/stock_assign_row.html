@@ -1,5 +1,5 @@
 <div class="assign-row">
-  <select name="ingredient" class="form-select" aria-label="Ingredient"><option value="">Choose ingredient</option>{% for item in ingredients %}<option value="{{ item.pk }}" data-unit="{{ item.unit }}" data-cost="{{ item.unit_cost|stringformat:'s' }}"{% if row and row.ingredient_id == item.pk|stringformat:'s' %} selected{% endif %}>{{ item.name }}{% if not item.is_active %} (archived){% endif %}</option>{% endfor %}</select>
-  <div class="assign-qty"><input type="number" name="quantity" class="form-control" step="0.001" min="0.001" inputmode="decimal" placeholder="Amount" aria-label="Amount used by one item" value="{{ row.quantity|default:'' }}"><span data-row-unit></span></div>
-  <button type="button" class="btn btn-light text-danger" data-remove aria-label="Remove this ingredient"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+  <label class="form-label">Inventory item<select name="ingredient" class="form-select"><option value="">Choose inventory item</option>{% for item in ingredients %}<option value="{{ item.pk }}" data-unit="{{ item.unit }}" data-cost="{{ item.unit_cost|stringformat:'s' }}"{% if row and row.ingredient_id == item.pk|stringformat:'s' %} selected{% endif %}>{{ item.name }}{% if not item.is_active %} (archived){% endif %}</option>{% endfor %}</select></label>
+  <label class="form-label">Quantity <span data-row-unit></span><input type="number" name="quantity" class="form-control" step="0.001" min="0.001" inputmode="decimal" placeholder="Used by one item" value="{{ row.quantity|default:'' }}"></label>
+  <button type="button" class="btn btn-light text-danger" data-remove aria-label="Remove this inventory item"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
 </div>

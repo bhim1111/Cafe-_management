@@ -1,0 +1,1 @@
+<nav class="stock-tabs" aria-label="Inventory pages"><a href="{% url 'inventory' %}"{% if tab == "stock" %} class="active" aria-current="page"{% endif %}>Stock list</a><a href="{% url 'stock-assign' %}"{% if tab == "assigned" %} class="active" aria-current="page"{% endif %}>Assigned stock</a></nav>

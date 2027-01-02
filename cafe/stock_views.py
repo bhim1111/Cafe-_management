@@ -61,72 +61,96 @@ def parse_lines(ingredient_ids, quantities, allowed):
 
 
 class StockAssignListView(ManagerRequiredMixin, TemplateView):
+    """The "Assigned stock" tab: every menu item that uses stock."""
+
     template_name = "cafe/stock_assign_list.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        products = [
-            stock_summary(product)
-            for product in _with_stock(Product.objects.filter(is_available=True, category__is_active=True))
-        ]
-        context.update(
-            products=products,
-            assigned_count=sum(1 for product in products if product.stock_lines),
-            has_ingredients=Ingredient.objects.filter(is_active=True).exists(),
-        )
+        products = Product.objects.filter(recipe__isnull=False).distinct().order_by("name", "pk")
+        context["products"] = [stock_summary(product) for product in _with_stock(products)]
         return context
 
 
 class StockAssignView(ManagerRequiredMixin, View):
+    """Assign stock to a menu item (no pk: choose the item first), or change what it uses."""
+
     template_name = "cafe/stock_assign.html"
 
     def ingredients(self, product):
         """Active ingredients, plus archived ones this item already uses."""
-        return list(Ingredient.objects.filter(Q(is_active=True) | Q(recipes__product=product)).distinct())
+        wanted = Q(is_active=True)
+        if product:
+            wanted |= Q(recipes__product=product)
+        return list(Ingredient.objects.filter(wanted).distinct())
 
-    def page(self, request, product, rows, status=200):
+    def unassigned(self):
+        return Product.objects.filter(
+            is_available=True, category__is_active=True, recipe__isnull=True
+        ).select_related("category")
+
+    def page(self, request, product, rows, status=200, chosen=""):
         return render(
             request,
             self.template_name,
             {
-                "product": stock_summary(product),
+                "product": product,
+                "products": [] if product else self.unassigned(),
+                "chosen": chosen,
                 "rows": rows,
                 "ingredients": self.ingredients(product),
-                "sizes": ProductVariant.objects.filter(product=product, is_available=True),
+                "sizes": ProductVariant.objects.filter(product=product, is_available=True) if product else [],
                 "max_lines": MAX_LINES,
             },
             status=status,
         )
 
-    def get(self, request, pk):
-        product = get_object_or_404(_with_stock(Product.objects.all()), pk=pk)
+    def get(self, request, pk=None):
+        product = get_object_or_404(_with_stock(Product.objects.all()), pk=pk) if pk else None
         rows = [
             {"ingredient_id": str(line.ingredient_id), "quantity": format(line.quantity.normalize(), "f")}
-            for line in product.recipe.all()
+            for line in (product.recipe.all() if product else [])
         ]
         return self.page(request, product, rows or [{"ingredient_id": "", "quantity": ""}])
 
-    def post(self, request, pk):
-        product = get_object_or_404(_with_stock(Product.objects.all()), pk=pk)
+    def post(self, request, pk=None):
+        editing = get_object_or_404(_with_stock(Product.objects.all()), pk=pk) if pk else None
         ids, quantities = request.POST.getlist("ingredient"), request.POST.getlist("quantity")
+        chosen = request.POST.get("product", "")
         try:
-            lines = parse_lines(ids, quantities, {str(item.pk): item for item in self.ingredients(product)})
+            product = editing
+            if product is None:
+                product = {str(item.pk): item for item in self.unassigned()}.get(chosen)
+                if product is None:
+                    raise ValidationError("Choose a menu item that has no stock assigned yet.")
+            lines = parse_lines(ids, quantities, {str(item.pk): item for item in self.ingredients(editing)})
+            if not lines:
+                raise ValidationError("Choose at least one inventory item and its quantity.")
+            with transaction.atomic():
+                # One save at a time per item, so two managers cannot mix their lists.
+                Product.objects.select_for_update().get(pk=product.pk)
+                if editing is None and Recipe.objects.filter(product=product).exists():
+                    raise ValidationError(f"Stock was just assigned to {product.name}. Edit it from the list.")
+                Recipe.objects.filter(product=product).exclude(
+                    ingredient_id__in=[ingredient.pk for ingredient, _ in lines]
+                ).delete()
+                for ingredient, quantity in lines:
+                    Recipe.objects.update_or_create(
+                        product=product, ingredient=ingredient, defaults={"quantity": quantity}
+                    )
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
             rows = [{"ingredient_id": a, "quantity": b} for a, b in zip(ids, quantities)][:MAX_LINES]
-            return self.page(request, product, rows, status=400)
-        with transaction.atomic():
-            # One save at a time per item, so two managers cannot mix their lists.
-            Product.objects.select_for_update().get(pk=product.pk)
-            Recipe.objects.filter(product=product).exclude(
-                ingredient_id__in=[ingredient.pk for ingredient, _ in lines]
-            ).delete()
-            for ingredient, quantity in lines:
-                Recipe.objects.update_or_create(
-                    product=product, ingredient=ingredient, defaults={"quantity": quantity}
-                )
-        if lines:
-            messages.success(request, f"Stock assigned to {product.name}. Each sale now takes it from your stock.")
-        else:
-            messages.success(request, f"{product.name} no longer uses stock.")
+            return self.page(request, editing, rows or [{"ingredient_id": "", "quantity": ""}], 400, chosen)
+        messages.success(request, f"Stock assigned to {product.name}. Each sale now takes it from your stock.")
+        return redirect("stock-assign")
+
+
+class StockAssignDeleteView(ManagerRequiredMixin, View):
+    """Stop a menu item using stock. The item, the ingredients and past sales all stay."""
+
+    def post(self, request, pk):
+        product = get_object_or_404(Product, pk=pk)
+        Recipe.objects.filter(product=product).delete()
+        messages.success(request, f"{product.name} no longer uses stock.")
         return redirect("stock-assign")

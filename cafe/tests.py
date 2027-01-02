@@ -6118,14 +6118,31 @@ class StockAssignTests(TestCase):
         self.assertRedirects(self.assign((self.milk.pk, "100"), (self.leaf.pk, "2.5"), ("", "")), reverse("stock-assign"))
         self.assertEqual(self.lines(), {self.milk.pk: Decimal("100"), self.leaf.pk: Decimal("2.5")})
         page = self.client.get(reverse("stock-assign"))
-        self.assertContains(page, "Assign milk 100 ml")
+        self.assertContains(page, "Inventory items: 2")
+        self.assertContains(page, "100 ml")
         self.assertContains(page, "Can make 10")
         self.assertContains(page, "12.50")
         self.assertContains(self.client.get(self.url), 'value="2.5"')
         self.assign((self.leaf.pk, "3"))
         self.assertEqual(self.lines(), {self.leaf.pk: Decimal("3")})
-        self.assign()
+        self.assertEqual(self.assign().status_code, 400)
+        self.client.post(reverse("stock-assign-delete", args=[self.tea.pk]))
         self.assertEqual(self.lines(), {})
+        self.assertTrue(Product.objects.filter(pk=self.tea.pk).exists())
+
+    def test_assign_from_the_form_by_choosing_a_menu_item(self):
+        add = reverse("stock-assign-add")
+        self.assertContains(self.client.get(add), "Milk tea")
+        data = {"product": self.tea.pk, "ingredient": [self.milk.pk], "quantity": ["100"]}
+        self.assertEqual(self.client.post(add, {**data, "product": ""}).status_code, 400)
+        self.assertEqual(self.client.post(add, {**data, "ingredient": [""], "quantity": [""]}).status_code, 400)
+        self.assertEqual(self.lines(), {})
+        self.assertRedirects(self.client.post(add, data), reverse("stock-assign"))
+        self.assertEqual(self.lines(), {self.milk.pk: Decimal("100")})
+        # Already assigned: not offered again, and never replaced from this form.
+        self.assertNotContains(self.client.get(add), "Milk tea")
+        self.assertEqual(self.client.post(add, {**data, "quantity": ["5"]}).status_code, 400)
+        self.assertEqual(self.lines(), {self.milk.pk: Decimal("100")})
 
     def test_a_sale_takes_the_assigned_stock(self):
         self.assign((self.milk.pk, "100"), (self.leaf.pk, "2"))
@@ -6160,6 +6177,8 @@ class StockAssignTests(TestCase):
         self.client.force_login(self.cashier)
         self.assertEqual(self.client.get(reverse("stock-assign")).status_code, 403)
         self.assertEqual(self.assign((self.milk.pk, "1")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("stock-assign-add")).status_code, 403)
+        self.assertEqual(self.client.post(reverse("stock-assign-delete", args=[self.tea.pk])).status_code, 403)
         self.assertEqual(self.lines(), {})
 
     def purchase(self, **extra):
