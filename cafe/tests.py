@@ -6426,3 +6426,107 @@ class LiveSearchTests(TestCase):
         self.assertContains(
             self.client.get(back), f'class="collapse category-items show" id="categoryItems{self.category.pk}"'
         )
+
+
+class CategoryReportTests(TestCase):
+    """Reports: every item sold, with a separate report for each category."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        CafeSettings.objects.update(tax_rate=Decimal("10"))
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="category-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = user_model.objects.create_user(username="category-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        self.food = Category.objects.create(name="Hot food: momo/rice")
+        self.drinks = Category.objects.create(name="Cold drinks")
+        self.momo = Product.objects.create(category=self.food, name="Momo", price=Decimal("100"))
+        self.half = ProductVariant.objects.create(product=self.momo, name="Half", price=Decimal("60"))
+        self.full = ProductVariant.objects.create(product=self.momo, name="Full", price=Decimal("100"))
+        self.coke = Product.objects.create(category=self.drinks, name="=1+1 Coke", price=Decimal("50"))
+        self.client.force_login(self.manager)
+        self.url = reverse("category-report")
+
+    def sell(self, *lines, paid=True, discount="0"):
+        common = {
+            "cart": [
+                {"product_id": product.pk, "variant_id": size.pk if size else None, "quantity": quantity}
+                for product, size, quantity in lines
+            ],
+            "order_type": Order.Type.TAKEAWAY, "discount": discount, "notes": "", "staff": self.manager,
+        }
+        if not paid:
+            return create_order_for_later_payment(**common)
+        return create_paid_order(**common, payment_method=Payment.Method.CARD, amount_received="0")
+
+    def sell_usual(self):
+        self.sell((self.momo, self.half, 2), (self.coke, None, 1), discount="20")
+        self.sell((self.momo, self.full, 1), (self.momo, self.half, 1))
+        self.sell((self.coke, None, 9), paid=False)
+        cancelled = self.sell((self.coke, None, 5), paid=False)
+        change_order_status(cancelled, Order.Status.CANCELLED)
+        old = self.sell((self.coke, None, 7))
+        Order.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=1))
+
+    def test_items_are_grouped_by_category_and_match_revenue(self):
+        self.sell_usual()
+        page = self.client.get(self.url)
+        food, drinks = page.context["categories"]
+        self.assertEqual((food["name"], food["units"], food["total"]), ("Hot food: momo/rice", 4, Decimal("280")))
+        self.assertEqual(
+            [(row["size"], row["units"], row["total"]) for row in food["rows"]],
+            [("Half", 3, Decimal("180")), ("Full", 1, Decimal("100"))],
+        )
+        self.assertEqual((drinks["units"], drinks["total"]), (1, Decimal("50")))
+        bill = page.context["bill"]
+        self.assertEqual((bill["items"], bill["discount"], bill["tax"]), (Decimal("330"), Decimal("20"), Decimal("31")))
+        self.assertEqual(bill["revenue"], self.client.get(reverse("reports")).context["revenue"])
+        self.assertContains(page, "1 unpaid order not included")
+        yesterday = self.client.get(self.url, {"period": "yesterday"})
+        self.assertEqual([group["units"] for group in yesterday.context["categories"]], [7])
+
+    def test_one_category_on_its_own(self):
+        self.sell_usual()
+        page = self.client.get(self.url, {"category": self.drinks.pk})
+        self.assertContains(page, "Cold drinks sales")
+        self.assertContains(page, "=1+1 Coke")
+        self.assertNotContains(page, "<strong>Momo</strong>")
+        for bad in ("abc", "999999", ""):
+            self.assertIsNone(self.client.get(self.url, {"category": bad}).context["chosen"])
+        self.assertContains(self.client.get(self.url, {"period": "custom", "from": "2020-01-01", "to": "2020-01-01"}), "Nothing sold")
+
+    def test_excel_has_a_sheet_for_each_category(self):
+        from io import BytesIO
+
+        from openpyxl import load_workbook
+
+        self.sell_usual()
+        excel = reverse("category-report-excel")
+        book = load_workbook(BytesIO(self.client.get(excel).content))
+        self.assertEqual(book.sheetnames, ["All categories", "Hot food  momo rice", "Cold drinks"])
+        food = [[cell.value for cell in row][:4] for row in book["Hot food  momo rice"].iter_rows(min_row=5)]
+        self.assertEqual(food, [["Momo", "Half", 3, 180], ["Momo", "Full", 1, 100], ["Total", None, 4, 280]])
+        self.assertEqual((book["Cold drinks"]["A5"].value, book["Cold drinks"]["A5"].data_type), ("=1+1 Coke", "s"))
+        one = self.client.get(excel, {"category": self.drinks.pk})
+        self.assertIn("sales-cold-drinks-", one["Content-Disposition"])
+        self.assertEqual(load_workbook(BytesIO(one.content)).sheetnames, ["Cold drinks"])
+        empty = self.client.get(excel, {"period": "custom", "from": "2020-01-01", "to": "2020-01-01"})
+        self.assertEqual(load_workbook(BytesIO(empty.content)).sheetnames, ["All categories"])
+
+    def test_only_managers_and_only_this_cafe(self):
+        from .category_report import category_sales
+
+        self.sell_usual()
+        other = Restaurant.objects.create(name="Category other cafe", slug="category-other-cafe")
+        with restaurant_context(other.pk):
+            self.assertEqual(category_sales(timezone.localdate() - timedelta(days=5), timezone.localdate()), [])
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.get(reverse("category-report-excel")).status_code, 403)

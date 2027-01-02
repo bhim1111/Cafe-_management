@@ -884,3 +884,10 @@ kbd{font-family:inherit;font-size:11px;background:#f6f3f1;color:#5c4a52;border:1
 .category-items li small{font-size:12px;color:var(--muted)}
 .category-items li .btn{flex:none}
 .category-none{color:var(--muted);font-size:13px}
+/* Sales by category */
+.report-presets.category-tabs{margin-bottom:14px}
+.category-print-title,.category-share-short{display:none}
+@media screen and (max-width:575px){.category-share-long{display:none}.category-share-short{display:inline}}
+.category-total{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+.category-total strong{font-size:17px}
+@media print{.category-report{break-inside:avoid-page;box-shadow:none}.category-heading{display:none!important}.category-print-title{display:block;margin-bottom:10px}.category-print-title strong,.category-print-title span{display:block}.category-print-title span{font-size:20px;font-weight:700}}

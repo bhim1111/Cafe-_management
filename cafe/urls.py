@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import billing
-from . import batch_views, hr_views, loyalty_views, owner_views, portal_views, search_views, stock_views, views
+from . import batch_views, category_report, hr_views, loyalty_views, owner_views, portal_views, search_views, stock_views, views
 
 urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
@@ -158,6 +158,8 @@ urlpatterns = [
     path("customers/<int:pk>/credit/limit/", views.CustomerCreditLimitView.as_view(), name="customer-credit-limit"),
     path("credits/", views.CreditManagementView.as_view(), name="credits"),
     path("credits/<int:pk>/adjust/", views.CreditAdjustmentView.as_view(), name="credit-adjustment"),
+    path("reports/categories/", category_report.CategoryReportView.as_view(), name="category-report"),
+    path("reports/categories.xlsx", category_report.CategoryReportExcelView.as_view(), name="category-report-excel"),
     path("reports/", views.ReportsView.as_view(), name="reports"),
     path("cash-closing/", views.DailyCashClosingView.as_view(), name="cash-closing"),
     path("settings/", views.SettingsView.as_view(), name="settings"),

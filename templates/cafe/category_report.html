@@ -1,0 +1,49 @@
+{% extends "cafe/base.html" %}
+{% block title %}{% if chosen %}{{ chosen.name }} sales{% else %}Sales by category{% endif %} · {{ cafe_brand.name }}{% endblock %}
+{% block breadcrumb %}Workspace <span>/</span> <b class="crumb-page">Reports</b>{% endblock %}
+{% block content %}
+<style>@media print{@page{size:A4;margin:12mm}}</style>
+<div class="category-print-title" aria-hidden="true"><strong>{{ cafe_brand.name }}</strong><span>{% if chosen %}{{ chosen.name }} sales{% else %}Sales by category{% endif %}</span></div>
+<div class="page-heading category-heading">
+  <div><p class="eyebrow">BUSINESS INSIGHTS</p><h1>{% if chosen %}{{ chosen.name }} sales{% else %}Sales by category{% endif %}</h1><p class="muted">Every item sold, with a separate report for each category.</p></div>
+  {% if categories %}<div class="d-flex gap-2 flex-wrap no-print"><button type="button" class="btn btn-light" onclick="window.print()"><i class="fa-solid fa-print me-1" aria-hidden="true"></i> Print</button><a class="btn btn-coffee" download href="{% url 'category-report-excel' %}?{{ dates_query }}{% if chosen %}&amp;category={{ chosen.id }}{% endif %}"><i class="fa-solid fa-file-excel me-1" aria-hidden="true"></i> Excel</a></div>{% endif %}
+</div>
+{% include "cafe/includes/report_tabs.html" with tab="category" %}
+<div class="panel-card report-filter no-print">
+  <nav class="report-presets" aria-label="Quick periods">
+    {% for key, label in presets %}<a href="?period={{ key }}{% if chosen %}&amp;category={{ chosen.id }}{% endif %}" class="report-preset{% if period == key %} active{% endif %}"{% if period == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+  <form method="get" class="report-custom">
+    <input type="hidden" name="period" value="custom">{% if chosen %}<input type="hidden" name="category" value="{{ chosen.id }}">{% endif %}
+    <label class="report-date"><span>From</span><input type="date" class="form-control" name="from" value="{{ start_date|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required aria-label="From date"></label>
+    <span class="report-date-sep" aria-hidden="true"><i class="fa-solid fa-arrow-right"></i></span>
+    <label class="report-date"><span>To</span><input type="date" class="form-control" name="to" value="{{ end_date|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required aria-label="To date"></label>
+    <button class="btn btn-coffee">View report</button>
+  </form>
+</div>
+<div class="report-range"><i class="fa-regular fa-calendar"></i><strong>{% if start_date == end_date %}{{ start_date|date:"l, d M Y" }}{% else %}{{ start_date|date:"d M Y" }} — {{ end_date|date:"d M Y" }}{% endif %}</strong></div>
+{% if range_note %}<div class="alert alert-warning py-2"><i class="fa-solid fa-circle-info me-1"></i> {{ range_note }}</div>{% endif %}
+{% if categories %}
+<nav class="report-presets category-tabs no-print" aria-label="Choose a category">
+  <a class="report-preset{% if not chosen %} active{% endif %}"{% if not chosen %} aria-current="true"{% endif %} href="?{{ dates_query }}">All categories</a>{% for group in categories %}<a class="report-preset{% if chosen.id == group.id %} active{% endif %}"{% if chosen.id == group.id %} aria-current="true"{% endif %} href="?{{ dates_query }}&amp;category={{ group.id }}">{{ group.name }}</a>{% endfor %}
+</nav>
+{% include "cafe/includes/live_search.html" with target=".category-report tbody > tr" label="Search items sold" %}
+{% for group in shown %}
+<section class="panel-card mb-3 category-report">
+  <div class="panel-header"><div><h2>{{ group.name }}</h2><p>{{ group.units }} sold · {{ group.share }}% of all sales</p></div><div class="category-total"><strong>{{ cafe_brand.currency }} {{ group.total|floatformat:2 }}</strong>{% if not chosen %}<a class="text-link no-print" href="?{{ dates_query }}&amp;category={{ group.id }}">Separate report</a>{% endif %}</div></div>
+  <div class="table-responsive"><table class="table data-table"><thead><tr><th>Item</th><th class="text-end">Sold</th><th class="text-end">Sales</th><th class="text-end"><span class="category-share-long">% of category</span><span class="category-share-short">%</span></th></tr></thead>
+    <tbody>{% for row in group.rows %}<tr><td><strong>{{ row.name }}</strong>{% if row.size %} <span class="muted">({{ row.size }})</span>{% endif %}</td><td class="text-end">{{ row.units }}</td><td class="text-end text-nowrap">{{ cafe_brand.currency }} {{ row.total|floatformat:2 }}</td><td class="text-end">{{ row.share }}%</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endfor %}
+{% if not chosen %}
+<section class="panel-card category-bill"><div class="panel-header"><div><h2>All categories together</h2><p>How item sales become your revenue</p></div></div>
+  <div class="payment-breakdown"><span>Item sales <small>{{ item_units }} items on {{ bill.count }} paid order{{ bill.count|pluralize }}</small></span><strong>{{ cafe_brand.currency }} {{ bill.items|floatformat:2 }}</strong></div>
+  {% if bill.discount %}<div class="payment-breakdown"><span>Discounts and rewards</span><strong>− {{ cafe_brand.currency }} {{ bill.discount|floatformat:2 }}</strong></div>{% endif %}
+  {% if bill.tax %}<div class="payment-breakdown"><span>Tax</span><strong>+ {{ cafe_brand.currency }} {{ bill.tax|floatformat:2 }}</strong></div>{% endif %}
+  {% if bill.refunds %}<div class="payment-breakdown"><span>Refunds</span><strong>− {{ cafe_brand.currency }} {{ bill.refunds|floatformat:2 }}</strong></div>{% endif %}
+  <div class="payment-breakdown"><span><b>Revenue</b></span><strong>{{ cafe_brand.currency }} {{ bill.revenue|floatformat:2 }}</strong></div>
+</section>
+{% endif %}
+<p class="muted mt-3">Counts paid orders only.{% if bill.unpaid %} {{ bill.unpaid }} unpaid order{{ bill.unpaid|pluralize }} not included yet.{% endif %} Refunded items stay in the sold count.</p>
+{% else %}<div class="panel-card empty-state">Nothing sold and paid in this period.{% if bill.unpaid %} {{ bill.unpaid }} order{{ bill.unpaid|pluralize }} still unpaid.{% endif %}</div>{% endif %}
+{% endblock %}
