@@ -20,7 +20,7 @@ from django.conf import settings
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from PIL import Image
 
 from .models import (
@@ -1918,6 +1918,61 @@ class PageSmokeTests(TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertContains(invalid, "valid numeric price", status_code=400)
         self.assertEqual(Product.objects.count(), 2)
+
+    def export_menu_items(self):
+        bakery = Category.objects.create(name="Bakery")
+        bread = Product.objects.create(category=bakery, name="Brown bread", price=Decimal("60"))
+        for position, (size, price) in enumerate((("Small", "60"), ("Big", "120"))):
+            ProductVariant.objects.create(product=bread, name=size, price=Decimal(price), sort_order=position)
+        Product.objects.create(category=bakery, name="=1+1", price=Decimal("99.50"), description="Line one\nline two")
+        Product.objects.create(category=bakery, name="मःम", price=Decimal("150"))
+        Product.objects.create(category=bakery, name="Old cake", price=Decimal("10"), is_available=False)
+
+    def test_menu_exports_to_excel_and_imports_again(self):
+        self.export_menu_items()
+        response = self.client.get(reverse("menu-export-excel"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(".xlsx", response["Content-Disposition"])
+        sheet = load_workbook(BytesIO(response.content)).active
+        rows = [row[:4] for row in sheet.iter_rows(values_only=True)]
+        self.assertEqual(rows[0], ("Category", "Item", "Size", "Price"))
+        self.assertCountEqual(
+            rows[1:],
+            [
+                ("Bakery", "=1+1", None, 99.5),
+                ("Bakery", "Brown bread", "Small", 60),
+                ("Bakery", "Brown bread", "Big", 120),
+                ("Bakery", "मःम", None, 150),
+            ],
+        )
+        self.assertNotIn("f", {cell.data_type for row in sheet for cell in row})
+
+        # The same file goes back through the import: all there, then the full menu in an empty cafe.
+        upload = lambda: self.client.post(
+            reverse("menu-import"), {"menu_file": SimpleUploadedFile("menu.xlsx", response.content)}
+        )
+        self.assertTrue(all(item["already_exists"] for item in upload().context["items"]))
+        Product.objects.all().delete()
+        self.client.post(reverse("menu-import"), {"action": "confirm", "token": upload().context["token"]})
+        self.assertEqual(Product.objects.count(), 3)
+        bread = Product.objects.get(name="Brown bread")
+        self.assertEqual([(v.name, v.price) for v in bread.variants.all()], [("Small", Decimal("60")), ("Big", Decimal("120"))])
+
+    def test_menu_exports_to_pdf(self):
+        self.export_menu_items()
+        response = self.client.get(reverse("menu-export-pdf"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response.content.startswith(b"%PDF"))
+        page = self.client.get(reverse("products"))
+        self.assertContains(page, reverse("menu-export-excel"))
+        self.assertContains(page, reverse("menu-export-pdf"))
+
+    def test_menu_export_needs_items_and_a_manager(self):
+        self.assertRedirects(self.client.get(reverse("menu-export-pdf")), reverse("products"))
+        self.client.force_login(get_user_model().objects.create_user(username="export-cashier", password="long-safe-password"))
+        for name in ("menu-export-excel", "menu-export-pdf"):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 403)
 
     def test_cashier_cannot_import_menu(self):
         self.client.force_login(

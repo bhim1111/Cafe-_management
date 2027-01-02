@@ -77,7 +77,7 @@ from .models import (
     StaffProfile,
     Supplier,
 )
-from . import loyalty, product_sizes
+from . import loyalty, menu_export, product_sizes
 from .loyalty_payloads import loyalty_rules_payload
 from .refunds import can_refund, refundable_items, refunds_between
 from .services import (
@@ -980,6 +980,27 @@ class CombineSizesView(ManagerRequiredMixin, View):
             + (f" Archived {archived} old item{'s' if archived != 1 else ''} kept for past orders." if archived else ""),
         )
         return redirect("products")
+
+
+class MenuExportView(ManagerRequiredMixin, View):
+    """Download everything on sale as an Excel file or a printable PDF menu."""
+
+    def get(self, request, file_type):
+        products = menu_export.menu_products()
+        if not products:
+            messages.error(request, "There are no items on sale to export yet.")
+            return redirect("products")
+        cafe = CafeSettings.current()
+        if file_type == "pdf":
+            content, content_type = menu_export.menu_pdf(products, cafe), "application/pdf"
+        else:
+            content = menu_export.menu_excel(products)
+            content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        filename = f"{slugify(cafe.name) or 'cafe'}-menu-{timezone.localdate():%Y-%m-%d}.{file_type}"
+        response = HttpResponse(content, content_type=content_type)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class MenuImportView(ManagerRequiredMixin, View):
