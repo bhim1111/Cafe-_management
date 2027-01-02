@@ -942,6 +942,9 @@ class Purchase(TenantOwnedModel):
     quantity = models.DecimalField(max_digits=12, decimal_places=3, validators=[MinValueValidator(Decimal("0.001"))])
     unit_cost = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0"))])
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    expense = models.OneToOneField(
+        "Expense", on_delete=models.SET_NULL, null=True, blank=True, related_name="purchase"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -949,10 +952,21 @@ class Purchase(TenantOwnedModel):
 
 
 class Expense(TenantOwnedModel):
+    STOCK_CATEGORY = "Stock purchase"
+
     category = models.CharField(max_length=80)
     description = models.CharField(max_length=255)
     amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
     spent_at = models.DateField(default=timezone.localdate, db_index=True)
+    supplier = models.ForeignKey(
+        Supplier,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="expenses",
+        verbose_name="Vendor",
+        help_text="Optional. Who you paid.",
+    )
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
 
     class Meta:

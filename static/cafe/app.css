@@ -827,3 +827,18 @@ kbd{font-family:inherit;font-size:11px;background:#f6f3f1;color:#5c4a52;border:1
 .stock-count{margin:0 0 10px;color:var(--muted);font-size:12px}
 [data-stock-name][hidden]{display:none!important}
 @media(max-width:650px){.stock-tools{flex:1 0 100%;flex-wrap:wrap}.stock-tools .search-wrap{flex:1 0 100%;max-width:none}.stock-tools label{flex:1}.stock-tools .form-select{width:100%}}
+/* Assign stock to menu items */
+.assign-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 4px;border-top:1px solid var(--line)}
+.assign-item[hidden]{display:none!important}
+.assign-item:hover{background:#faf9f7}
+.assign-main{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.assign-main small,.assign-side small{color:var(--muted);font-size:12px}
+.assign-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.assign-row{display:grid;grid-template-columns:minmax(0,1fr) 190px auto;gap:8px;margin-bottom:10px}
+.assign-qty{display:flex;align-items:center;gap:6px;min-width:0}
+.assign-qty span{color:var(--muted);font-size:12px;min-width:24px}
+.assign-cost{margin:14px 0 0;font-weight:600}
+.assign-sizes{margin-top:14px}.assign-sizes ul{margin:0;padding-left:18px}
+.expense-filter{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.expense-filter .form-select{width:auto;max-width:100%;flex:0 1 200px}
+@media(max-width:650px){.assign-row{grid-template-columns:minmax(0,1fr) auto;padding-bottom:10px;border-bottom:1px solid var(--line)}.assign-row select{grid-column:1/-1}.expense-filter .form-select{flex:1 1 140px}}

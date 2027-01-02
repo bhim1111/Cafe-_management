@@ -1428,6 +1428,7 @@ class SupplierDeleteView(ManagerRequiredMixin, SafeDeleteView):
 class ExpenseDeleteView(ManagerRequiredMixin, SafeDeleteView):
     model = Expense
     success_url_name = "expenses"
+    ignore_relations = ("purchase",)  # the stock purchase itself stays
     keep_hint = "It was recorded by payroll. Reopen or edit the payslip instead."
 
     def label(self, obj):
@@ -2234,14 +2235,28 @@ class ExpenseListView(ManagerRequiredMixin, ListView):
     paginate_by = 30
 
     def get_queryset(self):
-        queryset = Expense.objects.select_related("created_by")
+        queryset = Expense.objects.select_related("created_by", "supplier")
         if self.request.GET.get("date") == "today":
             queryset = queryset.filter(spent_at=timezone.localdate())
+        category = self.request.GET.get("category", "")
+        if category:
+            queryset = queryset.filter(category=category)
+        vendor = self.request.GET.get("vendor", "")
+        if vendor.isascii() and vendor.isdigit() and len(vendor) < 19:
+            queryset = queryset.filter(supplier_id=int(vendor))
         return queryset
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["date_filter"] = "today" if self.request.GET.get("date") == "today" else ""
+        filter_query = self.request.GET.copy()
+        filter_query.pop("page", None)
+        context["filter_query"] = filter_query.urlencode()
+        context["category_filter"] = self.request.GET.get("category", "")
+        context["vendor_filter"] = self.request.GET.get("vendor", "")
+        context["is_filtered"] = bool(context["date_filter"] or context["category_filter"] or context["vendor_filter"])
+        context["categories"] = Expense.objects.order_by("category").values_list("category", flat=True).distinct()
+        context["vendors"] = Supplier.objects.filter(expenses__isnull=False).distinct().order_by("name")
         context["filtered_total"] = self.get_queryset().aggregate(total=Sum("amount"))["total"] or Decimal("0")
         return context
 
@@ -2753,6 +2768,13 @@ class ReportsView(ManagerRequiredMixin, TemplateView):
             gross_revenue=totals["gross_revenue"],
             refunds_total=totals["refunds_total"],
             expenses=Expense.objects.filter(spent_at__gte=start, spent_at__lte=end).aggregate(total=Sum("amount"))["total"] or Decimal("0"),
+            expense_types=(
+                Expense.objects.filter(spent_at__gte=start, spent_at__lte=end)
+                .order_by()
+                .values("category")
+                .annotate(total=Sum("amount"), count=Count("id"))
+                .order_by("-total", "category")
+            ),
             best_sellers=(
                 Product.objects.filter(order_items__order__in=orders)
                 .annotate(units=Sum("order_items__quantity"))
@@ -3166,6 +3188,11 @@ class PurchaseCreateView(ManagerRequiredMixin, View):
         except (InvalidOperation, ValueError):
             messages.error(request, "Enter valid purchase details.")
             return redirect("inventory")
+        total = money(quantity * cost)
+        add_expense = request.POST.get("add_expense") == "on" and total > 0
+        if add_expense and total > Decimal("99999999.99"):
+            messages.error(request, "This purchase total is too large to add to expenses.")
+            return redirect("inventory")
         with transaction.atomic():
             supplier = get_object_or_404(Supplier, pk=supplier_id, is_active=True)
             ingredient = get_object_or_404(Ingredient.objects.select_for_update(), pk=ingredient_id, is_active=True)
@@ -3179,6 +3206,15 @@ class PurchaseCreateView(ManagerRequiredMixin, View):
                 unit_cost=cost,
                 confirmed_at=timezone.now(),
             )
+            if add_expense:
+                purchase.expense = Expense.objects.create(
+                    category=Expense.STOCK_CATEGORY,
+                    description=f"{ingredient.name} · {quantity.normalize():f} {ingredient.unit}",
+                    amount=total,
+                    supplier=supplier,
+                    created_by=request.user,
+                )
+                purchase.save(update_fields=["expense"])
             ingredient.stock += quantity
             ingredient.unit_cost = cost
             ingredient.save(update_fields=["stock", "unit_cost"])
@@ -3189,7 +3225,12 @@ class PurchaseCreateView(ManagerRequiredMixin, View):
                 note=f"Purchase #{purchase.pk} · {supplier.name}",
                 created_by=request.user,
             )
-        messages.success(request, "Purchase recorded and stock updated.")
+        messages.success(
+            request,
+            f"Purchase recorded, stock updated and {total:,.2f} added to expenses."
+            if add_expense
+            else "Purchase recorded and stock updated.",
+        )
         return redirect("inventory")
 
 

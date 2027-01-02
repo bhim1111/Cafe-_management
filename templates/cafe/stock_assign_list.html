@@ -1,0 +1,51 @@
+{% extends "cafe/base.html" %}
+{% block title %}Assign stock · {{ cafe_brand.name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">STOCK CONTROL</p><h1>Assign stock</h1><p class="muted">Choose what each menu item uses. Every sale then takes it from your stock.</p></div><a class="btn btn-light" href="{% url 'inventory' %}">Back to inventory</a></div>
+{% if not has_ingredients %}<div class="alert alert-warning">Add your ingredients first, then assign them to menu items. <a class="alert-link" href="{% url 'ingredient-add' %}">Add ingredient</a></div>{% endif %}
+<div class="panel-card">
+  <div class="panel-header flex-wrap gap-3">
+    <div><h2>Menu items</h2><p>{{ assigned_count }} of {{ products|length }} have stock assigned</p></div>
+    <div class="stock-tools">
+      <div class="search-wrap"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="assignSearch" class="form-control" placeholder="Search menu" aria-label="Search menu items" autocomplete="off" enterkeyhint="search"></div>
+      <select id="assignFilter" class="form-select form-select-sm" aria-label="Show items"><option value="all">All items</option><option value="no">Not assigned</option><option value="yes">Assigned</option></select>
+    </div>
+  </div>
+  <p class="stock-count" id="assignCount" role="status" hidden></p>
+  <div class="assign-list">
+    {% for product in products %}
+    <a class="assign-item" href="{% url 'stock-assign-item' product.pk %}" data-assign-name="{{ product.name }} {{ product.category.name }}" data-assigned="{% if product.stock_lines %}yes{% else %}no{% endif %}">
+      <span class="assign-main"><strong>{{ product.name }}</strong><small>{{ product.category.name }}</small>
+        <small>{% for line in product.stock_lines %}{{ line.ingredient.name }} {{ line.quantity.normalize }} {{ line.ingredient.unit }}{% if not forloop.last %}, {% endif %}{% empty %}No stock assigned{% endfor %}</small></span>
+      <span class="assign-side">{% if product.stock_lines %}<span class="status {% if product.can_make %}status-ready{% else %}status-cancelled{% endif %}">Can make {{ product.can_make }}</span><small>Cost {{ cafe_brand.currency }} {{ product.stock_cost|floatformat:2 }}</small>{% else %}<span class="btn btn-sm btn-outline-coffee">Assign</span>{% endif %}</span>
+    </a>
+    {% empty %}<div class="empty-state">No menu items on sale. Add products first.</div>{% endfor %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const input = document.getElementById("assignSearch");
+  const filter = document.getElementById("assignFilter");
+  const count = document.getElementById("assignCount");
+  const items = [...document.querySelectorAll("[data-assign-name]")];
+  const clean = (text) => text.normalize("NFC").toLowerCase();
+  const apply = () => {
+    const words = clean(input.value).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    items.forEach((item) => {
+      const match = (filter.value === "all" || item.dataset.assigned === filter.value)
+        && words.every((word) => clean(item.dataset.assignName).includes(word));
+      item.hidden = !match;
+      if (match) shown += 1;
+    });
+    count.hidden = !items.length || (!words.length && filter.value === "all");
+    count.textContent = shown ? `${shown} of ${items.length} items` : "No menu item matches.";
+  };
+  input.addEventListener("input", apply);
+  filter.addEventListener("change", apply);
+  apply();
+})();
+</script>
+{% endblock %}

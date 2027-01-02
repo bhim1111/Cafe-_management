@@ -6080,3 +6080,118 @@ class RewardClaimTests(TestCase):
         self.assertNotContains(staff.get(reverse("kitchen")), 'id="claimAlerts"')
         anonymous = Client()
         self.assertEqual(anonymous.get(reverse("reward-claims-feed")).status_code, 302)
+
+
+class StockAssignTests(TestCase):
+    """Assign stock to menu items, and purchases that also become expenses."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        user_model = get_user_model()
+        self.manager = user_model.objects.create_user(username="assign-manager", password="long-safe-password")
+        StaffProfile.objects.create(user=self.manager, role=StaffProfile.Role.MANAGER)
+        self.cashier = user_model.objects.create_user(username="assign-cashier", password="long-safe-password")
+        StaffProfile.objects.create(user=self.cashier, role=StaffProfile.Role.CASHIER)
+        category = Category.objects.create(name="Assign drinks")
+        self.tea = Product.objects.create(category=category, name="Milk tea", price=Decimal("30"))
+        self.milk = Ingredient.objects.create(name="Assign milk", unit="ml", stock=1000, unit_cost=Decimal("0.10"))
+        self.leaf = Ingredient.objects.create(name="Assign tea leaf", unit="g", stock=50, unit_cost=Decimal("1"))
+        self.supplier = Supplier.objects.create(name="Dairy Nepal")
+        self.url = reverse("stock-assign-item", args=[self.tea.pk])
+        self.client.force_login(self.manager)
+
+    def assign(self, *rows):
+        return self.client.post(
+            self.url, {"ingredient": [str(row[0]) for row in rows], "quantity": [row[1] for row in rows]}
+        )
+
+    def lines(self):
+        return {line.ingredient_id: line.quantity for line in Recipe.objects.filter(product=self.tea)}
+
+    def test_assign_change_and_remove_stock(self):
+        self.assertRedirects(self.assign((self.milk.pk, "100"), (self.leaf.pk, "2.5"), ("", "")), reverse("stock-assign"))
+        self.assertEqual(self.lines(), {self.milk.pk: Decimal("100"), self.leaf.pk: Decimal("2.5")})
+        page = self.client.get(reverse("stock-assign"))
+        self.assertContains(page, "Assign milk 100 ml")
+        self.assertContains(page, "Can make 10")
+        self.assertContains(page, "12.50")
+        self.assertContains(self.client.get(self.url), 'value="2.5"')
+        self.assign((self.leaf.pk, "3"))
+        self.assertEqual(self.lines(), {self.leaf.pk: Decimal("3")})
+        self.assign()
+        self.assertEqual(self.lines(), {})
+
+    def test_a_sale_takes_the_assigned_stock(self):
+        self.assign((self.milk.pk, "100"), (self.leaf.pk, "2"))
+        create_order_for_later_payment(
+            cart=[{"product_id": self.tea.pk, "quantity": 3}],
+            order_type=Order.Type.TAKEAWAY,
+            discount="0",
+            notes="",
+            staff=self.manager,
+        )
+        self.milk.refresh_from_db()
+        self.leaf.refresh_from_db()
+        self.assertEqual((self.milk.stock, self.leaf.stock), (Decimal("700"), Decimal("44")))
+
+    def test_bad_rows_change_nothing_and_keep_what_was_typed(self):
+        self.assign((self.milk.pk, "100"))
+        other = Restaurant.objects.create(name="Assign other cafe", slug="assign-other-cafe")
+        with restaurant_context(other.pk):
+            foreign = Ingredient.objects.create(name="Foreign sugar", stock=5)
+        bad = (
+            [(self.leaf.pk, "0")], [(self.leaf.pk, "-1")], [(self.leaf.pk, "NaN")], [(self.leaf.pk, "1.2345")],
+            [(self.leaf.pk, "")], [("", "5")], [(foreign.pk, "1")], [("x", "1")],
+            [(self.leaf.pk, "1"), (self.leaf.pk, "2")], [(self.leaf.pk, "1e99")],
+        )
+        for rows in bad:
+            with self.subTest(rows=rows):
+                self.assertEqual(self.assign(*rows).status_code, 400)
+                self.assertEqual(self.lines(), {self.milk.pk: Decimal("100")})
+        self.assertContains(self.assign((self.leaf.pk, "1.2345")), 'value="1.2345"', status_code=400)
+
+    def test_only_managers_assign_stock(self):
+        self.client.force_login(self.cashier)
+        self.assertEqual(self.client.get(reverse("stock-assign")).status_code, 403)
+        self.assertEqual(self.assign((self.milk.pk, "1")).status_code, 403)
+        self.assertEqual(self.lines(), {})
+
+    def purchase(self, **extra):
+        return self.client.post(
+            reverse("purchase-add"),
+            {"supplier_id": self.supplier.pk, "ingredient_id": self.milk.pk, "quantity": "500", "unit_cost": "0.12", **extra},
+            follow=True,
+        )
+
+    def test_purchase_can_also_be_an_expense(self):
+        self.purchase()
+        self.assertFalse(Expense.objects.exists())
+        self.assertContains(self.purchase(add_expense="on"), "60.00 added to expenses")
+        expense = Expense.objects.get()
+        self.assertEqual(
+            (expense.amount, expense.category, expense.supplier, expense.purchase.ingredient),
+            (Decimal("60.00"), "Stock purchase", self.supplier, self.milk),
+        )
+        self.assertContains(self.client.get(reverse("reports")), "Stock purchase")
+        # Deleting the expense keeps the stock purchase.
+        self.client.post(reverse("expense-delete", args=[expense.pk]))
+        self.assertFalse(Expense.objects.exists())
+        self.assertEqual(self.supplier.purchases.count(), 2)
+
+    def test_expenses_filter_by_category_and_vendor(self):
+        Expense.objects.create(category="Rent", description="Shop rent", amount=100)
+        Expense.objects.create(category="Milk", description="Morning milk", amount=40, supplier=self.supplier)
+        url = reverse("expenses")
+        page = self.client.get(url, {"category": "Rent"})
+        self.assertContains(page, "Shop rent")
+        self.assertNotContains(page, "Morning milk")
+        page = self.client.get(url, {"vendor": self.supplier.pk})
+        self.assertContains(page, "Morning milk")
+        self.assertNotContains(page, "Shop rent")
+        self.assertEqual(self.client.get(url, {"vendor": "abc"}).status_code, 200)

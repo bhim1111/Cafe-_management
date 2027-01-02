@@ -466,8 +466,15 @@ class SupplierForm(BootstrapModelForm):
 class ExpenseForm(BootstrapModelForm):
     class Meta:
         model = Expense
-        fields = ["category", "description", "amount", "spent_at"]
+        fields = ["category", "description", "supplier", "amount", "spent_at"]
         widgets = {"spent_at": forms.DateInput(attrs={"type": "date"})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["supplier"].queryset = Supplier.objects.filter(
+            Q(is_active=True) | Q(pk=self.instance.supplier_id)
+        ).order_by("name")
+        self.fields["supplier"].empty_label = "No vendor"
 
 
 class CustomerForm(BootstrapModelForm):

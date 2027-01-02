@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from . import billing
-from . import hr_views, loyalty_views, owner_views, portal_views, search_views, views
+from . import hr_views, loyalty_views, owner_views, portal_views, search_views, stock_views, views
 
 urlpatterns = [
     path("login/", views.RateLimitedLoginView.as_view(), name="login"),
@@ -126,6 +126,8 @@ urlpatterns = [
     path("inventory/<int:pk>/archive/", views.IngredientArchiveView.as_view(), name="ingredient-archive"),
     path("inventory/<int:pk>/delete/", views.IngredientDeleteView.as_view(), name="ingredient-delete"),
     path("inventory/<int:pk>/restore/", views.IngredientRestoreView.as_view(), name="ingredient-restore"),
+    path("inventory/assign/", stock_views.StockAssignListView.as_view(), name="stock-assign"),
+    path("inventory/assign/<int:pk>/", stock_views.StockAssignView.as_view(), name="stock-assign-item"),
     path("inventory/recipe/add/", views.RecipeCreateView.as_view(), name="recipe-add"),
     path("inventory/recipe/<int:pk>/edit/", views.RecipeUpdateView.as_view(), name="recipe-edit"),
     path("inventory/recipe/<int:pk>/delete/", views.RecipeDeleteView.as_view(), name="recipe-delete"),
