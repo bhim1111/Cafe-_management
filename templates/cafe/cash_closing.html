@@ -31,7 +31,8 @@
   <div class="col-lg-7">
     <div class="panel-card">
       <div class="panel-header"><div><h2>Closing history</h2><p>Saved daily reconciliations are retained here.</p></div></div>
-      <div class="table-responsive"><table class="table data-table"><thead><tr><th>Date</th><th>Closed by</th><th class="text-end">Expected</th><th class="text-end">Counted</th><th class="text-end">Variance</th></tr></thead><tbody>
+      {% include "cafe/includes/live_search.html" with target="#closingRows > tr" label="Search closing history" %}
+<div class="table-responsive"><table class="table data-table"><thead><tr><th>Date</th><th>Closed by</th><th class="text-end">Expected</th><th class="text-end">Counted</th><th class="text-end">Variance</th></tr></thead><tbody id="closingRows">
       {% for record in closing_history %}<tr><td>{{ record.business_date|date:"d M Y" }}</td><td>{{ record.closed_by|default:"Staff" }}</td><td class="text-end">{{ cafe_brand.currency }} {{ record.expected_cash|floatformat:2 }}</td><td class="text-end">{{ cafe_brand.currency }} {{ record.actual_cash|floatformat:2 }}</td><td class="text-end {% if record.variance < 0 %}text-danger{% else %}text-success{% endif %} fw-bold">{{ cafe_brand.currency }} {{ record.variance|floatformat:2 }}</td></tr>
       {% empty %}<tr><td colspan="5" class="empty-state">No daily closings recorded yet.</td></tr>{% endfor %}
       </tbody></table></div>

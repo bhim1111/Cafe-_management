@@ -25,12 +25,14 @@
   <div class="col-xl-7">
     <section class="panel-card">
       <div class="panel-header"><div><h2>Most loyal customers</h2><p>By points earned in total</p></div>
-        <form method="get" class="d-flex gap-2"><input class="form-control form-control-sm" name="q" value="{{ query }}" placeholder="Find by name or mobile" aria-label="Find customer"><button class="btn btn-sm btn-light">Find</button></form></div>
+        <form method="get" class="d-flex gap-2" data-live-results="#loyaltyResults"><input type="search" autocomplete="off" class="form-control form-control-sm" name="q" value="{{ query }}" placeholder="Find by name or mobile" aria-label="Find customer"><button class="btn btn-sm btn-light" data-live-submit>Find</button></form></div>
+      <div id="loyaltyResults">
       {% if search_results is not None %}
       <div class="table-responsive mb-3"><table class="table data-table"><thead><tr><th>Search results</th><th>Mobile</th><th class="text-end">Points</th><th class="text-end">Stamps</th><th></th></tr></thead><tbody>
       {% for c in search_results %}<tr><td><strong>{{ c.name }}</strong></td><td>{{ c.mobile|default:c.phone|default:"—" }}</td><td class="text-end">{{ c.available_loyalty_points }}</td><td class="text-end">{{ c.available_stamps }}</td><td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'customer-loyalty' c.pk %}">Open</a></td></tr>{% empty %}<tr><td colspan="5" class="empty-state">No customer matches “{{ query }}”.</td></tr>{% endfor %}
       </tbody></table></div>
       {% endif %}
+      </div>
       <div class="table-responsive"><table class="table data-table"><thead><tr><th>Customer</th><th>Level</th><th class="text-end">Orders</th><th class="text-end">Spend</th><th class="text-end">Points (now / total)</th><th class="text-end">Stamps</th><th></th></tr></thead><tbody>
       {% for c in top_customers %}<tr><td><strong>{{ c.name }}</strong><small class="d-block muted">{{ c.mobile|default:c.phone|default:"—" }}</small></td><td>{{ c.membership_tier }}</td><td class="text-end">{{ c.order_count }}</td><td class="text-end">{{ cafe_brand.currency }} {{ c.spend|default:0|floatformat:2 }}</td><td class="text-end">{{ c.available_loyalty_points }} / {{ c.lifetime_points_earned }}</td><td class="text-end">{{ c.available_stamps }}</td><td class="text-end"><a class="btn btn-sm btn-light" href="{% url 'customer-loyalty' c.pk %}">Open</a></td></tr>
       {% empty %}<tr><td colspan="7" class="empty-state">No points earned yet. Points are issued when orders with a customer are paid.</td></tr>{% endfor %}

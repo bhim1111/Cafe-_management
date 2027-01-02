@@ -23,6 +23,8 @@
   <div class="customer-record-main">
     <section class="panel-card">
       <div class="panel-header"><div><h2>Order history</h2><p>{{ order_page.paginator.count }} order{{ order_page.paginator.count|pluralize }}{% if stats.cancelled %} · {{ stats.cancelled }} cancelled{% endif %}</p></div></div>
+      <form method="get" class="live-search" data-live-results="#customerOrderResults"><div class="search-wrap"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="{{ order_search }}" maxlength="120" class="form-control" placeholder="Search orders by item or order no." aria-label="Search this customer's orders" autocomplete="off" enterkeyhint="search"></div></form>
+      <div id="customerOrderResults">
       <div class="table-responsive"><table class="table data-table customer-orders">
         <thead><tr><th>Date</th><th>Order</th><th>Items</th><th class="text-end">Total</th><th>Payment</th></tr></thead>
         <tbody>
@@ -35,18 +37,20 @@
             <td data-label="Payment"><span class="pay-badge pay-{{ order.payment_state }}">{{ order.payment_state_label }}</span></td>
           </tr>
         {% empty %}
-          <tr><td colspan="5" class="empty-state">No orders yet. Pick {{ customer.name }} at the POS to link their orders here.</td></tr>
+          <tr><td colspan="5" class="empty-state">{% if order_search %}No order matches “{{ order_search }}”.{% else %}No orders yet. Pick {{ customer.name }} at the POS to link their orders here.{% endif %}</td></tr>
         {% endfor %}
         </tbody>
       </table></div>
-      {% if order_page.has_other_pages %}<div class="pagination-wrap">{% if order_page.has_previous %}<a href="?page={{ order_page.previous_page_number }}">← Newer</a>{% endif %}<span>Page {{ order_page.number }} of {{ order_page.paginator.num_pages }}</span>{% if order_page.has_next %}<a href="?page={{ order_page.next_page_number }}">Older →</a>{% endif %}</div>{% endif %}
+      {% if order_page.has_other_pages %}<div class="pagination-wrap">{% if order_page.has_previous %}<a href="?page={{ order_page.previous_page_number }}{% if order_search %}&amp;q={{ order_search|urlencode }}{% endif %}">← Newer</a>{% endif %}<span>Page {{ order_page.number }} of {{ order_page.paginator.num_pages }}</span>{% if order_page.has_next %}<a href="?page={{ order_page.next_page_number }}{% if order_search %}&amp;q={{ order_search|urlencode }}{% endif %}">Older →</a>{% endif %}</div>{% endif %}
+      </div>
     </section>
 
     <section class="panel-card mt-3">
       <div class="panel-header"><div><h2>Credit ledger</h2><p>Credit sales, repayments and adjustments</p></div></div>
-      <div class="table-responsive"><table class="table data-table">
+      {% include "cafe/includes/live_search.html" with target="#ledgerRows > tr" label="Search credit ledger" %}
+<div class="table-responsive"><table class="table data-table">
         <thead><tr><th>Date</th><th>Type</th><th>Order</th><th class="text-end">Amount</th><th class="text-end">Balance after</th></tr></thead>
-        <tbody>
+        <tbody id="ledgerRows">
         {% for transaction in credit_transactions %}
           <tr><td>{{ transaction.created_at|date:"d M Y, g:i A" }}</td><td>{{ transaction.get_kind_display }}{% if transaction.method %} · {{ transaction.method|title }}{% endif %}{% if transaction.created_by %}<small class="d-block muted">by {{ transaction.created_by.get_full_name|default:transaction.created_by.get_username }}</small>{% endif %}</td><td>{% if transaction.order %}<a class="order-link" href="{% url 'order-detail' transaction.order.pk %}">#{{ transaction.order.short_number }}</a>{% else %}—{% endif %}</td><td class="text-end {% if transaction.amount > 0 %}text-danger{% else %}text-success{% endif %}">{{ cafe_brand.currency }} {{ transaction.amount|floatformat:2 }}</td><td class="text-end">{{ cafe_brand.currency }} {{ transaction.balance_after|floatformat:2 }}</td></tr>
         {% empty %}

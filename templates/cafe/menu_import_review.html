@@ -6,10 +6,11 @@
   <div><p class="eyebrow">REVIEW BEFORE SAVING</p><h1>Check your menu</h1><p class="muted">Only the items marked ready will be added. Existing matches are skipped.</p></div>
 </div>
 <div class="panel-card p-4">
-  <div class="table-responsive">
+  {% include "cafe/includes/live_search.html" with target="#importRows > tr" label="Search items" %}
+<div class="table-responsive">
     <table class="table data-table align-middle">
       <thead><tr><th>Item</th><th>Category</th><th>Price</th><th>Status</th></tr></thead>
-      <tbody>
+      <tbody id="importRows">
       {% for item in items %}
         <tr>
           <td><strong>{{ item.name }}</strong></td>

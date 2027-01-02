@@ -34,9 +34,10 @@
 {% if not is_current_or_past %}<p class="muted small">This month hasn't started yet, so attendance-based pay will be zero until shifts are recorded. You can recalculate later.</p>{% endif %}
 {% endif %}
 
-<section class="panel-card"><div class="table-responsive"><table class="table data-table payroll-table">
+<section class="panel-card">{% include "cafe/includes/live_search.html" with target="#payrollRows > tr" label="Search employees" %}
+<div class="table-responsive"><table class="table data-table payroll-table">
   <thead><tr><th>Employee</th><th>Worked</th><th class="text-end">Base</th><th class="text-end">+ Allowances</th><th class="text-end">− Deductions</th><th class="text-end">Net pay</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
-  <tbody>
+  <tbody id="payrollRows">
   {% for slip in payslips %}
     <tr>
       <td data-label="Employee"><a class="payroll-employee-link" href="{% url 'employee-salary' slip.employee_id %}"><strong>{{ slip.employee.full_name }}</strong></a><small class="d-block muted">{{ slip.get_pay_type_display }} · {{ cafe_brand.currency }} {{ slip.pay_rate|floatformat:2 }}</small></td>

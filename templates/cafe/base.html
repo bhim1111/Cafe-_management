@@ -93,6 +93,7 @@
 {% if auto_print_url %}<div hidden data-auto-print-url="{{ auto_print_url }}"></div>{% endif %}
 <script src="{% static 'cafe/app.js' %}"></script>
 <script src="{% static 'cafe/touch.js' %}"></script>
+<script src="{% static 'cafe/live-search.js' %}"></script>
 {% if user.is_authenticated %}{% if user.is_superuser or staff_role == 'admin' or staff_role == 'manager' or staff_role == 'cashier' %}<div class="claim-alerts" id="claimAlerts" data-feed="{% url 'reward-claims-feed' %}" data-list="{% url 'reward-claims' %}" aria-live="assertive"></div><script src="{% static 'cafe/claims.js' %}" defer></script>{% endif %}{% endif %}
 <script src="{% static 'cafe/effects.js' %}" defer></script>
 {% block scripts %}{% endblock %}

@@ -12,15 +12,18 @@
 <div class="row g-3">
   <div class="col-xl-8">
     <section class="panel-card mb-3"><div class="panel-header"><div><h2>Points ledger</h2><p>Every change, newest first. Entries are never edited or deleted.</p></div></div>
-      <div class="table-responsive"><table class="table data-table"><thead><tr><th>When</th><th>Type</th><th>Order</th><th>Note</th><th class="text-end">Points</th><th class="text-end">Balance</th></tr></thead><tbody>
+      {% include "cafe/includes/live_search.html" with target="#pointRows > tr" label="Search points ledger" %}
+<div class="table-responsive"><table class="table data-table"><thead><tr><th>When</th><th>Type</th><th>Order</th><th>Note</th><th class="text-end">Points</th><th class="text-end">Balance</th></tr></thead><tbody id="pointRows">
       {% for txn in points %}<tr><td>{{ txn.created_at|date:"d M Y, g:i A" }}</td><td>{{ txn.get_kind_display }}</td><td>{% if txn.order %}<a class="text-link" href="{% url 'order-detail' txn.order_id %}">#{{ txn.order.short_number }}</a>{% else %}—{% endif %}</td><td class="small">{{ txn.note }}{% if txn.created_by %}<span class="d-block muted">{{ txn.created_by }}</span>{% endif %}</td><td class="text-end {% if txn.points > 0 %}text-success{% else %}text-danger{% endif %}">{% if txn.points > 0 %}+{% endif %}{{ txn.points }}</td><td class="text-end">{{ txn.balance_after }}</td></tr>
       {% empty %}<tr><td colspan="6" class="empty-state">No points activity.</td></tr>{% endfor %}</tbody></table></div></section>
     <section class="panel-card mb-3"><div class="panel-header"><div><h2>Stamp ledger</h2></div></div>
-      <div class="table-responsive"><table class="table data-table"><thead><tr><th>When</th><th>Type</th><th>Order</th><th>Note</th><th class="text-end">Stamps</th><th class="text-end">Balance</th></tr></thead><tbody>
+      {% include "cafe/includes/live_search.html" with target="#stampRows > tr" label="Search stamp ledger" %}
+<div class="table-responsive"><table class="table data-table"><thead><tr><th>When</th><th>Type</th><th>Order</th><th>Note</th><th class="text-end">Stamps</th><th class="text-end">Balance</th></tr></thead><tbody id="stampRows">
       {% for txn in stamps %}<tr><td>{{ txn.created_at|date:"d M Y, g:i A" }}</td><td>{{ txn.get_kind_display }}</td><td>{% if txn.order %}<a class="text-link" href="{% url 'order-detail' txn.order_id %}">#{{ txn.order.short_number }}</a>{% else %}—{% endif %}</td><td class="small">{{ txn.note }}</td><td class="text-end {% if txn.stamps > 0 %}text-success{% else %}text-danger{% endif %}">{% if txn.stamps > 0 %}+{% endif %}{{ txn.stamps }}</td><td class="text-end">{{ txn.balance_after }}</td></tr>
       {% empty %}<tr><td colspan="6" class="empty-state">No stamp activity.</td></tr>{% endfor %}</tbody></table></div></section>
     <section class="panel-card"><div class="panel-header"><div><h2>Purchase history</h2></div></div>
-      <div class="table-responsive"><table class="table data-table"><thead><tr><th>Order</th><th>Date</th><th>Status</th><th class="text-end">Total</th><th class="text-end">Points</th><th class="text-end">Stamps</th></tr></thead><tbody>
+      {% include "cafe/includes/live_search.html" with target="#purchaseRows > tr" label="Search purchases" %}
+<div class="table-responsive"><table class="table data-table"><thead><tr><th>Order</th><th>Date</th><th>Status</th><th class="text-end">Total</th><th class="text-end">Points</th><th class="text-end">Stamps</th></tr></thead><tbody id="purchaseRows">
       {% for order in orders %}<tr><td><a class="text-link" href="{% url 'order-detail' order.pk %}">#{{ order.short_number }}</a></td><td>{{ order.created_at|date:"d M Y" }}</td><td>{% if order.status == 'cancelled' %}Cancelled{% else %}{{ order.payment_state_label }}{% endif %}</td><td class="text-end">{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</td><td class="text-end">{{ order.loyalty_points_earned|default:"—" }}{% if order.loyalty_points_redeemed %}<small class="d-block text-danger">−{{ order.loyalty_points_redeemed }} used</small>{% endif %}</td><td class="text-end">{{ order.stamps_earned|default:"—" }}</td></tr>
       {% empty %}<tr><td colspan="6" class="empty-state">No orders yet.</td></tr>{% endfor %}</tbody></table></div></section>
   </div>

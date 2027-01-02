@@ -952,8 +952,8 @@ class ProductListView(ManagerRequiredMixin, ListView):
             # The pk keeps same-named items from repeating or going missing between pages.
             .order_by("category__name", "name", "pk")
         )
-        query = self.request.GET.get("q", "").strip()
-        return queryset.filter(name__icontains=query) if query else queryset
+        query = self.request.GET.get("q", "").strip()[:120]
+        return queryset.filter(match_words(query, "name", "category__name"))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -2117,6 +2117,14 @@ class KitchenView(KitchenStaffRequiredMixin, ListView):
         return context
 
 
+def match_words(query, *fields):
+    """Every word typed must be in one of the fields, in any order: "momo steam" finds Steam momo."""
+    found = Q()
+    for word in query.split()[:8]:
+        found &= Q(*((f"{field}__icontains", word) for field in fields), _connector=Q.OR)
+    return found
+
+
 class InventoryView(ManagerRequiredMixin, TemplateView):
     template_name = "cafe/inventory.html"
 
@@ -2244,7 +2252,8 @@ class ExpenseListView(ManagerRequiredMixin, ListView):
         vendor = self.request.GET.get("vendor", "")
         if vendor.isascii() and vendor.isdigit() and len(vendor) < 19:
             queryset = queryset.filter(supplier_id=int(vendor))
-        return queryset
+        query = self.request.GET.get("q", "").strip()[:120]
+        return queryset.filter(match_words(query, "description", "category", "supplier__name"))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -2254,7 +2263,10 @@ class ExpenseListView(ManagerRequiredMixin, ListView):
         context["filter_query"] = filter_query.urlencode()
         context["category_filter"] = self.request.GET.get("category", "")
         context["vendor_filter"] = self.request.GET.get("vendor", "")
-        context["is_filtered"] = bool(context["date_filter"] or context["category_filter"] or context["vendor_filter"])
+        context["search_term"] = self.request.GET.get("q", "").strip()[:120]
+        context["is_filtered"] = any(
+            context[key] for key in ("date_filter", "category_filter", "vendor_filter", "search_term")
+        )
         context["categories"] = Expense.objects.order_by("category").values_list("category", flat=True).distinct()
         context["vendors"] = Supplier.objects.filter(expenses__isnull=False).distinct().order_by("name")
         context["filtered_total"] = self.get_queryset().aggregate(total=Sum("amount"))["total"] or Decimal("0")
@@ -2331,7 +2343,15 @@ class CustomerRecordView(ManagerRequiredMixin, DetailView):
             discounts=Sum("discount"),
         )
         refunded = Refund.objects.filter(order__customer=customer).aggregate(total=Sum("amount"))["total"] or Decimal("0")
-        page = Paginator(orders.order_by("-created_at"), self.orders_per_page).get_page(self.request.GET.get("page"))
+        order_search = self.request.GET.get("q", "").strip()[:120]
+        listed = orders.order_by("-created_at")
+        if order_search:
+            # A separate lookup, so an order with two matching items is listed once.
+            matching = Order.objects.filter(customer=customer)
+            for word in order_search.split()[:8]:
+                matching = matching.filter(match_words(word, "number", "items__product_name", "items__variant_name"))
+            listed = listed.filter(pk__in=matching.values("pk"))
+        page = Paginator(listed, self.orders_per_page).get_page(self.request.GET.get("page"))
         favourites = (
             OrderItem.objects.filter(order__customer=customer)
             .exclude(order__status=Order.Status.CANCELLED)
@@ -2353,6 +2373,7 @@ class CustomerRecordView(ManagerRequiredMixin, DetailView):
                 "open": orders.filter(status__in=Order.OPEN_STATUSES).count(),
             },
             order_page=page,
+            order_search=order_search,
             orders_page_list=page.object_list,
             favourites=list(favourites),
             top_quantity=max([row["quantity"] for row in favourites] or [1]),

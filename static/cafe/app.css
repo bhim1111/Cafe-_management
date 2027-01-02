@@ -862,3 +862,10 @@ kbd{font-family:inherit;font-size:11px;background:#f6f3f1;color:#5c4a52;border:1
 .expense-filter{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .expense-filter .form-select{width:auto;max-width:100%;flex:0 1 200px}
 @media(max-width:650px){.batch-head,.make-grid{grid-template-columns:minmax(0,1fr)}.stock-tabs a{flex:1;text-align:center;padding:12px 6px}.assign-row{grid-template-columns:minmax(0,1fr) auto;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}.assign-row label:first-child{grid-column:1/-1}.expense-filter .form-select{flex:1 1 140px}}
+/* Live search on every list */
+.live-hidden,.live-search[hidden],.is-live [data-live-submit],[data-live-clear][hidden]{display:none!important}
+.live-search{margin-bottom:14px}
+.live-search .search-wrap{max-width:420px}
+.live-status{margin:6px 0 0;color:var(--muted);font-size:12px}
+[aria-busy=true][id$=Results]{opacity:.55;transition:opacity .15s}
+@media(max-width:650px){.live-search .search-wrap{max-width:none}.expense-filter .search-wrap{flex:1 0 100%;max-width:none}.live-search input,form.is-live input[type=search]{font-size:16px}}

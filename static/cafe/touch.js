@@ -17,9 +17,10 @@
   const somethingOpen = () => body.classList.contains("nav-open") || Boolean(document.querySelector(".sheet-open, dialog[open], .pos-picker.open, .modal.show"));
 
   // ----- Wide tables become cards on phones -----
-  const tables = [...document.querySelectorAll(".data-table, .owner-table")]
-    .filter((table) => !table.matches(".payroll-table, .customer-orders, .report-daily") && table.tHead && table.tHead.rows.length === 1);
-  tables.forEach((table) => {
+  let tables = [];
+  const dress = (root) => [...root.querySelectorAll(".data-table, .owner-table")]
+    .filter((table) => !table.matches(".payroll-table, .customer-orders, .report-daily") && table.tHead && table.tHead.rows.length === 1)
+    .map((table) => {
     const labels = [...table.tHead.rows[0].cells].map((cell) => cell.textContent.trim().replace(/\s+/g, " "));
     [...table.tBodies].forEach((part) => [...part.rows].forEach((row) => {
       [...row.cells].forEach((cell, index) => {
@@ -36,7 +37,9 @@
         }
       });
     }));
+    return table;
   });
+  tables = dress(document);
   function fitTables() {
     tables.forEach((table) => {
       table.classList.remove("as-cards");
@@ -46,6 +49,11 @@
     });
   }
   fitTables();
+  // Live search swapped some rows: turn the new ones into cards too.
+  document.addEventListener("live:updated", (event) => {
+    tables = [...tables.filter((table) => table.isConnected), ...dress(event.detail.root)];
+    fitTables();
+  });
   narrow.addEventListener("change", fitTables);
   let width = window.innerWidth;
   window.addEventListener("resize", () => {

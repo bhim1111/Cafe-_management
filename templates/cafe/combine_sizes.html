@@ -6,7 +6,8 @@
 <div class="panel-card">
 {% if groups %}
 <form method="post">{% csrf_token %}
-  <div class="table-responsive"><table class="table data-table"><thead><tr><th></th><th>New product</th><th>Category</th><th>Sizes</th></tr></thead><tbody>
+  {% include "cafe/includes/live_search.html" with target="#sizeRows > tr" label="Search items" %}
+<div class="table-responsive"><table class="table data-table"><thead><tr><th></th><th>New product</th><th>Category</th><th>Sizes</th></tr></thead><tbody id="sizeRows">
   {% for group in groups %}<tr>
     <td><input class="form-check-input" type="checkbox" name="group" value="{{ group.key }}" id="group{{ forloop.counter }}" checked></td>
     <td><label for="group{{ forloop.counter }}"><strong>{{ group.name }}</strong></label></td>

@@ -9,6 +9,7 @@
 
 <div class="panel-card mb-3">
   <div class="panel-header"><div><h2>Waiting now <span class="badge rounded-pill text-bg-danger ms-1" data-claim-count>{{ pending|length }}</span></h2><p>Oldest first. "Serve at POS" adds the free item and applies the reward for you.</p></div></div>
+  {% include "cafe/includes/live_search.html" with target="#claimGrid > article" label="Search waiting claims by name, mobile or code" %}
   <div class="claim-grid" id="claimGrid">
   {% for claim in pending %}
     <article class="claim-card" data-claim-id="{{ claim.pk }}">
@@ -40,9 +41,10 @@
 
 <div class="panel-card">
   <div class="panel-header"><div><h2>Recently handled</h2><p>The last 30 claims that were served, declined or cancelled.</p></div></div>
-  <div class="table-responsive"><table class="table data-table">
+  {% include "cafe/includes/live_search.html" with target="#claimRows > tr" label="Search handled claims" %}
+<div class="table-responsive"><table class="table data-table">
     <thead><tr><th>When</th><th>Customer</th><th>Reward</th><th>Result</th><th>By</th></tr></thead>
-    <tbody>{% for claim in recent %}<tr>
+    <tbody id="claimRows">{% for claim in recent %}<tr>
       <td>{{ claim.created_at|date:"d M, g:i A" }}</td>
       <td><strong>{{ claim.customer.name }}</strong></td>
       <td>{{ claim.reward.name }} · {{ claim.product_name }}</td>

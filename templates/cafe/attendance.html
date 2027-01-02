@@ -23,10 +23,11 @@
 
 <section class="panel-card attendance-history">
   <div class="panel-header"><div><h2>Recent shifts</h2><p>Attendance from the last 14 days</p></div></div>
-  <div class="table-responsive">
+  {% include "cafe/includes/live_search.html" with target="#shiftRows > tr" label="Search shifts by name or date" %}
+<div class="table-responsive">
     <table class="table data-table">
       <thead><tr>{% if can_view_team %}<th>Staff member</th>{% endif %}<th>Date</th><th>Clock in</th><th>Clock out</th><th>Hours</th><th>Status</th></tr></thead>
-      <tbody>
+      <tbody id="shiftRows">
       {% for record in recent_records %}
         <tr>
           {% if can_view_team %}<td><strong>{{ record.user.get_full_name|default:record.user.get_username }}</strong></td>{% endif %}

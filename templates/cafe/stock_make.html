@@ -3,7 +3,8 @@
 {% block content %}
 <div class="page-heading"><div><p class="eyebrow">STOCK CONTROL</p><h1>Inventory</h1><p class="muted">When you make something, such as frozen momo, its raw items come out of stock.</p></div><a class="btn btn-coffee" href="{% url 'stock-batch-add' %}"><i class="fa-solid fa-plus me-2" aria-hidden="true"></i>Add batch recipe</a></div>
 {% include "cafe/includes/stock_tabs.html" with tab="make" %}
-<div class="assign-grid make-grid">
+{% include "cafe/includes/live_search.html" with target="#makeCards > article" label="Search items you make" %}
+<div class="assign-grid make-grid" id="makeCards">
   {% for item in items %}
   <article class="assign-card">
     <div class="assign-card-head"><strong>{{ item.name }}</strong>

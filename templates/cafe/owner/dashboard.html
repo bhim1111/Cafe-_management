@@ -18,10 +18,10 @@
     <a href="?state=deactivated" class="{% if state_filter == 'deactivated' %}active{% endif %}">Deactivated <b>{{ counts.deactivated }}</b></a>
     <a href="?state=unverified" class="{% if state_filter == 'unverified' %}active{% endif %}">Not activated <b>{{ counts.unverified }}</b></a>
   </nav>
-  <form class="owner-search" method="get">{% if state_filter %}<input type="hidden" name="state" value="{{ state_filter }}">{% endif %}<input class="form-control" type="search" name="q" value="{{ query }}" placeholder="Search cafe, email or username"><button class="btn btn-coffee">Search</button></form>
+  <form class="owner-search" method="get" data-live-results="#cafeResults">{% if state_filter %}<input type="hidden" name="state" value="{{ state_filter }}">{% endif %}<input class="form-control" type="search" name="q" value="{{ query }}" placeholder="Search cafe, email or username"><button class="btn btn-coffee" data-live-submit>Search</button></form>
 </div>
 
-<section class="panel-card p-0">
+<section class="panel-card p-0" id="cafeResults">
   <div class="table-responsive"><table class="table align-middle mb-0 owner-table">
     <thead><tr><th>Cafe</th><th>Owner</th><th>Status</th><th class="text-end">Orders (30 days)</th><th>Last order</th><th class="text-end">Switch</th><th></th></tr></thead>
     <tbody>
@@ -51,8 +51,10 @@
   </table></div>
 </section>
 <script>
-document.querySelectorAll("[data-delete-cafe]").forEach((form) => {
-  form.addEventListener("submit", (event) => {
+// Listens on the page, because live search replaces the rows.
+document.addEventListener("submit", (event) => {
+    const form = event.target.closest("[data-delete-cafe]");
+    if (!form) return;
     const name = form.dataset.cafeName;
     const typed = window.prompt(`Delete ${name} for good?\n\nThis removes the cafe, its staff logins and ALL its records: orders, bills, customers, menu, stock and payroll. It cannot be undone.\n\nType the cafe's name to confirm:`);
     if (typed === null || typed.trim() !== name) {
@@ -61,7 +63,6 @@ document.querySelectorAll("[data-delete-cafe]").forEach((form) => {
       return;
     }
     form.querySelector("[name=confirm_name]").value = typed.trim();
-  });
 });
 </script>
 {% endblock %}

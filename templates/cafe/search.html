@@ -3,11 +3,12 @@
 {% block breadcrumb %}Workspace <span>/</span> Search{% endblock %}
 {% block content %}
 <div class="page-heading compact-heading"><div><p class="eyebrow">FIND ANYTHING</p><h1>Search</h1><p class="muted">Orders, customers, menu items, stock, staff and pages.</p></div></div>
-<form method="get" action="{% url 'search' %}" class="search-page-form" role="search">
+<form method="get" action="{% url 'search' %}" class="search-page-form" role="search" data-live-results="#searchResults">
   <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
   <input class="form-control" type="search" name="q" value="{{ query }}" placeholder="Order no., customer name or mobile, item…" aria-label="Search" autocomplete="off" {% if not query %}autofocus{% endif %}>
-  <button class="btn btn-coffee">Search</button>
+  <button class="btn btn-coffee" data-live-submit>Search</button>
 </form>
+<div id="searchResults">
 {% if too_short %}
 <div class="panel-card empty-state">Type at least 2 letters or numbers.</div>
 {% elif query and not groups %}
@@ -25,4 +26,5 @@
 {% else %}
 <div class="panel-card empty-state">Tip: press <kbd>/</kbd> or <kbd>Ctrl</kbd> + <kbd>K</kbd> anywhere to jump to search.</div>
 {% endif %}
+</div>
 {% endblock %}

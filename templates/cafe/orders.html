@@ -8,14 +8,15 @@
 
 <div class="billing-board{% if order_chosen %} order-chosen{% endif %}">
  <section class="order-queue panel-card" aria-label="Order list">
-  <form method="get" class="order-search" role="search">
+  <form method="get" class="order-search" role="search" data-live-results="#orderResults" data-live-keep="order">
    {% if request.GET.status %}<input type="hidden" name="status" value="{{ request.GET.status }}">{% endif %}
    {% if request.GET.payment %}<input type="hidden" name="payment" value="{{ request.GET.payment }}">{% endif %}
    {% if date_filter %}<input type="hidden" name="date" value="{{ date_filter }}">{% endif %}
    <label class="order-search-input"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="{{ search_term }}" maxlength="120" placeholder="Search table, customer or order no." aria-label="Search orders by number, customer, phone, or table"></label>
-   {% if search_term %}<a class="order-search-clear" href="?{{ clear_search_query }}" aria-label="Clear order search" title="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>{% endif %}
+   <a class="order-search-clear" href="?{{ clear_search_query }}" data-live-clear{% if not search_term %} hidden{% endif %} aria-label="Clear order search" title="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>
   </form>
 
+  <div id="orderResults">
   <nav class="order-tabs" aria-label="Filter orders">
    {% for tab in order_tabs %}<a href="?{{ tab.query }}" class="order-tab{% if tab.selected %} selected{% endif %}{% if tab.key == 'unpaid' and tab.count %} attention{% endif %}" {% if tab.selected %}aria-current="page"{% endif %}>{{ tab.label }} <span>{{ tab.count }}</span></a>{% endfor %}
   </nav>
@@ -36,10 +37,11 @@
     </span>
    </a>
    {% empty %}
-   <div class="empty-state"><i class="fa-solid fa-receipt d-block mb-2" aria-hidden="true"></i>No orders here yet.</div>
+   <div class="empty-state"><i class="fa-solid fa-receipt d-block mb-2" aria-hidden="true"></i>{% if search_term %}No order matches “{{ search_term }}”.{% else %}No orders here yet.{% endif %}</div>
    {% endfor %}
   </div>
   {% if is_paginated %}<div class="pagination-wrap">{% if page_obj.has_previous %}<a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}" aria-label="Previous page">←</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}" aria-label="Next page">→</a>{% endif %}</div>{% endif %}
+  </div>
  </section>
 
  <section class="billing-workspace panel-card" id="billWorkspace" aria-label="Selected order">

@@ -6321,3 +6321,81 @@ class MakeStockTests(TestCase):
         self.assertEqual(self.make("10").status_code, 403)
         self.assertEqual(self.client.post(reverse("stock-batch-delete", args=[self.momo.pk])).status_code, 403)
         self.assertEqual(self.stock(), (10000, 3000, 0))
+
+
+class LiveSearchTests(TestCase):
+    """Every list has a search box, and lists split into pages search every record."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.filter(is_active=True).order_by("pk").first()
+        scope = restaurant_context(self.restaurant.pk)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        RestaurantSubscription.objects.get_or_create(
+            restaurant=self.restaurant, defaults={"trial_ends_at": timezone.now() + timedelta(days=14)}
+        )
+        user_model = get_user_model()
+        self.admin = user_model.objects.create_user(username="search-admin", password="long-safe-password")
+        StaffProfile.objects.create(user=self.admin, role=StaffProfile.Role.ADMIN)
+        self.category = Category.objects.create(name="Searchable snacks")
+        self.momo = Product.objects.create(category=self.category, name="Zebra steam momo", price=Decimal("150"))
+        self.coke = Product.objects.create(category=self.category, name="Zebra coke", price=Decimal("60"))
+        self.customer = Customer.objects.create(name="Sita Search", phone="9811100022")
+        self.client.force_login(self.admin)
+
+    def order(self, *products):
+        return create_order_for_later_payment(
+            cart=[{"product_id": product.pk, "quantity": 1} for product in products],
+            order_type=Order.Type.TAKEAWAY, discount="0", notes="", staff=self.admin, customer_id=self.customer.pk,
+        )
+
+    def test_every_list_page_has_a_live_search_box(self):
+        self.order(self.momo)
+        CafeTable.objects.create(number=881, seats=2)
+        pages = [
+            reverse(name)
+            for name in (
+                "dashboard", "products", "addons", "staff", "attendance", "loyalty", "loyalty-settings", "reward-claims", "hr",
+                "payroll", "categories", "orders", "kitchen", "inventory", "stock-make", "expenses", "customers", "credits",
+                "reports", "cash-closing", "search",
+            )
+        ] + [reverse(name, args=[self.customer.pk]) for name in ("customer-record", "customer-loyalty")]
+        for url in pages:
+            with self.subTest(url=url):
+                page = self.client.get(url)
+                self.assertEqual(page.status_code, 200)
+                self.assertRegex(page.content.decode(), r"data-live-search=|data-live-results=")
+                self.assertContains(page, "cafe/live-search")
+        for url, search in (("tables", "floorSearch"), ("stock-assign", "assignSearch"), ("pos", "productSearch")):
+            self.assertContains(self.client.get(reverse(url)), f'id="{search}"')
+
+    def test_products_search_words_in_any_order_and_by_category(self):
+        def found(query):
+            return [product.name for product in self.client.get(reverse("products"), {"q": query}).context["products"]]
+
+        self.assertEqual(found("momo zebra"), ["Zebra steam momo"])
+        self.assertEqual(found("searchable"), ["Zebra coke", "Zebra steam momo"])
+        self.assertEqual(found("zebra zzz"), [])
+        self.assertContains(self.client.get(reverse("products"), {"q": "<b>zz"}), "No product matches “&lt;b&gt;zz”")
+
+    def test_expenses_search_keeps_the_filters_and_total(self):
+        vendor = Supplier.objects.create(name="Ram Traders")
+        Expense.objects.create(category="Drinks", description="Crate of cola", amount=900, supplier=vendor)
+        Expense.objects.create(category="Drinks", description="Water jars", amount=100)
+        page = self.client.get(reverse("expenses"), {"q": "ram cola"})
+        self.assertEqual([row.amount for row in page.context["expenses"]], [Decimal("900")])
+        self.assertEqual(page.context["filtered_total"], Decimal("900"))
+        page = self.client.get(reverse("expenses"), {"q": "ram", "category": "Rent"})
+        self.assertContains(page, "No expense matches.")
+
+    def test_customer_orders_search_items_without_repeats(self):
+        both, one = self.order(self.momo, self.coke), self.order(self.coke)
+
+        def found(query):
+            page = self.client.get(reverse("customer-record", args=[self.customer.pk]), {"q": query})
+            return [order.pk for order in page.context["orders_page_list"]]
+
+        self.assertEqual(found("zebra"), [one.pk, both.pk])
+        self.assertEqual(found("momo coke"), [both.pk])
+        self.assertEqual(found(one.number), [one.pk])
+        self.assertEqual(found("nothing"), [])

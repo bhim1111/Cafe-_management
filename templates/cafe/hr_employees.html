@@ -19,9 +19,10 @@
   <a href="?show=all" class="order-tab{% if show_all %} selected{% endif %}"{% if show_all %} aria-current="page"{% endif %}>All <span>{{ active_count|add:former_count }}</span></a>
 </nav>
 
-<section class="panel-card"><div class="table-responsive"><table class="table data-table">
+<section class="panel-card">{% include "cafe/includes/live_search.html" with target="#employeeRows > tr" label="Search employees" %}
+<div class="table-responsive"><table class="table data-table">
   <thead><tr><th>Employee</th><th>Position</th><th>Phone</th><th>Joined</th><th>Pay</th><th>Staff login</th><th>{{ current_month|date:"M" }} salary</th><th class="text-end">Owed</th><th></th></tr></thead>
-  <tbody>
+  <tbody id="employeeRows">
   {% for employee in employees %}
     <tr>
       <td><a class="payroll-employee-link" href="{% url 'employee-salary' employee.pk %}"><strong>{{ employee.full_name }}</strong></a>{% if not employee.is_active %} <span class="status status-cancelled">Left</span>{% endif %}</td>

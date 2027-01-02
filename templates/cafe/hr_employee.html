@@ -27,9 +27,10 @@
 </section>
 {% endif %}
 
-<section class="panel-card mb-3"><div class="panel-header"><h2>Payslips</h2></div><div class="table-responsive"><table class="table data-table">
+<section class="panel-card mb-3"><div class="panel-header"><h2>Payslips</h2></div>{% include "cafe/includes/live_search.html" with target="#payslipRows > tr" label="Search payslips" %}
+<div class="table-responsive"><table class="table data-table">
   <thead><tr><th>Month</th><th class="text-end">Net pay</th><th class="text-end">Paid</th><th class="text-end">Balance</th><th>Status</th><th class="text-end"></th></tr></thead>
-  <tbody>
+  <tbody id="payslipRows">
   {% for slip in payslips %}
     <tr>
       <td><strong>{{ slip.period_start|date:"F Y" }}</strong>{% if slip.note %}<small class="d-block muted">{{ slip.note }}</small>{% endif %}</td>
@@ -45,9 +46,10 @@
   </tbody>
 </table></div></section>
 
-<section class="panel-card"><div class="panel-header"><h2>Payment history</h2></div><div class="table-responsive"><table class="table data-table">
+<section class="panel-card"><div class="panel-header"><h2>Payment history</h2></div>{% include "cafe/includes/live_search.html" with target="#paymentRows > tr" label="Search payments" %}
+<div class="table-responsive"><table class="table data-table">
   <thead><tr><th>Date</th><th>For month</th><th class="text-end">Amount</th><th>Method</th><th>Paid by</th><th></th></tr></thead>
-  <tbody>
+  <tbody id="paymentRows">
   {% for payment in payments %}
     <tr>
       <td>{{ payment.paid_at|date:"d M Y, g:i A" }}</td>
