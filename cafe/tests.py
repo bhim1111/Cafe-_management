@@ -6530,3 +6530,25 @@ class CategoryReportTests(TestCase):
         self.client.force_login(self.cashier)
         self.assertEqual(self.client.get(self.url).status_code, 403)
         self.assertEqual(self.client.get(reverse("category-report-excel")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("category-report-pdf")).status_code, 403)
+
+    def test_pdf_has_a_page_for_each_category(self):
+        def pages(content):
+            self.assertTrue(content.startswith(b"%PDF"))
+            return content.count(b"/Type /Page\n")
+
+        self.sell_usual()
+        pdf = reverse("category-report-pdf")
+        whole = self.client.get(pdf)
+        self.assertEqual(whole["Content-Type"], "application/pdf")
+        self.assertEqual(pages(whole.content), 3)  # summary, food, drinks
+        one = self.client.get(pdf, {"category": self.drinks.pk})
+        self.assertEqual(pages(one.content), 1)
+        self.assertIn(".pdf", one["Content-Disposition"])
+        self.assertIn("sales-cold-drinks-", one["Content-Disposition"])
+        for number in range(60):
+            product = Product.objects.create(category=self.drinks, name=f"चिसो पेय {number} " + "long name " * 8, price=Decimal("5"))
+            self.sell((product, None, 1))
+        self.assertGreater(pages(self.client.get(pdf, {"category": self.drinks.pk}).content), 2)
+        empty = self.client.get(pdf, {"period": "custom", "from": "2020-01-01", "to": "2020-01-01"})
+        self.assertEqual(pages(empty.content), 1)

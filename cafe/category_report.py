@@ -1,5 +1,6 @@
 """Sales by category: every item sold, grouped into a separate report per category."""
 
+import logging
 import re
 from decimal import Decimal
 from io import BytesIO
@@ -12,7 +13,7 @@ from django.utils.text import slugify
 from django.views import View
 from django.views.generic import TemplateView
 
-from .menu_export import _one_line
+from .menu_export import FONTS, _one_line
 from .models import CafeSettings, Order, OrderItem
 from .refunds import refunds_between
 from .views import REPORT_PRESETS, ManagerRequiredMixin, report_range
@@ -181,15 +182,136 @@ def category_excel(groups, cafe, start, end, single=False):
     return buffer.getvalue()
 
 
-class CategoryReportExcelView(ManagerRequiredMixin, View):
-    def get(self, request):
+def category_pdf(groups, cafe, start, end, bill, single=False):
+    """An A4 report: a summary page, then each category on a page of its own."""
+    from fpdf import FPDF
+
+    logging.getLogger("fontTools").setLevel(logging.ERROR)
+    margin, limit = 14, 297 - 18
+    accent, ink, muted = (95, 2, 48), (40, 34, 30), (120, 110, 102)
+    currency = _one_line(cafe.currency)
+    dates = f"{start:%d %b %Y}" if start == end else f"{start:%d %b %Y} to {end:%d %b %Y}"
+
+    class ReportPDF(FPDF):
+        def footer(self):
+            self.set_y(-12)
+            self.set_font("report", size=8)
+            self.set_text_color(*muted)
+            self.cell(0, 5, "Paid orders only, before bill discounts and tax", align="L")
+            self.set_x(margin)
+            self.cell(0, 5, f"Page {self.page_no()} of {{nb}}", align="R")
+
+    pdf = ReportPDF(format="A4")
+    pdf.set_auto_page_break(False)
+    pdf.set_margins(margin, margin, margin)
+    pdf.add_font("report", fname=FONTS / "NotoSans-Regular.ttf")
+    pdf.add_font("report", style="B", fname=FONTS / "NotoSans-Bold.ttf")
+    pdf.add_font("nepali", fname=FONTS / "NotoSansDevanagari-Regular.ttf")
+    pdf.add_font("nepali", style="B", fname=FONTS / "NotoSansDevanagari-Bold.ttf")
+    pdf.set_fallback_fonts(["nepali"], exact_match=False)
+    pdf.set_text_shaping(True)
+
+    def line_of(text, size, style="", color=ink, height=6):
+        pdf.set_font("report", style, size)
+        pdf.set_text_color(*color)
+        pdf.multi_cell(0, height, _one_line(text), align="L", new_x="LMARGIN", new_y="NEXT")
+
+    def new_page(title):
+        pdf.add_page()
+        line_of(cafe.name, 10, "B", muted)
+        line_of(title, 18, "B", accent, 9)
+        line_of(dates, 10, "", muted)
+        pdf.ln(4)
+
+    def draw_row(values, widths, style="", color=ink, fill=False):
+        """The first column wraps; the numbers sit on its first line."""
+        pdf.set_font("report", style, 9.5)
+        height = pdf.multi_cell(widths[0], 5, values[0], dry_run=True, output="HEIGHT") + 2.4
+        y = pdf.get_y()
+        if fill:
+            pdf.set_fill_color(*accent)
+            pdf.rect(margin, y, sum(widths), height, style="F")
+        pdf.set_text_color(*color)
+        pdf.set_xy(margin, y + 1.2)
+        pdf.multi_cell(widths[0], 5, values[0], align="L")
+        x = margin + widths[0]
+        for value, width in zip(values[1:], widths[1:]):
+            pdf.set_xy(x, y + 1.2)
+            pdf.cell(width, 5, value, align="R")
+            x += width
+        pdf.set_draw_color(225, 216, 210)
+        pdf.line(margin, y + height, margin + sum(widths), y + height)
+        pdf.set_xy(margin, y + height)
+
+    def draw_table(title, columns, rows, total):
+        widths = (92, 22, 42, 26)
+        new_page(title)
+        draw_row(columns, widths, "B", (255, 255, 255), fill=True)
+        for number, row in enumerate([*rows, total]):
+            last = number == len(rows)
+            pdf.set_font("report", "B" if last else "", 9.5)
+            height = pdf.multi_cell(widths[0], 5, row[0], dry_run=True, output="HEIGHT") + 2.4
+            if pdf.get_y() + height > limit:
+                new_page(f"{title} (continued)")
+                draw_row(columns, widths, "B", (255, 255, 255), fill=True)
+            draw_row(row, widths, "B" if last else "")
+
+    def money(amount):
+        return f"{amount:,.2f}"
+
+    sales = f"Sales ({currency})"
+    if not single:
+        total = sum((group["total"] for group in groups), ZERO)
+        draw_table(
+            "Sales by category", ("Category", "Sold", sales, "% of sales"),
+            [(_one_line(group["name"]), str(group["units"]), money(group["total"]), f"{group['share']}%") for group in groups],
+            ("Total", str(sum(group["units"] for group in groups)), money(total), ""),
+        )
+        steps = [("Item sales", bill["items"]), ("Discounts and rewards", -bill["discount"]), ("Tax", bill["tax"]),
+                 ("Refunds", -bill["refunds"])]
+        steps = [step for step in steps if step[1] or step[0] == "Item sales"]
+        if pdf.get_y() + 20 + 8 * len(steps) + 8 > limit:
+            new_page("Sales by category (continued)")
+        pdf.ln(7)
+        line_of("How item sales become your revenue", 11, "B")
+        pdf.ln(1)
+        for name, amount in steps:
+            draw_row((name, money(amount)), (114, 42))
+        draw_row(("Revenue", money(bill["revenue"])), (114, 42), "B")
+        if bill["unpaid"]:
+            pdf.ln(2)
+            line_of(f"Unpaid orders not included: {bill['unpaid']}", 9, "", muted, 5)
+    for group in groups:
+        draw_table(
+            f"{_one_line(group['name'])} sales", ("Item", "Sold", sales, "% of category"),
+            [
+                (_one_line(f"{row['name']} ({row['size']})" if row["size"] else row["name"]), str(row["units"]),
+                 money(row["total"]), f"{row['share']}%")
+                for row in group["rows"]
+            ],
+            ("Total", str(group["units"]), money(group["total"]), ""),
+        )
+    pdf.set_title(_one_line(f"{cafe.name} sales {dates}"))
+    return bytes(pdf.output())
+
+
+class CategoryReportExportView(ManagerRequiredMixin, View):
+    """Download the report, or only the chosen category, as Excel or PDF."""
+
+    def get(self, request, file_type):
         _period, start, end, _note, groups, chosen = _report(request.GET)
         cafe = CafeSettings.current()
-        content = category_excel([chosen] if chosen else groups, cafe, start, end, single=bool(chosen))
+        shown = [chosen] if chosen else groups
+        if file_type == "pdf":
+            content = category_pdf(shown, cafe, start, end, bill_totals(start, end), single=bool(chosen))
+            content_type = "application/pdf"
+        else:
+            content = category_excel(shown, cafe, start, end, single=bool(chosen))
+            content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         what = (slugify(chosen["name"]) or "category") if chosen else "all-categories"
-        response = HttpResponse(
-            content, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        response = HttpResponse(content, content_type=content_type)
+        response["Content-Disposition"] = (
+            f'attachment; filename="sales-{what}-{start:%Y-%m-%d}-to-{end:%Y-%m-%d}.{file_type}"'
         )
-        response["Content-Disposition"] = f'attachment; filename="sales-{what}-{start:%Y-%m-%d}-to-{end:%Y-%m-%d}.xlsx"'
         response["Cache-Control"] = "private, no-store"
         return response

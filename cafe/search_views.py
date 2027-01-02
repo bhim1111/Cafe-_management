@@ -40,7 +40,7 @@ PAGES = [
     ("Payroll", "payroll", MANAGERS, "salary payslip wages"),
     ("Customers", "customers", MANAGERS, "guests clients"),
     ("Credit accounts", "credits", MANAGERS, "due udharo khata"),
-    ("Sales by category", "category-report", MANAGERS, "report items sold food drinks excel"),
+    ("Sales by category", "category-report", MANAGERS, "report items sold food drinks excel pdf"),
     ("Reports", "reports", MANAGERS, "analytics profit sales report"),
     ("Settings", "settings", MANAGERS, "cafe settings tax printer receipt pan"),
     ("Loyalty", "loyalty", {"admin"}, "points stamps rewards"),
