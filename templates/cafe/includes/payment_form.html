@@ -7,6 +7,14 @@ Used by the Orders & Billing workspace and the order detail page.
  {% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
  <div class="payment-box-head"><h3>Collect payment</h3><p>Choose how the customer paid, then save it.</p></div>
  <div class="payment-unserved" data-unserved-notice role="alert" hidden><i class="fa-solid fa-bell-concierge" aria-hidden="true"></i><div><strong data-unserved-title></strong><span data-unserved-names></span><small>Tick each item as Served, or cancel it, to take payment.</small></div></div>
+ {% comment %}These fields belong to the small discount form after this one (form="…"), so Apply updates the bill without taking payment.{% endcomment %}
+ <div class="payment-discount" data-payment-discount>
+  <label class="form-label" for="paymentDiscount{{ order.pk }}">Discount <small class="text-muted fw-normal">optional</small></label>
+  <div class="payment-discount-row">
+   <div class="input-group"><span class="input-group-text">{{ cafe_brand.currency }}</span><input class="form-control" id="paymentDiscount{{ order.pk }}" form="paymentDiscountForm{{ order.pk }}" name="discount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="{% if order.manual_discount %}{{ order.manual_discount|stringformat:'.2f' }}{% endif %}" data-discount-input></div>
+   <button type="submit" class="btn btn-outline-coffee" form="paymentDiscountForm{{ order.pk }}">Apply</button>
+  </div>
+ </div>
  <div class="payment-due"><span>Amount due</span><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></div>
  <div class="payment-customer" data-payment-customer data-search-url="{% url 'pos-customer-search' %}" data-register-url="{% url 'pos-customer-register' %}" data-currency="{{ cafe_brand.currency|escape }}">
   <label class="form-label" for="paymentCustomerSearch{{ order.pk }}">Customer <small class="text-muted fw-normal">optional · earns loyalty points on this bill</small></label>
@@ -103,3 +111,4 @@ Used by the Orders & Billing workspace and the order detail page.
  <p class="text-muted mb-0">Enable a payment method in <a class="text-link" href="{% url 'settings' %}">Settings</a> to collect payment.</p>
  {% endif %}
 </form>
+<form id="paymentDiscountForm{{ order.pk }}" method="post" action="{% url 'order-discount' order.pk %}" hidden>{% csrf_token %}{% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}</form>

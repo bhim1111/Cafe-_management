@@ -98,6 +98,7 @@ urlpatterns = [
     path("orders/<int:pk>/edit/", views.OrderEditView.as_view(), name="order-edit"),
     path("orders/<int:pk>/status/", views.StatusUpdateView.as_view(), name="order-status"),
     path("orders/<int:pk>/pay/", views.OrderPaymentView.as_view(), name="order-pay"),
+    path("orders/<int:pk>/discount/", views.OrderDiscountView.as_view(), name="order-discount"),
     path("orders/<int:pk>/add-items/", views.AddOrderItemsView.as_view(), name="order-add-items"),
     path("order-items/<int:pk>/served/", views.OrderItemServedView.as_view(), name="order-item-served"),
     path("order-items/<int:pk>/cancel/", views.OrderItemCancelView.as_view(), name="order-item-cancel"),

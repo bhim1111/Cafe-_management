@@ -547,6 +547,10 @@ body{background:#f6f4f2;color:var(--ink)}
 .payment-box-head h3{font-size:15px;font-weight:700;margin:0}
 .payment-box-head p{font-size:11px;color:var(--muted);margin:3px 0 12px}
 .payment-due strong{font-size:22px;color:var(--coffee)}
+.payment-discount{margin:0 0 10px}
+.payment-discount-row{display:flex;gap:8px}
+.payment-discount-row .input-group{flex:1;min-width:0}
+.payment-discount-row .btn{flex:none;min-width:76px}
 .payment-methods{border:0;padding:0;margin:0 0 10px}
 .payment-methods legend{font-size:12px;margin-bottom:6px}
 .payment-method-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}

@@ -945,6 +945,52 @@ def cancel_order_item(item_id, staff):
 
 
 @transaction.atomic
+def set_order_discount(order_id, discount):
+    """Set the staff discount on an unpaid order, for example when the bill is being paid.
+
+    Replaces any earlier staff discount; points and stamp rewards stay on the bill.
+    Tax and the amount due are worked out again. Returns the updated order.
+    """
+    try:
+        amount = Decimal(str(discount or "0").strip() or "0")
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValidationError("Discount must be a valid number.") from exc
+    if not amount.is_finite() or amount < 0 or amount > MAX_MONEY:
+        raise ValidationError("Discount must be zero or more, and not more than the bill.")
+    amount = money(amount)
+    try:
+        order = Order.objects.select_for_update().get(pk=order_id)
+        payment = Payment.objects.select_for_update().get(order=order)
+    except (Order.DoesNotExist, Payment.DoesNotExist) as exc:
+        raise ValidationError("This order is not available.") from exc
+    if order.status == Order.Status.CANCELLED:
+        raise ValidationError("This order was cancelled.")
+    if payment.is_settled:
+        raise ValidationError("This order is already paid, so its discount cannot be changed.")
+    rewards = order.loyalty_discount + order.reward_discount
+    most = money(order.subtotal - rewards)
+    if amount > most:
+        raise ValidationError(f"Discount cannot be more than {most}.")
+
+    cafe_settings = CafeSettings.objects.first()
+    tax_rate = cafe_settings.tax_rate if cafe_settings else Decimal("0")
+    old_taxable = order.subtotal - order.discount
+    taxable = money(most - amount)
+    if old_taxable > 0 and money(old_taxable * tax_rate / Decimal("100")) != order.tax:
+        # The cafe's tax rate changed after this order was made: keep the order's own rate.
+        tax = money(order.tax * taxable / old_taxable)
+    else:
+        tax = money(taxable * tax_rate / Decimal("100"))
+    order.discount = money(rewards + amount)
+    order.tax = tax
+    order.total = money(taxable + tax)
+    order.save(update_fields=["discount", "tax", "total"])
+    payment.amount = order.total
+    payment.save(update_fields=["amount"])
+    return order
+
+
+@transaction.atomic
 def add_items_to_order(*, order_id, cart, staff, notes=""):
     """Add more items to an open, unpaid order (a table ordering another round).
 

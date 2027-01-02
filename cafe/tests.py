@@ -5569,6 +5569,73 @@ class CustomerCreditBillingTests(TestCase):
         self.assertTrue(order.payment.is_settled)
         self.assertEqual(order.payment.paid_amount, Decimal("450.00"))
 
+    def test_discount_can_be_given_when_the_bill_is_paid(self):
+        cafe = CafeSettings.objects.first() or CafeSettings.objects.create()
+        cafe.tax_rate = Decimal("13")
+        cafe.save()
+        order, _thakali, _tea = self.two_item_order()  # 650 before tax
+        url = reverse("order-discount", args=[order.pk])
+        billing = reverse("orders") + f"?order={order.pk}"
+        self.client.force_login(self.cashier)
+        self.assertContains(self.client.get(billing), url)
+        self.assertContains(self.client.get(reverse("order-detail", args=[order.pk])), url)
+
+        response = self.client.post(url, {"discount": "50", "next": billing})
+        self.assertRedirects(response, billing)
+        order.refresh_from_db()
+        order.payment.refresh_from_db()
+        self.assertEqual((order.discount, order.tax, order.total), (Decimal("50"), Decimal("78"), Decimal("678")))
+        self.assertEqual(order.payment.amount, Decimal("678"))
+
+        # Applying again replaces the discount instead of adding to it, and bad amounts change nothing.
+        self.client.post(url, {"discount": "100"})
+        for bad in ("-1", "651", "abc", "NaN", "1e30"):
+            self.client.post(url, {"discount": bad})
+        order.refresh_from_db()
+        self.assertEqual((order.discount, order.total), (Decimal("100"), Decimal("621.50")))
+        self.client.post(url, {"discount": ""})
+        order.refresh_from_db()
+        self.assertEqual((order.discount, order.total), (Decimal("0"), Decimal("734.50")))
+
+        # A full discount can be taken back, with the tax returning.
+        self.client.post(url, {"discount": "650"})
+        order.refresh_from_db()
+        self.assertEqual(order.total, Decimal("0"))
+        self.client.post(url, {"discount": "50"})
+        serve_items(order)
+        self.client.post(reverse("order-pay", args=[order.pk]), {"payment_method": "cash", "amount_received": "700"})
+        order.payment.refresh_from_db()
+        self.assertEqual((order.payment.paid_amount, order.payment.change), (Decimal("678"), Decimal("22")))
+        self.client.post(url, {"discount": "0"})
+        order.refresh_from_db()
+        self.assertEqual(order.total, Decimal("678"))
+
+    def test_discount_at_payment_keeps_rewards_and_the_orders_tax_rate(self):
+        order, _thakali, _tea = self.two_item_order()
+        # 100 off with a stamp reward and 10% tax, while the cafe now charges another rate.
+        Order.objects.filter(pk=order.pk).update(
+            discount=Decimal("100"), reward_discount=Decimal("100"), tax=Decimal("55"), total=Decimal("605")
+        )
+        self.client.force_login(self.cashier)
+        url = reverse("order-discount", args=[order.pk])
+        self.client.post(url, {"discount": "50"})
+        order.refresh_from_db()
+        self.assertEqual(order.discount, Decimal("150"))
+        self.assertEqual(order.manual_discount, Decimal("50"))
+        self.assertEqual((order.tax, order.total), (Decimal("50"), Decimal("550")))
+        self.client.post(url, {"discount": "551"})
+        order.refresh_from_db()
+        self.assertEqual(order.total, Decimal("550"))
+
+    def test_waiters_and_kitchen_cannot_give_a_discount(self):
+        order, _thakali, _tea = self.two_item_order()
+        for role in ("waiter", "kitchen"):
+            StaffProfile.objects.filter(user=self.cashier).update(role=role)
+            self.client.force_login(get_user_model().objects.get(pk=self.cashier.pk))
+            self.client.post(reverse("order-discount", args=[order.pk]), {"discount": "50"})
+            order.refresh_from_db()
+            self.assertEqual(order.discount, Decimal("0"))
+
     def test_paid_item_has_cancel_and_refund_for_managers(self):
         order, thakali, tea = self.two_item_order()
         refund_url = reverse("order-refund", args=[order.pk])

@@ -1163,6 +1163,17 @@
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
+  // A discount that was typed but not applied would be lost when payment is saved.
+  document.addEventListener("submit", (event) => {
+    if (!event.target.matches?.("[data-payment-form]")) return;
+    const input = event.target.querySelector("[data-discount-input]");
+    if (!input || Number(input.value || 0) === Number(input.defaultValue || 0)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.alert("Press Apply next to the discount first, so the amount due is correct.");
+    input.scrollIntoView({block: "center", behavior: "smooth"});
+    input.focus({preventScroll: true});
+  }, true);
   function warnUnserved() {
     const waiting = unservedForms();
     if (!waiting.length) return false;

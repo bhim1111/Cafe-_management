@@ -81,19 +81,20 @@ from . import loyalty, product_sizes
 from .loyalty_payloads import loyalty_rules_payload
 from .refunds import can_refund, refundable_items, refunds_between
 from .services import (
+    add_items_to_order,
+    cancel_order_item,
     cash_credit_repayments_for_date,
     cash_sales_for_date,
     change_order_status,
-    add_items_to_order,
-    cancel_order_item,
     collect_order_payment,
-    set_order_item_served,
-    parse_split_parts,
-    payment_method_totals,
     create_order_for_later_payment,
     create_paid_order,
     money,
+    parse_split_parts,
+    payment_method_totals,
     record_daily_cash_closing,
+    set_order_discount,
+    set_order_item_served,
 )
 from . import ratelimit
 from .tenant_context import get_current_restaurant_id, restaurant_context
@@ -3040,6 +3041,23 @@ class OrderItemCancelView(CafeRoleRequiredMixin, View):
                 f"Cancelled {label}. New total {cafe_currency(request)} {order.total:.2f}.",
             )
         return _back_to_order(request, item.order_id)
+
+
+class OrderDiscountView(CafeRoleRequiredMixin, View):
+    """Give, change or remove the discount on an unpaid order from the payment box."""
+
+    allowed_roles = ("admin", "manager", "cashier")
+
+    def post(self, request, pk):
+        try:
+            order = set_order_discount(pk, request.POST.get("discount", "0"))
+        except ValidationError as exc:
+            messages.error(request, "; ".join(exc.messages))
+        else:
+            currency = cafe_currency(request)
+            given = f"Discount of {currency} {order.manual_discount:.2f} applied." if order.manual_discount else "Discount removed."
+            messages.success(request, f"{given} Amount due is now {currency} {order.total:.2f}.")
+        return _back_to_order(request, pk)
 
 
 class StatusUpdateView(KitchenStaffRequiredMixin, View):
