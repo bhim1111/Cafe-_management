@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 import re
 import uuid
 
@@ -668,6 +668,22 @@ class Order(TenantOwnedModel):
     def manual_discount(self):
         """Discount given by staff, excluding points and stamp rewards."""
         return max(self.discount - self.loyalty_discount - self.reward_discount, Decimal("0"))
+
+    DISCOUNT_PERCENTS = (10, 20, 30, 40)
+
+    def percent_discount(self, percent):
+        """A percentage of the items on the bill, after points and stamp rewards, before tax."""
+        base = self.subtotal - self.loyalty_discount - self.reward_discount
+        return (base * percent / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    @property
+    def discount_choices(self):
+        """Quick percentage buttons for the payment box, marking the one in use."""
+        given = self.manual_discount
+        return [
+            {"percent": percent, "active": bool(given) and given == self.percent_discount(percent)}
+            for percent in self.DISCOUNT_PERCENTS
+        ]
 
     @property
     def short_number(self):

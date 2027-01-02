@@ -945,10 +945,11 @@ def cancel_order_item(item_id, staff):
 
 
 @transaction.atomic
-def set_order_discount(order_id, discount):
+def set_order_discount(order_id, discount="0", percent=None):
     """Set the staff discount on an unpaid order, for example when the bill is being paid.
 
-    Replaces any earlier staff discount; points and stamp rewards stay on the bill.
+    Give an amount, or one of Order.DISCOUNT_PERCENTS as percent. Replaces any earlier
+    staff discount; points and stamp rewards stay on the bill.
     Tax and the amount due are worked out again. Returns the updated order.
     """
     try:
@@ -967,6 +968,10 @@ def set_order_discount(order_id, discount):
         raise ValidationError("This order was cancelled.")
     if payment.is_settled:
         raise ValidationError("This order is already paid, so its discount cannot be changed.")
+    if percent:
+        if str(percent) not in {str(choice) for choice in Order.DISCOUNT_PERCENTS}:
+            raise ValidationError("Choose one of the discount percentages shown.")
+        amount = order.percent_discount(int(percent))
     rewards = order.loyalty_discount + order.reward_discount
     most = money(order.subtotal - rewards)
     if amount > most:

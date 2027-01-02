@@ -14,6 +14,7 @@ Used by the Orders & Billing workspace and the order detail page.
    <div class="input-group"><span class="input-group-text">{{ cafe_brand.currency }}</span><input class="form-control" id="paymentDiscount{{ order.pk }}" form="paymentDiscountForm{{ order.pk }}" name="discount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="{% if order.manual_discount %}{{ order.manual_discount|stringformat:'.2f' }}{% endif %}" data-discount-input></div>
    <button type="submit" class="btn btn-outline-coffee" form="paymentDiscountForm{{ order.pk }}">Apply</button>
   </div>
+  <div class="payment-discount-percents" role="group" aria-label="Discount in percent">{% for choice in order.discount_choices %}<button type="submit" formnovalidate form="paymentDiscountForm{{ order.pk }}" name="percent" value="{{ choice.percent }}"{% if choice.active %} class="is-active" aria-pressed="true"{% endif %}>{{ choice.percent }}%</button>{% endfor %}</div>
  </div>
  <div class="payment-due"><span>Amount due</span><strong>{{ cafe_brand.currency }} {{ order.total|floatformat:2 }}</strong></div>
  <div class="payment-customer" data-payment-customer data-search-url="{% url 'pos-customer-search' %}" data-register-url="{% url 'pos-customer-register' %}" data-currency="{{ cafe_brand.currency|escape }}">

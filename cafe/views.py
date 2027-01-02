@@ -3050,7 +3050,9 @@ class OrderDiscountView(CafeRoleRequiredMixin, View):
 
     def post(self, request, pk):
         try:
-            order = set_order_discount(pk, request.POST.get("discount", "0"))
+            percent = request.POST.get("percent")
+            # A percentage button ignores whatever is typed in the amount box.
+            order = set_order_discount(pk, "0" if percent else request.POST.get("discount", "0"), percent)
         except ValidationError as exc:
             messages.error(request, "; ".join(exc.messages))
         else:
